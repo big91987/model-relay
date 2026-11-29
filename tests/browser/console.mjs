@@ -145,6 +145,29 @@ try {
     assert.deepEqual(await logoutButton.evaluate(element=>({focus_visible:element.matches(':focus-visible'),outline:getComputedStyle(element).outlineStyle,background:getComputedStyle(element).backgroundColor})),{focus_visible:true,outline:'solid',background:'rgb(255, 241, 242)'});
     await logoutButton.evaluate(element=>element.blur());
     assert.deepEqual(await page.locator('#nav-toggle').evaluate(element=>{const style=getComputedStyle(element);return {background:style.backgroundColor,color:style.color};}),{background:'rgb(255, 255, 255)',color:'rgb(51, 71, 102)'});
+    stage=`nav-toggle-${width}`;
+    const navToggle=page.locator('#nav-toggle');
+    if(width===390) {
+      await navToggle.click();
+      assert.deepEqual(await navToggle.evaluate(element=>({expanded:element.getAttribute('aria-expanded'),background:getComputedStyle(element).backgroundColor})),{expanded:'true',background:'rgb(234, 240, 251)'});
+      await navToggle.hover();
+      assert.equal(await navToggle.evaluate(element=>getComputedStyle(element).backgroundColor),'rgb(234, 240, 251)');
+      await page.mouse.move(0,0);
+      await page.keyboard.press('Tab');
+      await navToggle.evaluate(element=>element.focus());
+      assert.deepEqual(await navToggle.evaluate(element=>({focus_visible:element.matches(':focus-visible'),outline:getComputedStyle(element).outlineStyle,background:getComputedStyle(element).backgroundColor})),{focus_visible:true,outline:'solid',background:'rgb(234, 240, 251)'});
+      await navToggle.evaluate(element=>element.blur());
+      await navToggle.click();
+      await page.mouse.move(0,0);
+      assert.deepEqual(await navToggle.evaluate(element=>({expanded:element.getAttribute('aria-expanded'),background:getComputedStyle(element).backgroundColor})),{expanded:'false',background:'rgb(255, 255, 255)'});
+      await navToggle.click();
+      assert.equal(await navToggle.evaluate(element=>element.getAttribute('aria-expanded')),'true');
+      await page.mouse.move(0,0);
+      await pressNav('工作台');
+      assert.deepEqual(await navToggle.evaluate(element=>({expanded:element.getAttribute('aria-expanded'),background:getComputedStyle(element).backgroundColor})),{expanded:'false',background:'rgb(255, 255, 255)'});
+    } else {
+      assert.equal(await navToggle.evaluate(element=>getComputedStyle(element).display),'none');
+    }
     stage=`refresh-style-${width}`;
     const refreshButton=page.locator('#refresh');
     assert.equal(await refreshButton.evaluate(element=>getComputedStyle(element).backgroundColor),'rgb(255, 255, 255)');
