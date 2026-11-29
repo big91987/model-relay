@@ -14,8 +14,14 @@ Provide a project-owned Go verification entry such as make verify or scripts/ver
 
 The platform's existing browser.check tool serves static roots only: use it for design prototypes, not as evidence that backend APIs work. Backend UI journeys must start the actual Go service and use the project verification entry; the fixed project test Connector runs host-only verification. Independent QA checks real receipts, code/version consistency and failure coverage; do not require broad Agent sandbox elevation to repeat a host-only listening test. Preserve sandbox limitations separately.
 
+## Workbench UI checks during development
+
+- For changes limited to the management workbench HTML, CSS, or client behavior, start with `internal/relay/web/workspace.*` and `tests/browser/workspace.test.mjs`. Run `node --test tests/browser/workspace.test.mjs` for the workbench checks. Run another focused check when the change also affects its coverage.
+- The existing real-service workbench journey is `console-real-go-ui` in `tests/browser/console.mjs`. Reuse its `pressNav` helper for navigation. At 390 px the Menu button toggles the sidebar, so account for whether the sidebar is already open. Add browser assertions here when the user-visible behavior requires them.
+- Let the fixed test stage run the selected `make verify-quick` or `make verify`, including Go build and real HTTP/browser checks. For a UI-only change, leave those checks to that stage. The native development environment cannot bind the servers used by `make quick-go-test` and `make browser-quick`. Hand those checks to the fixed stage and record the result there. Independent QA uses the existing evidence and acceptance process.
+
 Git branch, publishing and draft PR are handled by platform Connectors. Do not merge the source branch, trigger production deployment, change unrelated repositories or widen permissions. No stage should claim real provider validation before credentials and provider responses are actually available.
 
 ## Architecture checks
 
-[architecture.json](architecture.json) declares current production package boundaries. Run `make architecture-check`; read [the integration and scope](docs/engineering/architecture-checks.md). The installed tool in `.harness/archcheck` is versioned from Agent Platform, not maintained locally. Keep its SOURCE.json and use the maintenance installer for upgrades. Rule success does not prove domain-model quality or product acceptance.
+[architecture.json](architecture.json) declares current production package boundaries. Use `make architecture-check` locally when changing those boundaries or investigating an architecture finding. The pipeline has a separate architecture review. Read [the integration and scope](docs/engineering/architecture-checks.md). The installed tool in `.harness/archcheck` is versioned from Agent Platform, not maintained locally. Keep its SOURCE.json and use the maintenance installer for upgrades. Rule success does not prove domain-model quality or product acceptance.
