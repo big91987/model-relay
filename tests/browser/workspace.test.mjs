@@ -28,6 +28,19 @@ test('workspace refresh button keeps an id-scoped hover fill without touching th
   assert.match(source,/byId\('refresh'\)\.onclick=async\(\)=>\{try\{await syncTenants\(\);await navigate\(state\.page,true\);\}/);
 });
 
+test('workspace current-page marker is a layout-free ::before bound to the aria-current page selector with unchanged palette, focus cue and navigation wiring',()=>{
+  const style=readFileSync(new URL('../../internal/relay/web/workspace.css',import.meta.url),'utf8');
+  assert.match(style,/nav button\{border:0;text-align:left;color:#5b6b83;padding:10px 16px;position:relative\}/);
+  assert.match(style,/nav button\[aria-current=page\]\{background:#eaf0fb;color:#315ea8;font-weight:650\}/);
+  assert.match(style,/nav button\[aria-current=page\]::before\{content:"";position:absolute;left:0;top:8px;bottom:8px;width:3px;border-radius:2px;background:var\(--blue\)\}/);
+  assert.equal((style.match(/aria-current/g)??[]).length,2);
+  assert.doesNotMatch(style,/nav button\[aria-current\][{:]/);
+  assert.match(style,/:root\{[^}]*--blue:#3e67b2/);
+  assert.match(style,/:focus-visible\{outline:3px solid #8caeee;outline-offset:3px\}/);
+  assert.match(source,/element\.setAttribute\('aria-current',element\.dataset\.page===state\.page\?'page':'false'\)/);
+  assert.doesNotMatch(source,/aria-current',true\)|aria-current','page',element/);
+});
+
 test('workspace clips background scrolling only while a native modal is open',()=>{
   const style=readFileSync(new URL('../../internal/relay/web/workspace.css',import.meta.url),'utf8');
   assert.match(style,/html:has\(dialog:modal\)\{overflow:clip\}/);
