@@ -1,12 +1,10 @@
 name: Deploy Model Relay locally
-run-name: ${{ github.event_name == 'workflow_dispatch' && 'Deploy' || 'Prepare' }} Model Relay (${{ inputs.target || 'preview' }}) · ${{ github.sha }}
+run-name: Deploy Model Relay (${{ inputs.target || 'preview' }}) · ${{ github.sha }}
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
     inputs:
       deploy:
-        description: "Deploy the verified current main to the local preview"
+        description: "Verify, build, and deploy current main to the selected local environment"
         required: true
         type: boolean
         default: false
@@ -23,7 +21,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   prepare:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && github.actor == github.repository_owner && inputs.deploy
     runs-on: [self-hosted, macOS, ARM64, he-full]
     timeout-minutes: 90
     outputs:
