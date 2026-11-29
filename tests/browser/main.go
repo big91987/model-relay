@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"flag"
 	"fmt"
 	"io"
 	"log"
@@ -325,20 +326,30 @@ func browserPhase(output io.Writer, name string, action func() error) error {
 }
 
 func main() {
-	if err := browserPhase(os.Stdout, "migration", func() error { return migrationJourney() }); err != nil {
-		fmt.Fprintln(os.Stderr, "migration browser verification failed:", err)
-		os.Exit(1)
+	quick := flag.Bool("quick", false, "run the console smoke journey")
+	flag.Parse()
+	if flag.NArg() != 0 {
+		flag.Usage()
+		os.Exit(2)
 	}
-	if err := journey(); err != nil {
-		fmt.Fprintln(os.Stderr, strings.ReplaceAll(err.Error(), "\n", " "))
-		os.Exit(1)
+	if !*quick {
+		if err := browserPhase(os.Stdout, "migration", func() error { return migrationJourney() }); err != nil {
+			fmt.Fprintln(os.Stderr, "migration browser verification failed:", err)
+			os.Exit(1)
+		}
+		if err := journey(); err != nil {
+			fmt.Fprintln(os.Stderr, strings.ReplaceAll(err.Error(), "\n", " "))
+			os.Exit(1)
+		}
 	}
 	if err := browserPhase(os.Stdout, "console", func() error { return consoleJourney() }); err != nil {
 		fmt.Fprintln(os.Stderr, "console browser verification failed:", err)
 		os.Exit(1)
 	}
-	if err := browserPhase(os.Stdout, "full-console", func() error { return fullConsoleJourneys() }); err != nil {
-		fmt.Fprintln(os.Stderr, "continuous console browser verification failed:", err)
-		os.Exit(1)
+	if !*quick {
+		if err := browserPhase(os.Stdout, "full-console", func() error { return fullConsoleJourneys() }); err != nil {
+			fmt.Fprintln(os.Stderr, "continuous console browser verification failed:", err)
+			os.Exit(1)
+		}
 	}
 }
