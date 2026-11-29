@@ -40,6 +40,13 @@ def issue_parameters(issue, repository):
         re.MULTILINE | re.DOTALL,
     )
     parameters = {"issue_number": str(issue["number"])}
+    scopes = re.findall(r"^### 测试范围[ \t]*\r?\n(.*?)(?=^#{1,6} |\Z)", body,
+                        re.MULTILINE | re.DOTALL)
+    if scopes:
+        scope = {"快速": "quick", "全量": "full"}.get(scopes[0].strip())
+        if len(scopes) != 1 or scope is None:
+            raise ValueError("Choose exactly one test scope: 快速 or 全量")
+        parameters["test_scope"] = scope
     if opened:
         if len(opened) != 1 or len(blocks) != 1:
             raise ValueError("Issue must contain exactly one complete material block")

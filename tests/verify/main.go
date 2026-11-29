@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"flag"
 	"fmt"
 	"io"
 	"io/fs"
@@ -62,9 +63,15 @@ type commandReceipt struct {
 }
 
 func main() {
+	quick := flag.Bool("quick", false, "run the project's quick verification suite")
+	flag.Parse()
+	if flag.NArg() != 0 {
+		flag.Usage()
+		os.Exit(2)
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	if err := run(ctx); err != nil {
+	if err := runVerification(ctx, gateTimeout, *quick); err != nil {
 		root, _ := os.Getwd()
 		fmt.Fprintln(os.Stderr, "isolated verification failed:", pathRedactor(root, "", os.TempDir(), os.Getenv("HOME")).Replace(err.Error()))
 		os.Exit(1)
@@ -77,7 +84,15 @@ func run(ctx context.Context) error {
 	return runWithGateTimeout(ctx, gateTimeout)
 }
 
-func runWithGateTimeout(ctx context.Context, timeout time.Duration) (result error) {
+func runWithGateTimeout(ctx context.Context, timeout time.Duration) error {
+	return runVerification(ctx, timeout, false)
+}
+
+func runVerification(ctx context.Context, timeout time.Duration, quick bool) (result error) {
+	gate, entry := "verify-gates", "verify"
+	if quick {
+		gate, entry = "verify-quick-gates", "verify-quick"
+	}
 	source, err := os.Getwd()
 	if err != nil {
 		return err
@@ -91,7 +106,7 @@ func runWithGateTimeout(ctx context.Context, timeout time.Duration) (result erro
 		return err
 	}
 	fmt.Println("verification_receipt=" + filepath.ToSlash(strings.TrimPrefix(output, source+string(os.PathSeparator))))
-	state := receipt{StartedUTC: time.Now().UTC().Format(time.RFC3339Nano), Command: "make verify -> isolated make verify-gates", Isolation: "new private candidate; git history read-only", NodePath: "unset", ManualPreinstall: "none", Versions: map[string]string{}, GateExit: -1, Exit: 1, Cleanup: "not_started"}
+	state := receipt{StartedUTC: time.Now().UTC().Format(time.RFC3339Nano), Command: "make " + entry + " -> isolated make " + gate, Isolation: "new private candidate; git history read-only", NodePath: "unset", ManualPreinstall: "none", Versions: map[string]string{}, GateExit: -1, Exit: 1, Cleanup: "not_started"}
 	state.GateTimeoutMilliseconds = timeout.Milliseconds()
 	logFile, err := os.OpenFile(filepath.Join(output, "verify.log"), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 	if err != nil {
@@ -189,7 +204,7 @@ func runWithGateTimeout(ctx context.Context, timeout time.Duration) (result erro
 	fmt.Fprintln(redaction, "CLEAN_START", string(encoded))
 	gateCtx, gateCancel := context.WithTimeout(ctx, timeout)
 	defer gateCancel()
-	command := exec.CommandContext(gateCtx, "make", "verify-gates")
+	command := exec.CommandContext(gateCtx, "make", gate)
 	command.Dir, command.Env = temporary, environment
 	state.GateStartedUTC = time.Now().UTC().Format(time.RFC3339Nano)
 	fmt.Fprintf(redaction, "GATE_START timeout_ms=%d started_utc=%s\n", state.GateTimeoutMilliseconds, state.GateStartedUTC)

@@ -129,6 +129,8 @@ make verification-deps
 make verify
 ```
 
+开发中可运行 `make verify-quick`。快速套件保留冷候选隔离、格式、依赖校验、vet、构建、前端断言，以及 Makefile 中列出的关键 HTTP/race 用例和真实 Go 控制台三视口旅程。用例由项目维护，`QUICK_RELAY_TESTS` 是 Go 用例名单，浏览器快速入口复用 console 旅程。回执记录实际执行的套件和证据。快速结果只覆盖该套件，发布和需要完整回归的验证继续运行 `make verify`。
+
 固定 `make verify` 顺序执行工作树代码摘要/HEAD、旧版健康方法真实 HTTP 红灯重建与精确分类、格式、module 校验、vet、前端异步状态回归、race 单元与真实 HTTP/CLI 测试、构建、实际 Go 服务浏览器旅程（1280/390px，包含延迟配置加载屏障）。`make frontend-test` 可单独运行实际 app.js 的隔离状态测试，不代替真实浏览器验收。任何失败都会非零退出，HTTP 或浏览器不可用不算通过。浏览器依赖锁在 package-lock 中，不用于产品后端；受控上游只在测试程序内以指定 authority 放行，正式 CLI 没有测试开关、没有默认假供应商。测试拥有临时数据及随机端口，不使用用户安装或付费凭据。
 
 固定 `make verify` 调用项目 Go 执行器 `tests/verify`，按 Git tracked/unignored inventory 复制当前候选到新临时目录（不复制 ignored 的依赖、cache或运行数据），复用原仓库只读历史并核对源码摘要，再执行保留全部原顺序的内部 `make verify-gates`。清除 NODE_PATH/NODE_OPTIONS、继承的 npm 配置变量和 Make 控制参数；npm 用户/全局配置分别指向副本内两个空文件，不共用 `/dev/null`（npm 会拒绝同文件重复加载）。副本内 npm cache与Go build cache从空开始。原工作区已有node_modules保持不动，不作为冷安装证明；`verify-gates` 不是独立验收替代入口。工具版本前置失败时，原始 stdout/stderr 也进入脱敏日志供归因。

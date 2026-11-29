@@ -1,5 +1,5 @@
 name: CC 分角色研发需求
-description: 需求、架构、实现分别处理，经过双工具审查与独立 QA 后交付。
+description: 需求、架构、实现分别处理，经过架构审查与独立 QA 后交付。
 title: "【产品功能】"
 labels: [harness-claude]
 body:
@@ -25,6 +25,17 @@ body:
     attributes:
       label: 怎样算完成
       description: 正常路径、边界和失败恢复；附已有 PRD、设计或测试报告链接。
+    validations:
+      required: true
+  - type: dropdown
+    id: test_scope
+    attributes:
+      label: 测试范围
+      description: 快速运行项目的关键用例。全量运行完整回归。
+      options:
+        - 全量
+        - 快速
+      default: 0
     validations:
       required: true
   - type: textarea

@@ -4,9 +4,12 @@ export GOCACHE := $(CURDIR)/.cache/go-build
 export CGO_ENABLED := 1
 export GOTOOLCHAIN := local
 
-.PHONY: verify verify-gates format-check vet test build browser frontend-test verification-deps health-history
+.PHONY: verify verify-gates verify-quick verify-quick-gates format-check vet test quick-go-test build browser browser-quick frontend-test verification-deps health-history
 verify:
 	go run ./tests/verify
+
+verify-quick:
+	go run ./tests/verify -quick
 
 verify-gates:
 	$(MAKE) architecture-check
@@ -22,6 +25,14 @@ verify-gates:
 	go run ./tests/latency-experiment
 	$(MAKE) browser
 
+verify-quick-gates:
+	$(MAKE) format-check
+	go mod verify
+	$(MAKE) vet
+	$(MAKE) quick-go-test
+	$(MAKE) build
+	$(MAKE) frontend-test browser-quick
+
 health-history:
 	go run ./tests/health-history
 
@@ -33,6 +44,12 @@ vet:
 
 test:
 	go test -race -count=1 -v ./... -parallel=4
+
+# Named smoke cases also run as part of the normal full suite.
+QUICK_RELAY_TESTS := TestHealthMethodsHTTP|TestHTTPManagementAndOrdinary|TestConsoleActualHTTPQuotaBillingAndSSE|TestMeteringWindowsActualHTTP|TestRoutingRealHTTPCommittedStreamNeverReplays
+quick-go-test:
+	go test -race -count=1 -v ./internal/relay -run '^($(QUICK_RELAY_TESTS))$$'
+	go test -race -count=1 ./tests/verify
 
 verification-deps:
 	npm ci --ignore-scripts --omit=optional --no-audit --no-fund --cache .cache/npm
@@ -46,6 +63,9 @@ build:
 
 browser: verification-deps
 	go run ./tests/browser
+
+browser-quick: verification-deps
+	go run ./tests/browser -quick
 
 .PHONY: architecture-check
 architecture-check:

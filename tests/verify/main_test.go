@@ -390,9 +390,14 @@ func TestCaptureCommandTiming(test *testing.T) {
 const timeoutGateFixtureBudget = 5 * time.Second
 
 func TestFixedRunnerReceipts(test *testing.T) {
-	for _, scenario := range []string{"green_fixture", "failed_fixture", "prerequisite_failed_fixture", "evidence_failed_fixture", "probe_failed_fixture", "copy_failed_fixture", "cancel_inventory", "cancel_git_directory", "cancel_evidence", "cancel_prerequisite", "cancel_probe", "cancel_gate", "timeout_gate"} {
+	for _, scenario := range []string{"green_fixture", "quick_fixture", "failed_fixture", "prerequisite_failed_fixture", "evidence_failed_fixture", "probe_failed_fixture", "copy_failed_fixture", "cancel_inventory", "cancel_git_directory", "cancel_evidence", "cancel_prerequisite", "cancel_probe", "cancel_gate", "timeout_gate"} {
 		test.Run(scenario, func(test *testing.T) {
-			failure := scenario != "green_fixture"
+			quick := scenario == "quick_fixture"
+			failure := scenario != "green_fixture" && !quick
+			gate := "verify-gates"
+			if quick {
+				gate = "verify-quick-gates"
+			}
 			root := test.TempDir()
 			tools := filepath.Join(root, "tools")
 			if err := os.MkdirAll(tools, 0700); err != nil {
@@ -404,7 +409,7 @@ func TestFixedRunnerReceipts(test *testing.T) {
 				"tools/go":   "#!/bin/sh\ncase \"$1\" in version) echo go-fixture;; run) printf 'evidence-stderr-success\\n' >&2; echo '{\"head\":\"fixture\",\"working_tree_sha256\":\"fixture\"}';; *) exit 19;; esac\n",
 				"tools/npm":  "#!/bin/sh\necho npm-fixture\n",
 				"tools/node": "#!/bin/sh\nif [ \"$1\" = --version ]; then echo node-fixture; else test -d node_modules && echo locked-local-fixture; fi\n",
-				"tools/make": "#!/bin/sh\n[ \"$1\" = verify-gates ] || exit 19\ntest ! -e node_modules || exit 20\ntest ! -e .cache/npm || exit 21\ntest -z \"${NODE_PATH+x}\" || exit 22\nmkdir node_modules\nprintf 'fixture gates stdout\\n'; printf 'fixture gates stderr\\n' >&2\n",
+				"tools/make": "#!/bin/sh\n[ \"$1\" = " + gate + " ] || exit 19\ntest ! -e node_modules || exit 20\ntest ! -e .cache/npm || exit 21\ntest -z \"${NODE_PATH+x}\" || exit 22\nmkdir node_modules\nprintf 'fixture gates stdout\\n'; printf 'fixture gates stderr\\n' >&2\n",
 			}
 			if scenario == "failed_fixture" {
 				files["tools/make"] += "exit 23\n"
@@ -490,6 +495,8 @@ func TestFixedRunnerReceipts(test *testing.T) {
 			var err error
 			if scenario == "timeout_gate" {
 				err = runWithGateTimeout(ctx, timeoutGateFixtureBudget)
+			} else if quick {
+				err = runVerification(ctx, gateTimeout, true)
 			} else {
 				err = run(ctx)
 			}
@@ -505,6 +512,9 @@ func TestFixedRunnerReceipts(test *testing.T) {
 			var state receipt
 			if err := json.Unmarshal(data, &state); err != nil {
 				test.Fatal(err)
+			}
+			if quick && state.Command != "make verify-quick -> isolated make verify-quick-gates" {
+				test.Fatalf("wrong quick gate: %q", state.Command)
 			}
 			if (runErr != nil) != failure {
 				for _, entry := range state.AuxiliaryCommands {
