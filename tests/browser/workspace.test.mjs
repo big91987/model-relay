@@ -28,6 +28,22 @@ test('workspace refresh button keeps an id-scoped hover fill without touching th
   assert.match(source,/byId\('refresh'\)\.onclick=async\(\)=>\{try\{await syncTenants\(\);await navigate\(state\.page,true\);\}/);
 });
 
+test('workspace narrow menu toggle stays above the open sidebar, marks the expanded state with the current-page fill and keeps existing aria-expanded wiring',()=>{
+  const style=readFileSync(new URL('../../internal/relay/web/workspace.css',import.meta.url),'utf8');
+  const blocks=[...style.matchAll(/@media\(max-width:600px\)\{([^{}]*(?:\{[^{}]*\}[^{}]*)*)\}/g)].map(match=>match[1]);
+  const narrow=blocks.find(block=>block.includes('#nav-toggle{display:block;position:relative;z-index:5}'));
+  assert.ok(narrow,'600px media block must contain #nav-toggle{display:block;position:relative;z-index:5}');
+  assert.match(narrow,/#nav-toggle\{display:block;position:relative;z-index:5\}#nav-toggle\[aria-expanded=true\]\{background:#eaf0fb\}/);
+  assert.match(style,/#sidebar\{position:fixed;inset:0 auto 0 0;width:226px;background:white;border-right:1px solid var\(--border\);padding:24px 16px;z-index:4\}/);
+  assert.equal((style.match(/#nav-toggle\[aria-expanded=true\]/g)??[]).length,1);
+  assert.match(style,/nav button\[aria-current=page\]\{background:#eaf0fb;color:#315ea8;font-weight:650\}/);
+  assert.match(style,/button\{cursor:pointer;background:white;/);
+  assert.match(style,/button:hover\{background:#edf3fc\}/);
+  assert.match(style,/:focus-visible\{outline:3px solid #8caeee;outline-offset:3px\}/);
+  assert.match(source,/byId\('nav-toggle'\)\.onclick=\(\)=>\{const open=byId\('sidebar'\)\.classList\.toggle\('open'\);byId\('nav-toggle'\)\.setAttribute\('aria-expanded',String\(open\)\);\}/);
+  assert.match(source,/byId\('nav-toggle'\)\.setAttribute\('aria-expanded','false'\)/);
+});
+
 test('workspace current-page marker is a layout-free ::before bound to the aria-current page selector with unchanged palette, focus cue and navigation wiring',()=>{
   const style=readFileSync(new URL('../../internal/relay/web/workspace.css',import.meta.url),'utf8');
   assert.match(style,/nav button\{border:0;text-align:left;color:#5b6b83;padding:10px 16px;position:relative\}/);
