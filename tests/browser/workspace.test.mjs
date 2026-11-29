@@ -16,6 +16,18 @@ test('workspace logout button keeps the emphasized palette outside media queries
   assert.match(source,/fetch\('\/admin\/api\/logout',\{method:'POST'/);
 });
 
+test('workspace refresh button keeps an id-scoped hover fill without touching the shared palette, focus cue or refresh wiring',()=>{
+  const style=readFileSync(new URL('../../internal/relay/web/workspace.css',import.meta.url),'utf8');
+  let unconditional='',index=0;
+  for(;;){const at=style.indexOf('@media',index);if(at<0){unconditional+=style.slice(index);break;}unconditional+=style.slice(index,at);let depth=0,position=style.indexOf('{',at);do{if(style[position]==='{')depth++;else if(style[position]==='}')depth--;position++;}while(depth>0);index=position;}
+  assert.match(unconditional,/#refresh:hover\{background:#e7efff\}/);
+  assert.equal((unconditional.match(/#refresh(?::hover)?\{/g)??[]).length,1);
+  assert.match(unconditional,/button\{cursor:pointer;background:white;/);
+  assert.match(unconditional,/button:hover\{background:#edf3fc\}/);
+  assert.match(unconditional,/:focus-visible\{outline:3px solid #8caeee;outline-offset:3px\}/);
+  assert.match(source,/byId\('refresh'\)\.onclick=async\(\)=>\{try\{await syncTenants\(\);await navigate\(state\.page,true\);\}/);
+});
+
 test('workspace clips background scrolling only while a native modal is open',()=>{
   const style=readFileSync(new URL('../../internal/relay/web/workspace.css',import.meta.url),'utf8');
   assert.match(style,/html:has\(dialog:modal\)\{overflow:clip\}/);
