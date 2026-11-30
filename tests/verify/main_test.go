@@ -15,6 +15,24 @@ import (
 	"time"
 )
 
+func TestBrowserRecheckSelectsOnlyRecognizedConsoleFailure(test *testing.T) {
+	failure := `{"suite":"console-real-go-ui","stage":"nav-toggle-390","result":"failed"}`
+	width, err := consoleFailureWidth([]byte("unrelated output\n" + failure + "\n"))
+	if err != nil || width != 390 {
+		test.Fatalf("failed console viewport = %d, %v", width, err)
+	}
+	for _, log := range []string{
+		`{"suite":"console-real-go-ui","width":390,"result":"passed"}`,
+		`{"suite":"console-real-go-ui","stage":"nav-toggle-999","result":"failed"}`,
+		`{"suite":"different-suite","stage":"nav-toggle-390","result":"failed"}`,
+		failure + "\n" + failure,
+	} {
+		if _, err := consoleFailureWidth([]byte(log)); err == nil {
+			test.Fatalf("unsafe or ambiguous recheck source accepted: %s", log)
+		}
+	}
+}
+
 func TestCandidateCopyAndEnvironment(test *testing.T) {
 	source, target := test.TempDir(), test.TempDir()
 	if err := os.WriteFile(filepath.Join(source, "package-lock.json"), []byte("locked"), 0600); err != nil {

@@ -4,7 +4,7 @@ export GOCACHE := $(CURDIR)/.cache/go-build
 export CGO_ENABLED := 1
 export GOTOOLCHAIN := local
 
-.PHONY: verify verify-gates verify-quick verify-quick-gates format-check vet test quick-go-test build browser browser-quick frontend-test verification-deps health-history
+.PHONY: verify verify-gates verify-quick verify-quick-gates format-check vet test quick-go-test build browser browser-quick browser-recheck-gate frontend-test verification-deps health-history
 verify:
 	go run ./tests/verify
 
@@ -66,6 +66,9 @@ browser: verification-deps
 
 browser-quick: verification-deps
 	go run ./tests/browser -quick
+
+browser-recheck-gate: verification-deps
+	go run ./tests/browser -quick -console-width="$(BROWSER_RECHECK_WIDTH)"
 
 .PHONY: architecture-check
 architecture-check:

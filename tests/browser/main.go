@@ -327,8 +327,9 @@ func browserPhase(output io.Writer, name string, action func() error) error {
 
 func main() {
 	quick := flag.Bool("quick", false, "run the console smoke journey")
+	consoleWidth := flag.Int("console-width", 0, "diagnostic viewport for the console smoke journey")
 	flag.Parse()
-	if flag.NArg() != 0 {
+	if flag.NArg() != 0 || (*consoleWidth != 0 && (!*quick || (*consoleWidth != 390 && *consoleWidth != 1280 && *consoleWidth != 1440))) {
 		flag.Usage()
 		os.Exit(2)
 	}
@@ -342,7 +343,11 @@ func main() {
 			os.Exit(1)
 		}
 	}
-	if err := browserPhase(os.Stdout, "console", func() error { return consoleJourney() }); err != nil {
+	console := func() error { return consoleJourney() }
+	if *consoleWidth != 0 {
+		console = func() error { return consoleJourneyAtWidth(*consoleWidth) }
+	}
+	if err := browserPhase(os.Stdout, "console", console); err != nil {
 		fmt.Fprintln(os.Stderr, "console browser verification failed:", err)
 		os.Exit(1)
 	}

@@ -15,6 +15,10 @@ import (
 )
 
 func consoleJourney() error {
+	return consoleJourneyAtWidth(0)
+}
+
+func consoleJourneyAtWidth(width int) error {
 	root, err := os.MkdirTemp("", "relay-console-browser-")
 	if err != nil {
 		return err
@@ -99,7 +103,7 @@ func consoleJourney() error {
 	go server.Serve(listener)
 	defer server.Close()
 	command := exec.Command("node", "tests/browser/console.mjs")
-	command.Env = append(os.Environ(), "RELAY_CONSOLE_ORIGIN=http://"+listener.Addr().String(), "RELAY_CONSOLE_PASSWORD="+password, "RELAY_CONSOLE_UPSTREAM=http://"+upstreamListener.Addr().String()+"/v1")
+	command.Env = append(os.Environ(), "RELAY_CONSOLE_ORIGIN=http://"+listener.Addr().String(), "RELAY_CONSOLE_PASSWORD="+password, "RELAY_CONSOLE_UPSTREAM=http://"+upstreamListener.Addr().String()+"/v1", fmt.Sprintf("RELAY_CONSOLE_WIDTH=%d", width))
 	command.Stdout = os.Stdout
 	command.Stderr = os.Stderr
 	return command.Run()
