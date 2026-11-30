@@ -27,17 +27,6 @@ body:
       description: 正常路径、边界和失败恢复；附已有 PRD、设计或测试报告链接。
     validations:
       required: true
-  - type: dropdown
-    id: test_scope
-    attributes:
-      label: 测试范围
-      description: 快速运行项目的关键用例。全量运行完整回归。
-      options:
-        - 全量
-        - 快速
-      default: 0
-    validations:
-      required: true
   - type: textarea
     id: dependencies
     attributes:
