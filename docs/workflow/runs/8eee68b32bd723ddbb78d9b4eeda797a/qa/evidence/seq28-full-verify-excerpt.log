@@ -1,0 +1,64 @@
+# seq28 固定全量回归（make verify, test_scope=full）关键行摘录（脱敏）
+# 来源：执行 28 保留日志 command-28.log；执行 31 以 mode=reused 正式复用本回执
+{"fixed_test_input": "90fa965ad054d2ccdade8520113cff5b9475a628f9b5f99beb95b902baeaf419", "mode": "executed", "test_scope": "full"}
+verification_receipt=test-results/verification/20261130T163626Z-1879556635
+{"files":173,"go":"go1.27.4","head":"26dc12618deffa020f9588405f3197c565d120dc","scope":"product + tests + build locks + project contracts + historical/current acceptance/design + Trellis specs; excludes delivery receipts to avoid self-reference","working_tree_sha256":"ea720ace60b851366d8e32f92ef41cd83da292d4ed1fd3acf861a3d847a9505f"}
+
+# --- Go 收藏测试（迁移/幂等/隔离/重启 + schema1-3 升级链） ---
+=== RUN   TestModelFavoritesContractAndIdempotency
+=== RUN   TestModelFavoritesScopeIsolationAndRevocation
+=== RUN   TestModelFavoritesRestart
+=== RUN   TestModelFavoritesMigrationFromConsoleSchemas
+=== CONT  TestModelFavoritesRestart
+=== CONT  TestModelFavoritesScopeIsolationAndRevocation
+--- PASS: TestModelFavoritesRestart (4.04s)
+=== CONT  TestModelFavoritesContractAndIdempotency
+--- PASS: TestModelFavoritesScopeIsolationAndRevocation (6.08s)
+--- PASS: TestModelFavoritesContractAndIdempotency (3.21s)
+=== CONT  TestModelFavoritesMigrationFromConsoleSchemas
+=== RUN   TestModelFavoritesMigrationFromConsoleSchemas/schema1
+=== RUN   TestModelFavoritesMigrationFromConsoleSchemas/schema2
+=== RUN   TestModelFavoritesMigrationFromConsoleSchemas/schema3
+--- PASS: TestModelFavoritesMigrationFromConsoleSchemas (4.97s)
+
+# --- 期望红 fixture 说明（历史 HTTP red，非产品失败） ---
+PASS expected historical HTTP red: 21 method failures with exact status/Allow diagnostics; 12 query/recovery passes
+
+# --- node 工作台收藏测试 ---
+✔ workspace models favorites feature module owns its state, stays scoped, idempotent and honest about failures (0.225833ms)
+✔ workspace models favorites-only empty state offers a way back and failed writes keep the shown state (0.698666ms)
+
+# --- 真实服务浏览器旅程（含收藏断言，console-real-go-ui）与全宽全量套 ---
+{"suite":"console-real-go-ui","width":1280,"result":"passed","provider":"controlled_http_not_supplier","coverage":"ten-pages + scoped issuance/call/ledger/limit rejection + dialog keyboard + secret cleanup"}
+{"suite":"console-real-go-ui","width":1440,"result":"passed","provider":"controlled_http_not_supplier","coverage":"ten-pages + scoped issuance/call/ledger/limit rejection + dialog keyboard + secret cleanup"}
+{"suite":"console-real-go-ui","width":390,"result":"passed","provider":"controlled_http_not_supplier","coverage":"ten-pages + scoped issuance/call/ledger/limit rejection + dialog keyboard + secret cleanup"}
+BROWSER_PHASE name=migration state=start utc=2026-11-30T16:47:25.021669Z
+BROWSER_PHASE name=migration state=end utc=2026-11-30T16:47:37.977036Z elapsed_ms=12955 ok=true
+BROWSER_PHASE name=legacy-ui state=start utc=2026-11-30T16:47:38.095084Z
+BROWSER_PHASE name=legacy-ui state=end utc=2026-11-30T16:49:06.399867Z elapsed_ms=88305 ok=true
+BROWSER_PHASE name=routing state=start utc=2026-11-30T16:49:06.399921Z
+BROWSER_PHASE name=routing state=end utc=2026-11-30T16:51:11.483256Z elapsed_ms=125083 ok=true
+BROWSER_PHASE name=console state=start utc=2026-11-30T16:51:11.484187Z
+BROWSER_PHASE name=console state=end utc=2026-11-30T16:51:31.955664Z elapsed_ms=20471 ok=true
+BROWSER_PHASE name=full-console state=start utc=2026-11-30T16:51:31.955671Z
+BROWSER_PHASE name=full-console state=end utc=2026-11-30T16:53:02.951247Z elapsed_ms=90928 ok=true
+{"suite":"continuous-console","width":1280,"journey":"J01","result":"passed","provider":"controlled_http_not_supplier"}
+{"suite":"continuous-console","width":1280,"journey":"J02","result":"passed","provider":"controlled_http_not_supplier"}
+{"suite":"continuous-console","width":1280,"journey":"J03","result":"passed","provider":"controlled_http_not_supplier"}
+{"suite":"continuous-console","width":1280,"journey":"J04","result":"passed","provider":"controlled_http_not_supplier"}
+{"suite":"continuous-console","width":1280,"journey":"J05","result":"passed","provider":"controlled_http_not_supplier"}
+{"suite":"continuous-console","width":1280,"journey":"J07","result":"passed","provider":"controlled_http_not_supplier"}
+{"suite":"continuous-console","width":1280,"journey":"J06","result":"passed","provider":"controlled_http_not_supplier"}
+{"suite":"management-summary","width":1280,"result":"passed","provider":"controlled_http_not_supplier","facts":{"models":2,"tenants":2,"services":1,"keys":5,"api_values_match":true,"context_actions":true}}
+{"suite":"console-visual","width":1280,"result":"passed","pages":10,"evidence":"test-results/visual-1280/review.json","provider":"controlled_http_not_supplier","scope":"current_authenticated_tenant"}
+{"suite":"first-self-hosted","width":1280,"result":"passed","provider":"controlled_http_not_supplier","steps":12}
+{"suite":"continuous-console","width":390,"journey":"J01","result":"passed","provider":"controlled_http_not_supplier"}
+{"suite":"continuous-console","width":390,"journey":"J02","result":"passed","provider":"controlled_http_not_supplier"}
+{"suite":"continuous-console","width":390,"journey":"J03","result":"passed","provider":"controlled_http_not_supplier"}
+{"suite":"continuous-console","width":390,"journey":"J04","result":"passed","provider":"controlled_http_not_supplier"}
+{"suite":"continuous-console","width":390,"journey":"J05","result":"passed","provider":"controlled_http_not_supplier"}
+{"suite":"continuous-console","width":390,"journey":"J07","result":"passed","provider":"controlled_http_not_supplier"}
+
+# --- 门禁结论 ---
+GATE_END exit=0 cancelled=false finished_utc=2026-11-30T16:53:02.969174Z
+CLEAN_END gate_exit=0 source_unchanged=true NODE_PATH=unset

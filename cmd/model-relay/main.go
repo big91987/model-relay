@@ -43,7 +43,7 @@ func run(args []string) error {
 		if len(args) != 1 {
 			return errors.New("deployment-contract accepts no flags")
 		}
-		return json.NewEncoder(os.Stdout).Encode(map[string]any{"contract_version": 1, "binary_version": buildVersion, "storage": map[string]any{"init_schema": 3, "serve_schemas": []int{3}, "upgrade_from": []int{1, 2}, "explicit_upgrade": true, "backup_schemas": []int{1, 2, 3}, "restore_schemas": []int{1, 2, 3}}})
+		return json.NewEncoder(os.Stdout).Encode(map[string]any{"contract_version": 1, "binary_version": buildVersion, "storage": map[string]any{"init_schema": 4, "serve_schemas": []int{4}, "upgrade_from": []int{1, 2, 3}, "explicit_upgrade": true, "backup_schemas": []int{1, 2, 3, 4}, "restore_schemas": []int{1, 2, 3, 4}}})
 	case "upgrade":
 		result, err := relay.UpgradeConsole(*directory, *keyFile, *output)
 		if err != nil {
@@ -105,7 +105,7 @@ func run(args []string) error {
 			return err
 		}
 		defer store.Close()
-		if store.Schema != 3 {
+		if store.Schema != 4 {
 			return errors.New("explicit upgrade --data-dir --key-file --output required for this binary")
 		}
 		listener, err := net.Listen("tcp", *listen)

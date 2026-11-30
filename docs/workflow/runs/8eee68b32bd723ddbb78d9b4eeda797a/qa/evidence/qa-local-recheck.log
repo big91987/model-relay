@@ -1,0 +1,39 @@
+# 独立 QA 本机补验（2026-12-01，darwin/arm64，Go 1.27.x / Node v26）
+
+## 1. node --test tests/browser/workspace.test.mjs
+✔ workspace models favorites feature module owns its state, stays scoped, idempotent and honest about failures (0.19475ms)
+✔ workspace models favorites-only empty state offers a way back and failed writes keep the shown state (0.558417ms)
+ℹ tests 46
+ℹ pass 46
+ℹ fail 0
+
+## 2. go test -count=1 -v -run TestModelFavorites ./internal/relay（GOCACHE 指向沙箱可写目录）
+--- PASS: TestModelFavoritesContractAndIdempotency (0.31s)
+--- PASS: TestModelFavoritesRestart (0.43s)
+--- PASS: TestModelFavoritesMigrationFromConsoleSchemas (0.48s)
+--- PASS: TestModelFavoritesScopeIsolationAndRevocation (0.56s)
+ok  	model-relay/internal/relay	1.386s
+
+## 3. 工作区内容 == 受审候选 499c799a（git hash-object 逐文件一致）
+OK  docs/workflow/runs/8eee68b32bd723ddbb78d9b4eeda797a/design.md
+OK  docs/workflow/runs/8eee68b32bd723ddbb78d9b4eeda797a/requirements.md
+OK  docs/workflow/runs/8eee68b32bd723ddbb78d9b4eeda797a/development/implementation.md
+OK  docs/workflow/runs/8eee68b32bd723ddbb78d9b4eeda797a/development/review-evidence-seq25.md
+OK  internal/relay/web/workspace-favorites.js
+
+## 4. 与受审候选 499c799a 的受控内容差异（仅未跟踪文件造成的伪删除）
+ .../8eee68b32bd723ddbb78d9b4eeda797a/design.md     |  61 ------
+ .../development/implementation.md                  | 230 ---------------------
+ .../development/review-evidence-seq25.md           |  63 ------
+ .../requirements.md                                |  67 ------
+ internal/relay/web/workspace-favorites.js          |  43 ----
+ 5 files changed, 464 deletions(-)
+
+说明：上述 5 个"删除"全部是候选文件在本工作区未跟踪（untracked）造成的伪删除；
+其中 4 个文档与 workspace-favorites.js 已在本日志第 3 节按 hash-object 验证逐字节一致。
+git status 中 M 标记的 4 个受控文件（web.go/workspace.html/workspace.js/workspace.test.mjs）
+相对 HEAD=26dc126 的改动即候选实现本身，与 499c799a 中同名 blob 完全一致：
+OK  internal/relay/web.go
+OK  internal/relay/web/workspace.html
+OK  internal/relay/web/workspace.js
+OK  tests/browser/workspace.test.mjs

@@ -41,6 +41,8 @@ func serveConsoleWeb(writer http.ResponseWriter, request *http.Request) {
 	case "/", "/admin", "/admin/", "/admin/accept":
 	case "/admin/workspace.js":
 		name = "workspace.js"
+	case "/admin/workspace-favorites.js":
+		name = "workspace-favorites.js"
 	case "/admin/workspace.css":
 		name = "workspace.css"
 	default:
@@ -53,7 +55,7 @@ func serveConsoleWeb(writer http.ResponseWriter, request *http.Request) {
 		return
 	}
 	kind := "text/html; charset=utf-8"
-	if name == "workspace.js" {
+	if name == "workspace.js" || name == "workspace-favorites.js" {
 		kind = "text/javascript; charset=utf-8"
 	}
 	if name == "workspace.css" {

@@ -45,7 +45,7 @@ func (store *Store) upstreamByID(id int64) (Upstream, error) {
 	if err != nil {
 		return value, err
 	}
-	if store.Schema == 3 {
+	if store.Schema >= 3 {
 		if err := store.DB.QueryRow("SELECT source_kind FROM service_profiles WHERE upstream_id=?", id).Scan(&value.SourceKind); err != nil {
 			return value, err
 		}
@@ -256,7 +256,7 @@ func (server *Server) upstreams(writer http.ResponseWriter, request *http.Reques
 		failure(writer, 503, "storage_unavailable", "")
 		return
 	}
-	if server.Store.Schema == 3 {
+	if server.Store.Schema >= 3 {
 		kind := input.SourceKind
 		if kind == "" {
 			kind = current.SourceKind
@@ -544,7 +544,7 @@ func (server *Server) routeModels(writer http.ResponseWriter, request *http.Requ
 			return
 		}
 	}
-	if server.Store.Schema == 3 {
+	if server.Store.Schema >= 3 {
 		currentSession, _ := server.getSession(request)
 		if auditIdentity(transaction, currentSession.UserID, "", "model.write", alias) != nil {
 			failure(writer, 503, "storage_unavailable", "")

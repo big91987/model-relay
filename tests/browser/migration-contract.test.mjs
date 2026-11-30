@@ -4,7 +4,7 @@ import {verifyMigratedKeys} from './migration-contract.mjs';
 
 const items = [{name: 'migration-enabled', enabled: true}, {name: 'migration-disabled', enabled: false}];
 
-test('migration driver consumes schema3 paginated Key contract', () => {
+test('migration driver consumes schema4 paginated Key contract', () => {
   verifyMigratedKeys({items, total: 2, page: 1, page_size: 25});
 });
 

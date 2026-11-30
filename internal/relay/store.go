@@ -30,7 +30,7 @@ type Store struct {
 }
 
 func (store *Store) now() time.Time {
-	if store.Schema == 3 {
+	if store.Schema >= 3 {
 		store.clockMu.RLock()
 		defer store.clockMu.RUnlock()
 		return store.effectiveTime
@@ -108,7 +108,7 @@ func Init(directory, keyFile string) (string, error) {
 }
 
 func InitConsole(directory, keyFile string) (string, error) {
-	return initSchema(directory, keyFile, 3)
+	return initSchema(directory, keyFile, 4)
 }
 
 func initSchema(directory, keyFile string, version int) (string, error) {
@@ -167,11 +167,16 @@ func initSchema(directory, keyFile string, version int) (string, error) {
 	if _, err = transaction.Exec("INSERT INTO meta(version,sentinel) VALUES(?,?); INSERT INTO admin VALUES(?,?)", version, sentinel, salt, hash); err != nil {
 		return "", err
 	}
-	if version == 3 {
+	if version >= 3 {
 		if err = createConsole(transaction); err != nil {
 			return "", err
 		}
 		if _, err := transaction.Exec("DELETE FROM resource_limits WHERE owner_type='tenant' AND owner_id='legacy'; DELETE FROM memberships WHERE tenant_id='legacy'; DELETE FROM tenants WHERE id='legacy'"); err != nil {
+			return "", err
+		}
+	}
+	if version >= 4 {
+		if err = createFavorites(transaction); err != nil {
 			return "", err
 		}
 	}
@@ -210,7 +215,7 @@ func openInstallation(directory, keyFile string, allowLegacy bool) (*Store, erro
 	store := &Store{DB: db, Key: key, lock: lock}
 	var version int
 	var sentinel []byte
-	if err = db.QueryRow("SELECT version,sentinel FROM meta").Scan(&version, &sentinel); err != nil || (version != 1 && version != 2 && version != 3) {
+	if err = db.QueryRow("SELECT version,sentinel FROM meta").Scan(&version, &sentinel); err != nil || (version != 1 && version != 2 && version != 3 && version != 4) {
 		store.Close()
 		return nil, errors.New("unsupported or invalid database version")
 	}
@@ -243,7 +248,7 @@ func openInstallation(directory, keyFile string, allowLegacy bool) (*Store, erro
 		store.Close()
 		return nil, err
 	}
-	if version == 3 {
+	if version >= 3 {
 		if err = store.recoverConsole(); err != nil {
 			store.Close()
 			return nil, err
@@ -286,7 +291,7 @@ func ResetAdminPassword(directory, keyFile, password string) error {
 	if err != nil || count != 1 {
 		return errors.New("installation must contain exactly one administrator")
 	}
-	if store.Schema == 3 {
+	if store.Schema >= 3 {
 		if _, err := transaction.Exec("UPDATE users SET salt=?,hash=? WHERE id='platform-admin'", salt, hash); err != nil {
 			return err
 		}
@@ -353,14 +358,14 @@ func (store *Store) Finish(record Record) error {
 		return err
 	}
 	query := "UPDATE requests SET state=?,error_code=?,model=?,revision=?,upstream_status=?,duration_ms=?,prompt_tokens=?,completion_tokens=?,total_tokens=?,successful_upstream_id=?,committed_at=?,attempts_complete=? WHERE id=?"
-	if store.Schema == 3 {
+	if store.Schema >= 3 {
 		query += " AND state='started'"
 	}
 	_, err = transaction.ExecContext(ctx, query, record.State, record.Code, record.Model, record.Revision, record.Status, record.Duration, usage.Prompt, usage.Completion, usage.Total, record.SuccessfulUpstream, record.CommittedAt, complete, record.ID)
 	if err != nil {
 		return err
 	}
-	if store.Schema == 3 {
+	if store.Schema >= 3 {
 		if err := settleAdmission(transaction, record.ID); err != nil {
 			return err
 		}

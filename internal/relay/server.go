@@ -160,7 +160,7 @@ func (server *Server) ServeHTTP(writer http.ResponseWriter, request *http.Reques
 	case request.URL.Path == "/v1/chat/completions" && request.Method == http.MethodPost:
 		server.generate(writer, request)
 	case request.Method == http.MethodGet && (request.URL.Path == "/" || request.URL.Path == "/admin" || strings.HasPrefix(request.URL.Path, "/admin/")):
-		if server.Store.Schema == 3 {
+		if server.Store.Schema >= 3 {
 			serveConsoleWeb(writer, request)
 		} else {
 			serveWeb(writer, request)
@@ -194,7 +194,7 @@ func (server *Server) admin(writer http.ResponseWriter, request *http.Request) {
 		server.login(writer, request)
 		return
 	}
-	if server.Store.Schema == 3 && request.URL.Path == "/admin/api/invitations/accept" && request.Method == http.MethodPost {
+	if server.Store.Schema >= 3 && request.URL.Path == "/admin/api/invitations/accept" && request.Method == http.MethodPost {
 		server.acceptInvitation(writer, request)
 		return
 	}
@@ -208,7 +208,7 @@ func (server *Server) admin(writer http.ResponseWriter, request *http.Request) {
 		return
 	}
 	if request.URL.Path == "/admin/api/session" && request.Method == http.MethodGet {
-		if server.Store.Schema == 3 {
+		if server.Store.Schema >= 3 {
 			principal, err := server.Store.principal(current.UserID)
 			if err != nil {
 				failure(writer, 401, "unauthorized", "")
@@ -234,7 +234,7 @@ func (server *Server) admin(writer http.ResponseWriter, request *http.Request) {
 		reply(writer, 200, map[string]bool{"ok": true})
 		return
 	}
-	if server.Store.Schema == 3 {
+	if server.Store.Schema >= 3 {
 		if server.identityAPI(writer, request, current) || server.consoleAPI(writer, request, current) {
 			return
 		}
@@ -314,7 +314,7 @@ func (server *Server) login(writer http.ResponseWriter, request *http.Request) {
 	}
 	userID := ""
 	valid := false
-	if server.Store.Schema == 3 {
+	if server.Store.Schema >= 3 {
 		principal, authenticated := server.Store.authenticate(input.Account, input.Password)
 		userID, valid = principal.ID, authenticated
 	} else {
@@ -382,7 +382,7 @@ func (server *Server) keys(writer http.ResponseWriter, request *http.Request) {
 		return
 	}
 	if request.Method == http.MethodPost && request.URL.Path == "/admin/api/keys" {
-		if server.Store.Schema == 3 {
+		if server.Store.Schema >= 3 {
 			failure(writer, 410, "use_tenant_scoped_keys", "")
 			return
 		}
@@ -496,7 +496,7 @@ func (server *Server) records(writer http.ResponseWriter, request *http.Request)
 	reply(writer, 200, map[string]any{"data": list, "next_cursor": next})
 }
 func (server *Server) appID(request *http.Request) (string, bool) {
-	if server.Store.Schema == 3 {
+	if server.Store.Schema >= 3 {
 		return server.controlledAppID(request)
 	}
 	header := request.Header.Get("Authorization")
@@ -521,7 +521,7 @@ func (server *Server) listModels(writer http.ResponseWriter, request *http.Reque
 	}
 	query := "SELECT alias FROM models WHERE enabled=1 AND EXISTS(SELECT 1 FROM route_candidates c JOIN upstream u ON u.id=c.upstream_id WHERE c.alias=models.alias AND c.enabled=1 AND u.enabled=1 AND length(u.token)>0)"
 	arguments := []any{}
-	if server.Store.Schema == 3 {
+	if server.Store.Schema >= 3 {
 		var active, legacy bool
 		var tenantID string
 		if server.Store.DB.QueryRow("SELECT t.active,c.legacy,c.tenant_id FROM key_controls c JOIN tenants t ON t.id=c.tenant_id WHERE c.key_id=?", keyID).Scan(&active, &legacy, &tenantID) != nil {
@@ -532,7 +532,7 @@ func (server *Server) listModels(writer http.ResponseWriter, request *http.Reque
 			failure(writer, 403, "tenant_paused", "")
 			return
 		}
-		if server.Store.Schema == 3 {
+		if server.Store.Schema >= 3 {
 			query += " AND EXISTS(SELECT 1 FROM tenant_model_grants g JOIN key_model_grants k ON k.alias=g.alias WHERE g.tenant_id=? AND k.key_id=? AND g.alias=models.alias)"
 			arguments = append(arguments, tenantID, keyID)
 		}

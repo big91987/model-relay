@@ -86,8 +86,13 @@ func validateStorage(db *sql.DB, version int) error {
 		}
 		rows.Close()
 	}
-	if version == 3 {
+	if version >= 3 {
 		if err := validateConsole(transaction); err != nil {
+			return err
+		}
+	}
+	if version >= 4 {
+		if err := validateFavorites(transaction); err != nil {
 			return err
 		}
 	}
@@ -104,7 +109,7 @@ func Upgrade(directory, keyFile, output string) (UpgradeResult, error) {
 }
 
 func UpgradeConsole(directory, keyFile, output string) (UpgradeResult, error) {
-	return upgradeTo(directory, keyFile, output, 3)
+	return upgradeTo(directory, keyFile, output, 4)
 }
 
 func upgradeTo(directory, keyFile, output string, target int) (UpgradeResult, error) {
@@ -135,7 +140,53 @@ func upgradeTo(directory, keyFile, output string, target int) (UpgradeResult, er
 		return UpgradeResult{}, errors.New("upgrade transaction failed")
 	}
 	defer transaction.Rollback()
-	if store.Schema == 2 && target == 3 {
+	from := store.Schema
+	if from == 1 {
+		var address string
+		var encrypted []byte
+		err = transaction.QueryRow("SELECT url,token FROM upstream WHERE id=1").Scan(&address, &encrypted)
+		hasUpstream := err == nil
+		if err != nil && err != sql.ErrNoRows {
+			return UpgradeResult{}, errors.New("upgrade source invalid")
+		}
+		if hasUpstream && len(encrypted) > 0 {
+			plain, err := unseal(store.Key, encrypted, "upstream:"+address)
+			if err != nil {
+				return UpgradeResult{}, errors.New("invalid upstream material")
+			}
+			encrypted, err = seal(store.Key, plain, upstreamAAD(1, address))
+			if err != nil {
+				return UpgradeResult{}, errors.New("upgrade encryption failed")
+			}
+		}
+		if _, err = transaction.Exec("ALTER TABLE upstream RENAME TO legacy_upstream; ALTER TABLE models RENAME TO legacy_models;" + configurationSchema); err != nil {
+			return UpgradeResult{}, errors.New("upgrade configuration failed")
+		}
+		if hasUpstream {
+			if _, err = transaction.Exec("INSERT INTO upstream SELECT id,'原有上游',url,?,enabled,revision,1 FROM legacy_upstream", encrypted); err != nil {
+				return UpgradeResult{}, errors.New("upgrade upstream failed")
+			}
+		}
+		if _, err = transaction.Exec("INSERT INTO models SELECT alias,enabled,1,CASE WHEN ? THEN NULL ELSE model END FROM legacy_models", hasUpstream); err != nil {
+			return UpgradeResult{}, errors.New("upgrade models failed")
+		}
+		if hasUpstream {
+			if _, err = transaction.Exec("INSERT INTO route_candidates SELECT alias,1,model,1,0,1,1 FROM legacy_models"); err != nil {
+				return UpgradeResult{}, errors.New("upgrade candidates failed")
+			}
+		}
+		var beforeModels, afterModels, beforeUpstreams, afterUpstreams int
+		if transaction.QueryRow("SELECT count(*) FROM legacy_models").Scan(&beforeModels) != nil || transaction.QueryRow("SELECT count(*) FROM models").Scan(&afterModels) != nil || transaction.QueryRow("SELECT count(*) FROM legacy_upstream").Scan(&beforeUpstreams) != nil || transaction.QueryRow("SELECT count(*) FROM upstream").Scan(&afterUpstreams) != nil || beforeModels != afterModels || beforeUpstreams != afterUpstreams {
+			return UpgradeResult{}, errors.New("upgrade object conservation failed")
+		}
+		if _, err = transaction.Exec(requestUpgrade + evidenceSchema + "ALTER TABLE meta ADD COLUMN config_revision INTEGER NOT NULL DEFAULT 1; DROP TABLE legacy_models; DROP TABLE legacy_upstream; UPDATE meta SET version=2;"); err != nil {
+			return UpgradeResult{}, errors.New("upgrade evidence failed")
+		}
+		if err = validateMaterial(transaction, store.Key, 2); err != nil {
+			return UpgradeResult{}, err
+		}
+	}
+	if from <= 2 && target >= 3 {
 		if err := createConsole(transaction); err != nil {
 			return UpgradeResult{}, errors.New("console migration failed; source retained")
 		}
@@ -145,70 +196,22 @@ func upgradeTo(directory, keyFile, output string, target int) (UpgradeResult, er
 		if err := validateConsole(transaction); err != nil {
 			return UpgradeResult{}, err
 		}
-		if err := integrity(transaction); err != nil {
+	}
+	if target >= 4 {
+		if err := createFavorites(transaction); err != nil {
+			return UpgradeResult{}, errors.New("favorites migration failed; source retained")
+		}
+		if _, err := transaction.Exec("UPDATE meta SET version=4"); err != nil {
 			return UpgradeResult{}, err
 		}
-		if err := transaction.Commit(); err != nil {
-			return UpgradeResult{}, err
-		}
-		return UpgradeResult{Result: "migrated", FromSchema: 2, Schema: 3}, nil
-	}
-	var address string
-	var encrypted []byte
-	err = transaction.QueryRow("SELECT url,token FROM upstream WHERE id=1").Scan(&address, &encrypted)
-	hasUpstream := err == nil
-	if err != nil && err != sql.ErrNoRows {
-		return UpgradeResult{}, errors.New("upgrade source invalid")
-	}
-	if hasUpstream && len(encrypted) > 0 {
-		plain, err := unseal(store.Key, encrypted, "upstream:"+address)
-		if err != nil {
-			return UpgradeResult{}, errors.New("invalid upstream material")
-		}
-		encrypted, err = seal(store.Key, plain, upstreamAAD(1, address))
-		if err != nil {
-			return UpgradeResult{}, errors.New("upgrade encryption failed")
-		}
-	}
-	if _, err = transaction.Exec("ALTER TABLE upstream RENAME TO legacy_upstream; ALTER TABLE models RENAME TO legacy_models;" + configurationSchema); err != nil {
-		return UpgradeResult{}, errors.New("upgrade configuration failed")
-	}
-	if hasUpstream {
-		if _, err = transaction.Exec("INSERT INTO upstream SELECT id,'原有上游',url,?,enabled,revision,1 FROM legacy_upstream", encrypted); err != nil {
-			return UpgradeResult{}, errors.New("upgrade upstream failed")
-		}
-	}
-	if _, err = transaction.Exec("INSERT INTO models SELECT alias,enabled,1,CASE WHEN ? THEN NULL ELSE model END FROM legacy_models", hasUpstream); err != nil {
-		return UpgradeResult{}, errors.New("upgrade models failed")
-	}
-	if hasUpstream {
-		if _, err = transaction.Exec("INSERT INTO route_candidates SELECT alias,1,model,1,0,1,1 FROM legacy_models"); err != nil {
-			return UpgradeResult{}, errors.New("upgrade candidates failed")
-		}
-	}
-	var beforeModels, afterModels, beforeUpstreams, afterUpstreams int
-	if transaction.QueryRow("SELECT count(*) FROM legacy_models").Scan(&beforeModels) != nil || transaction.QueryRow("SELECT count(*) FROM models").Scan(&afterModels) != nil || transaction.QueryRow("SELECT count(*) FROM legacy_upstream").Scan(&beforeUpstreams) != nil || transaction.QueryRow("SELECT count(*) FROM upstream").Scan(&afterUpstreams) != nil || beforeModels != afterModels || beforeUpstreams != afterUpstreams {
-		return UpgradeResult{}, errors.New("upgrade object conservation failed")
-	}
-	if _, err = transaction.Exec(requestUpgrade + evidenceSchema + "ALTER TABLE meta ADD COLUMN config_revision INTEGER NOT NULL DEFAULT 1; DROP TABLE legacy_models; DROP TABLE legacy_upstream; UPDATE meta SET version=2;"); err != nil {
-		return UpgradeResult{}, errors.New("upgrade evidence failed")
-	}
-	if err = validateMaterial(transaction, store.Key, 2); err != nil {
-		return UpgradeResult{}, err
-	}
-	if target == 3 {
-		if err := createConsole(transaction); err != nil {
-			return UpgradeResult{}, err
-		}
-		if _, err := transaction.Exec("UPDATE meta SET version=3"); err != nil {
-			return UpgradeResult{}, err
-		}
-		if err := validateConsole(transaction); err != nil {
+		if err := validateFavorites(transaction); err != nil {
 			return UpgradeResult{}, err
 		}
 	}
-	if err = routingExtension(transaction, true); err != nil {
-		return UpgradeResult{}, err
+	if from == 1 {
+		if err = routingExtension(transaction, true); err != nil {
+			return UpgradeResult{}, err
+		}
 	}
 	if err = integrity(transaction); err != nil {
 		return UpgradeResult{}, err
@@ -216,5 +219,5 @@ func upgradeTo(directory, keyFile, output string, target int) (UpgradeResult, er
 	if err = transaction.Commit(); err != nil {
 		return UpgradeResult{}, errors.New("upgrade commit failed")
 	}
-	return UpgradeResult{Result: "migrated", FromSchema: 1, Schema: target}, nil
+	return UpgradeResult{Result: "migrated", FromSchema: from, Schema: target}, nil
 }

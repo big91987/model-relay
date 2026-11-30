@@ -4,6 +4,7 @@ import test from 'node:test';
 import vm from 'node:vm';
 
 const source = readFileSync(new URL('../../internal/relay/web/workspace.js', import.meta.url), 'utf8');
+const favoritesSource = readFileSync(new URL('../../internal/relay/web/workspace-favorites.js', import.meta.url), 'utf8');
 
 test('workspace logout button keeps the emphasized palette outside media queries and retains focus cue and logout wiring',()=>{
   const style=readFileSync(new URL('../../internal/relay/web/workspace.css',import.meta.url),'utf8');
@@ -687,4 +688,140 @@ test('latency diagnostics distinguish failure invalidation from success and unkn
   assert.equal(context.enumLabel('sample_acceptance', 'invalidated_by_failure'), '故障前在途观测已失效，不采纳');
   assert.equal(context.enumLabel('sample_acceptance', 'accepted'), '有效成功观测');
   assert.equal(context.enumLabel('sample_state', 'unknown'), '无本进程样本 / 未知');
+});
+
+test('workspace models favorites feature module owns its state, stays scoped, idempotent and honest about failures', () => {
+  assert.doesNotMatch(source,/favoritesOnly/);
+  assert.match(source,/workspaceFavorites\.reset\(\)/);
+  assert.match(source,/favorites=await workspaceFavorites\.load\(state\.user\.platform\)/);
+  const html=readFileSync(new URL('../../internal/relay/web/workspace.html',import.meta.url),'utf8');
+  assert.match(html,/<script src="\/admin\/workspace-favorites\.js" defer><\/script><script src="\/admin\/workspace\.js" defer><\/script>/);
+  assert.match(favoritesSource,/function createWorkspaceFavorites\(\{node, button, api, collection, scoped, notice\}\)/);
+  assert.doesNotMatch(favoritesSource,/const workspaceFavorites = /);
+  assert.doesNotMatch(favoritesSource,/\bstate\./);
+  assert.match(source,/const workspaceFavorites = createWorkspaceFavorites\(\{node, button, api, collection, scoped, notice\}\)/);
+  assert.match(favoritesSource,/let favoritesOnly = false/);
+  assert.match(favoritesSource,/function reset\(\) \{ favoritesOnly = false; \}/);
+  assert.match(favoritesSource,/new Set\(await collection\(scoped\(platform \? 'model-favorites\?include_ungranted=true' : 'model-favorites'\)\)\)/);
+  assert.match(favoritesSource,/await api\(scoped\('model-favorites\/' \+ encodeURIComponent\(row\.alias\)\), favorited \? 'DELETE' : 'PUT'\)/);
+  assert.match(favoritesSource,/favorite\.disabled = true;/);
+  assert.match(favoritesSource,/notice\('收藏保存失败：' \+ error\.message/);
+  assert.match(favoritesSource,/favoritesOnly = !favoritesOnly; await rerender\(\)/);
+  assert.match(favoritesSource,/favoritesOnly \? values\.filter\(row => favorites\.has\(row\.alias\)\) : values/);
+  assert.match(favoritesSource,/暂无收藏模型/);
+});
+
+test('workspace models page reads favorites scoped, filters before table and keeps failed writes unsaved', async () => {
+  class Element {
+    constructor(tag, text = '') { this.tag = tag; this.textContent = text; this.children = []; this.disabled = false; this.attributes = {}; }
+    append(...values) { this.children.push(...values); }
+    prepend(value) { this.children.unshift(value); }
+    replaceChildren(...values) { this.children = values; }
+    setAttribute(name, value) { this.attributes[name] = value; }
+    getAttribute(name) { return this.attributes[name]; }
+  }
+  const catalogs = [
+    { alias: 'alpha', enabled: true, summary: {} },
+    { alias: 'beta', enabled: true, summary: {} }
+  ];
+  const calls = [];
+  const tables = [];
+  const notices = [];
+  const buttons = [];
+  const state = { epoch: 1, page: 'models', user: { platform: true } };
+  const elements = new Map();
+  const context = vm.createContext({
+    state,
+    pages: { models: ['模型托管', ''] },
+    byId(id) { if (!elements.has(id)) elements.set(id, new Element('div')); return elements.get(id); },
+    node(tag, text = '', className = '') { const element = new Element(tag, text); element.className = className; return element; },
+    button(label, action) { const element = new Element('button', label); element.onclick = event => action(event); buttons.push(element); return element; },
+    async collection(path) { calls.push(path); if (path.startsWith('model-favorites')) return ['beta']; return catalogs; },
+    scoped: path => path + (path.includes('?') ? '&' : '?'),
+    async api(path, method) { calls.push(method + ' ' + path); return { favorite: method === 'PUT' }; },
+    column(label, field) { return { label, render: row => row[field] }; },
+    enumLabel: (field, value) => String(value),
+    modelSources: () => 'src', modelPrices: () => 'price', modelLatency: () => 'latency',
+    actions(handlers) { const group = new Element('div', '', 'actions'); group.handlers = handlers; for (const [label] of handlers) group.append(new Element('button', label)); return group; },
+    table(columns, values) { const element = new Element('table'); element.values = values; const row = columns.at(-1).render(values[0]); element.firstAction = row.children[0]; tables.push(element); return element; },
+    mainAction() {}, notice(text) { notices.push(text); }
+  });
+  await vm.runInContext(favoritesSource + '\nconst workspaceFavorites = createWorkspaceFavorites({node, button, api, collection, scoped, notice});', context);
+  const render = source.slice(source.indexOf('async function renderPage('), source.indexOf('function callForm('));
+  await vm.runInContext(render + '\nrenderPage();', context);
+  assert.ok(calls.includes('model-favorites?include_ungranted=true&'));
+  assert.equal(tables.length, 1);
+  assert.deepEqual(tables[0].values.map(row => row.alias), ['alpha', 'beta']);
+  const favorite = tables[0].firstAction;
+  assert.equal(favorite.textContent, '收藏');
+  assert.equal(favorite.getAttribute('aria-pressed'), 'false');
+  assert.equal(favorite.className, 'favorite-toggle');
+  await buttons.find(element => element.textContent === '仅看收藏').onclick();
+  assert.deepEqual(tables[1].values.map(row => row.alias), ['beta']);
+  const save = favorite.onclick();
+  await Promise.resolve();
+  assert.equal(favorite.disabled, true);
+  await save;
+  assert.equal(favorite.disabled, false);
+  assert.deepEqual(calls.filter(call => call.startsWith('PUT')), ['PUT model-favorites/alpha?']);
+  assert.equal(favorite.textContent, '已收藏');
+  assert.equal(favorite.getAttribute('aria-pressed'), 'true');
+  await favorite.onclick();
+  assert.deepEqual(calls.filter(call => call.startsWith('DELETE')), ['DELETE model-favorites/alpha?']);
+  assert.equal(favorite.textContent, '收藏');
+});
+
+test('workspace models favorites-only empty state offers a way back and failed writes keep the shown state', async () => {
+  class Element {
+    constructor(tag, text = '') { this.tag = tag; this.textContent = text; this.children = []; this.disabled = false; this.attributes = {}; }
+    append(...values) { this.children.push(...values); }
+    prepend(value) { this.children.unshift(value); }
+    replaceChildren(...values) { this.children = values; }
+    setAttribute(name, value) { this.attributes[name] = value; }
+    getAttribute(name) { return this.attributes[name]; }
+  }
+  const catalogs = [{ alias: 'alpha', enabled: true, summary: {} }];
+  const tables = [];
+  const notices = [];
+  const buttons = [];
+  const state = { epoch: 1, page: 'models', user: { platform: true } };
+  const elements = new Map();
+  const context = vm.createContext({
+    state,
+    pages: { models: ['模型托管', ''] },
+    byId(id) { if (!elements.has(id)) elements.set(id, new Element('div')); return elements.get(id); },
+    node(tag, text = '', className = '') { const element = new Element(tag, text); element.className = className; return element; },
+    button(label, action) { const element = new Element('button', label); element.onclick = event => action(event); buttons.push(element); return element; },
+    async collection(path) { return path.startsWith('model-favorites') ? [] : catalogs; },
+    scoped: path => path + '?',
+    async api() { throw new Error('storage_unavailable'); },
+    column(label, field) { return { label, render: row => row[field] }; },
+    enumLabel: (field, value) => String(value),
+    modelSources: () => 'src', modelPrices: () => 'price', modelLatency: () => 'latency',
+    actions(handlers) { const group = new Element('div', '', 'actions'); for (const [label] of handlers) group.append(new Element('button', label)); return group; },
+    table(columns, values) { const element = new Element('table'); element.values = values; element.firstAction = columns.at(-1).render(values[0]).children[0]; tables.push(element); return element; },
+    mainAction() {}, notice(text) { notices.push(text); }
+  });
+  await vm.runInContext(favoritesSource + '\nconst workspaceFavorites = createWorkspaceFavorites({node, button, api, collection, scoped, notice});', context);
+  const render = source.slice(source.indexOf('async function renderPage('), source.indexOf('function callForm('));
+  await vm.runInContext(render + '\nrenderPage();', context);
+  assert.equal(tables.length, 1);
+  await buttons.find(element => element.textContent === '仅看收藏').onclick();
+  assert.equal(tables.length, 1);
+  const content = elements.get('content').children[0];
+  const empty = content.children.find(child => child.className === 'empty');
+  assert.match(empty.textContent, /暂无收藏模型/);
+  const back = content.children.flatMap(child => child.children ?? []).find(child => child.textContent === '查看全部模型');
+  assert.ok(back, 'empty state must offer a way back to the full list');
+  await back.onclick();
+  assert.equal(vm.runInContext('workspaceFavorites.active()', context), false);
+  assert.equal(tables.length, 2);
+  assert.deepEqual(tables[1].values.map(row => row.alias), ['alpha']);
+  const favorite = tables[1].firstAction;
+  await favorite.onclick();
+  assert.equal(favorite.textContent, '收藏');
+  assert.equal(favorite.getAttribute('aria-pressed'), 'false');
+  assert.equal(favorite.disabled, false);
+  assert.equal(notices.length, 1);
+  assert.match(notices[0], /收藏保存失败/);
 });
