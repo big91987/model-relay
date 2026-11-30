@@ -28,6 +28,18 @@ test('workspace refresh button keeps an id-scoped hover fill without touching th
   assert.match(source,/byId\('refresh'\)\.onclick=async\(\)=>\{try\{await syncTenants\(\);await navigate\(state\.page,true\);\}/);
 });
 
+test('workspace detail-close button keeps an id-scoped hover fill without touching the shared palette, focus cue or close wiring',()=>{
+  const style=readFileSync(new URL('../../internal/relay/web/workspace.css',import.meta.url),'utf8');
+  let unconditional='',index=0;
+  for(;;){const at=style.indexOf('@media',index);if(at<0){unconditional+=style.slice(index);break;}unconditional+=style.slice(index,at);let depth=0,position=style.indexOf('{',at);do{if(style[position]==='{')depth++;else if(style[position]==='}')depth--;position++;}while(depth>0);index=position;}
+  assert.match(unconditional,/#detail-close:hover\{background:#e7efff\}/);
+  assert.equal((unconditional.match(/#detail-close(?::hover)?\{/g)??[]).length,1);
+  assert.match(unconditional,/button\{cursor:pointer;background:white;/);
+  assert.match(unconditional,/button:hover\{background:#edf3fc\}/);
+  assert.match(unconditional,/:focus-visible\{outline:3px solid #8caeee;outline-offset:3px\}/);
+  assert.match(source,/byId\('detail-close'\)\.onclick=\(\)=>closeModal\(byId\('detail'\)\)/);
+});
+
 test('workspace narrow menu toggle stays above the open sidebar, marks the expanded state with the current-page fill and keeps existing aria-expanded wiring',()=>{
   const style=readFileSync(new URL('../../internal/relay/web/workspace.css',import.meta.url),'utf8');
   const blocks=[...style.matchAll(/@media\(max-width:600px\)\{([^{}]*(?:\{[^{}]*\}[^{}]*)*)\}/g)].map(match=>match[1]);

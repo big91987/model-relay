@@ -1,0 +1,39 @@
+== tests 回执（执行 6）关键摘录：go run ./tests/verify -quick，exit 0 ==
+3:verification_receipt=test-results/verification/20261130T071237Z-804920742
+35:GATE_START timeout_ms=1500000 started_utc=2026-11-30T07:12:47.685955Z
+507:BROWSER_PHASE name=console state=start utc=2026-11-30T07:14:22.602661Z
+517:BROWSER_PHASE name=console state=end utc=2026-11-30T07:14:40.121263Z elapsed_ms=17518 ok=true
+518:GATE_END exit=0 cancelled=false finished_utc=2026-11-30T07:14:40.133953Z
+533:CLEAN_END gate_exit=0 source_unchanged=true NODE_PATH=unset
+
+== 门禁阶段 ==
+36:/Library/Developer/CommandLineTools/usr/bin/make format-check
+37:go mod verify
+38:all modules verified
+39:/Library/Developer/CommandLineTools/usr/bin/make vet
+40:go vet ./...
+41:/Library/Developer/CommandLineTools/usr/bin/make quick-go-test
+42:go test -race -count=1 -v ./internal/relay -run '^(TestHealthMethodsHTTP|TestHTTPManagementAndOrdinary|TestConsoleActualHTTPQuotaBillingAndSSE|TestMeteringWindowsActualHTTP|TestRoutingRealHTTPCommittedStreamNeverReplays)$'
+193:go test -race -count=1 ./tests/verify
+195:/Library/Developer/CommandLineTools/usr/bin/make build
+196:go build -trimpath -o bin/model-relay ./cmd/model-relay
+
+== node 套件汇总 ==
+457:✔ workspace detail-close button keeps an id-scoped hover fill without touching the shared palette, focus cue or close wiring (0.154084ms)
+498:ℹ tests 291
+500:ℹ pass 291
+501:ℹ fail 0
+
+== 浏览器套件结果 ==
+510:{"suite":"console-real-go-ui","width":1280,"result":"passed","provider":"controlled_http_not_supplier","coverage":"ten-pages + scoped issuance/call/ledger/limit rejection + dialog keyboard + secret cleanup"}
+513:{"suite":"console-real-go-ui","width":1440,"result":"passed","provider":"controlled_http_not_supplier","coverage":"ten-pages + scoped issuance/call/ledger/limit rejection + dialog keyboard + secret cleanup"}
+516:{"suite":"console-real-go-ui","width":390,"result":"passed","provider":"controlled_http_not_supplier","coverage":"ten-pages + scoped issuance/call/ledger/limit rejection + dialog keyboard + secret cleanup"}
+"suite":"console-editor-interruption","width":1280,"result":"passed"
+"suite":"console-faults","width":1280,"result":"passed"
+"suite":"console-editor-interruption","width":1440,"result":"passed"
+"suite":"console-faults","width":1440,"result":"passed"
+"suite":"console-editor-interruption","width":390,"result":"passed"
+"suite":"console-faults","width":390,"result":"passed"
+
+== 版本指纹 ==
+"files":171,"go":"go1.27.4","head":"6a44c1aaed0b72fdb4adabed8c69636da22d708f","scope":"product + tests + build locks + project contracts + historical/current acceptance/design + Trellis specs; excludes delivery receipts to avoid self-reference","working_tree_sha256":"b1c5c2dcf791b3ed796763f095bc5cdb9324c0610718a4c1ff9986e2b3324fc6"

@@ -229,6 +229,17 @@ try {
     diagnostics.check_applicable=checkResult.applicable===true;
     diagnostics.check_revision_matches=checkResult.execution_revision===checkInput.expected_execution_revision;
     assert.equal(diagnostics.check_revision_present,true);assert.equal(diagnostics.check_success,true);assert.equal(diagnostics.check_applicable,true);assert.equal(diagnostics.check_revision_matches,true);
+    stage=`detail-close-style-${width}`;
+    const detailClose=page.locator('#detail-close');
+    assert.equal(await detailClose.evaluate(element=>getComputedStyle(element).backgroundColor),'rgb(255, 255, 255)');
+    await detailClose.hover();
+    assert.equal(await detailClose.evaluate(element=>getComputedStyle(element).backgroundColor),'rgb(231, 239, 255)');
+    await page.mouse.move(0,0);
+    assert.equal(await detailClose.evaluate(element=>getComputedStyle(element).backgroundColor),'rgb(255, 255, 255)');
+    await page.keyboard.press('Tab');
+    await detailClose.evaluate(element=>element.focus());
+    assert.deepEqual(await detailClose.evaluate(element=>({focus_visible:element.matches(':focus-visible'),outline:getComputedStyle(element).outlineStyle,background:getComputedStyle(element).backgroundColor})),{focus_visible:true,outline:'solid',background:'rgb(255, 255, 255)'});
+    await detailClose.evaluate(element=>element.blur());
     stage=`service-check-dialog-${width}`;await page.getByRole('button',{name:'关闭详情',exact:true}).click();
     stage=`model-dialog-${width}`;await pressNav('模型托管');await page.getByRole('button',{name:'接入模型',exact:true}).click();
     stage=`model-fields-${width}`;await page.getByLabel('公共模型名',{exact:true}).fill('model-'+width);await page.getByLabel('服务',{exact:true}).selectOption(String(upstream));
