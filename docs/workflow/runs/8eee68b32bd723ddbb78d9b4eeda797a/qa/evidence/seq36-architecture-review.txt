@@ -1,0 +1,26 @@
+# seq36 正式架构审查回执与归因复核（脱敏）
+# 回执 harness-output/review.json（执行 36，exit 0）
+{
+  "candidate": "499c799a1da5776a1836b42b8dc46fb454c19360",
+  "base": "08db89d2d23db811c3499f9a29e0e0e1381b2295",
+  "source_inventory_sha256": "27846d1e9e2a09339168763fca56585e87072ac7091912a5a7c0d94cbfc9f07f",
+  "source_unchanged": true,
+  "tool_exit_codes": {
+    "archcheck": 1
+  },
+  "architecture_model_status": "findings",
+  "baseline_findings": 5,
+  "regressions": 0,
+  "unresolved": 0,
+  "baseline_input_identical": false,
+  "baseline_model_incomplete": false,
+  "errors": [],
+  "exit_code": 0
+}
+
+# 归因判定 architecture-delta-review.json：5 条候选发现全部 disposition=existing，逐条理由：
+- id=0 baseline_id=3 disposition=existing: Same underlying problem as baseline 3: relay is a single package whose file names provide no isolation for transport, SQL, billing and routing. The candidate's architecture.json "allow": [] and handler/SQL co-location evidence mirror baseline 3. The diff only flips Schema == 3 to >= 3 and adds a JS favorites module, none of which creates or aggravates the single-package boundary; a higher severity label alone does not establish worsened impact.
+- id=1 baseline_id=0 disposition=existing: Baseline 0 already covers accounting/billing use cases being hardcoded with HTTP and SQL in the same functions, explicitly naming manageLimits, tenantBills, reconcileUsage, reconcileLegacy and controlledKeys. The candidate's tenantBills/manageBill/reconcileUsage evidence is the same responsibility and files. No added or removed diff line changes those billing handlers, so the problem predates the diff unchanged.
+- id=2 baseline_id=1 disposition=existing: Matches baseline 1 (gateway_upstream_separation / dependency_direction): routing runtime depends on *http.Request and SQL while upstream protocol handling lives in routedGenerate/checkUpstream without an adapter port. The diff touches routed_proxy.go and routing.go only by changing Schema == 3 to >= 3, which does not create or extend the HTTP/SQL coupling; the imports and beginAttempt signature are unchanged context.
+- id=3 baseline_id=2 disposition=existing: Same problem as baseline 2: Server aggregates unrelated mutable state (sessions, health, routing, latency, dispatch sequence) from server.go fields. The diff's server.go edits are Schema >= 3 checks and add no new shared state, so the ownership problem is unchanged rather than caused or widened by the diff.
+- id=4 baseline_id=6 disposition=existing: Same underlying problem as baseline 6: workspace.js still keeps one global state object and renderPage branches rather than per-feature modules. The diff's added createWorkspaceFavorites injection and reset call reduce rather than extend the shared-state coupling; the single state object remains unchanged context, so it is not a regression.

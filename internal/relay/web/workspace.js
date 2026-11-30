@@ -12,7 +12,7 @@ const pages = {
   billing: ['定价与账单', 'USD测试计价；成本和租户费用独立，历史快照不回算。'],
   records: ['调用日志', '同Request ID追踪多尝试、价格快照、拒绝和费用核对。']
 };
-const state = {user:null,csrf:'',tenant:'',tenants:[],page:'overview',epoch:0,controllers:new Set(),busy:false,call:null,invitation:'',filters:{},pageNumber:1,favoritesOnly:false};
+const state = {user:null,csrf:'',tenant:'',tenants:[],page:'overview',epoch:0,controllers:new Set(),busy:false,call:null,invitation:'',filters:{},pageNumber:1};
 const node = (tag,text='',className='') => { const element=document.createElement(tag); element.textContent=text; if(className) element.className=className; return element; };
 const button = (label,action) => { const element=node('button',label); element.type='button'; element.onclick=event=>runAction(action,event); return element; };
 async function runAction(action,event) { const epoch=state.epoch;try {await action(event);}catch(error){if(epoch===state.epoch&&error.name!=='AbortError')notice('操作失败：'+error.message);} }
@@ -59,7 +59,7 @@ function openModal(dialog) {
 }
 function clearSensitive() { for(const element of document.querySelectorAll('input[type=password],.secret,textarea[data-sensitive]')) element.value=''; byId('detail-content').replaceChildren(); if(byId('call-output')) byId('call-output').textContent=''; }
 function invalidate() { state.epoch++; if(byId('editor-form').dataset.readback==='pending')byId('editor-form').dataset.readback='interrupted'; for(const controller of state.controllers) controller.abort(); state.controllers.clear(); if(state.call) state.call.abort(); state.call=null; state.busy=false; if(byId('editor').open) byId('editor').close(); if(byId('detail').open) byId('detail').close(); releaseModalScroll(); clearSensitive(); }
-function signedOut() { invalidate(); state.user=null; state.csrf=''; state.tenant=''; state.tenants=[]; state.favoritesOnly=false; byId('content').replaceChildren(); byId('tenant').replaceChildren(); byId('identity').textContent=''; byId('workspace').hidden=true; byId('login-panel').hidden=false; }
+function signedOut() { invalidate(); state.user=null; state.csrf=''; state.tenant=''; state.tenants=[]; workspaceFavorites.reset(); byId('content').replaceChildren(); byId('tenant').replaceChildren(); byId('identity').textContent=''; byId('workspace').hidden=true; byId('login-panel').hidden=false; }
 async function syncTenants() {
   const epoch=state.epoch,tenants=await collection('tenants');if(epoch!==state.epoch)return;state.tenants=tenants;const select=byId('tenant');select.replaceChildren();
   if(state.user.platform){const option=node('option','全部租户');option.value='';select.append(option);}
@@ -77,6 +77,8 @@ async function api(path,method='GET',body,operation) {
     return value;
   } finally { state.controllers.delete(controller); }
 }
+// 收藏功能模块装配：中立原语经显式参数注入，模块边界即依赖清单，不依赖脚本全局作用域隐式传递。
+const workspaceFavorites = createWorkspaceFavorites({node, button, api, collection, scoped, notice});
 function table(columns,values,filtered=false) {
   if(!filtered&&values.length){const wrap=node('div'),search=node('input'),body=node('div');search.type='search';search.placeholder='搜索当前列表';search.setAttribute('aria-label','搜索当前列表');search.oninput=()=>{const query=search.value.trim().toLocaleLowerCase();body.replaceChildren(table(columns,values.filter(value=>JSON.stringify(value).toLocaleLowerCase().includes(query)),true));};wrap.append(search,body);body.append(table(columns,values,true));return wrap;}
   if(values.length>25){const wrap=node('div'),body=node('div'),controls=node('div','','toolbar');let page=1;const previous=button('上一组',()=>{page--;render();}),next=button('下一组',()=>{page++;render();}),count=node('span');const render=()=>{body.replaceChildren(table(columns,values.slice((page-1)*25,page*25),true));previous.disabled=page===1;next.disabled=page*25>=values.length;count.textContent=`第${page}组 · 共${values.length}项`;};controls.append(previous,count,next);wrap.append(body,controls);render();return wrap;}
@@ -251,36 +253,12 @@ async function renderPage() {
     }
     else if(page==='services') { if(!state.user.platform) section.append(node('div','仅平台管理员可管理供应商端点。','empty')); else {const [values,models]=await Promise.all([collection('upstreams'),collection('models')]);for(const service of values)service.models=models.filter(model=>model.candidates.some(candidate=>candidate.upstream_id===service.id));section.append(table([column('服务','name'),column('来源','source_kind',sourceKind),column('基础地址','url'),column('状态','enabled',value=>value?'启用':'停用'),{label:'关联模型',render:row=>row.models.length+' 个 · '+row.models.map(model=>model.alias+'（候选优先级 '+model.candidates.find(candidate=>candidate.upstream_id===row.id).priority+'）').join('；')},{label:'核验事实',render:row=>row.check?.applicable?enumLabel('state',row.check.state,row.check):'未知 / 配置已变更'},{label:'核验时间 / 配置版本',render:row=>(row.check?.finished_at??'未核验')+' · 当前执行版本 '+row.execution_revision+' · '+(row.check?'核验版本 '+row.check.execution_revision+(row.check.applicable?'（适用）':'（不适用）'):'无核验记录')},{label:'操作',render:row=>actions([['编辑',()=>serviceEditor(row)],['核验',async()=>{try{const value=await api('upstreams/'+row.id+'/check','POST',{expected_execution_revision:row.execution_revision});detail('当前配置核验',value);}catch(error){notice(error.message);} }],['详情',()=>detail('服务详情',row)],['关联模型',()=>detail('服务关联模型（优先级属于各模型候选）',row.models,row.models.map(model=>button('编辑 · '+model.alias,()=>{closeModal(byId('detail'));return modelEditor(model);})))]] )}],values));mainAction('接入服务',()=>serviceEditor());} }
     else if(page==='models') {
-      const catalog=await collection(scoped(state.user.platform?'catalog?include_ungranted=true':'catalog')),favorites=new Set(await collection(scoped(state.user.platform?'model-favorites?include_ungranted=true':'model-favorites'))),values=state.user.platform?await collection('models'):catalog;
+      const catalog=await collection(scoped(state.user.platform?'catalog?include_ungranted=true':'catalog')),favorites=await workspaceFavorites.load(state.user.platform),values=state.user.platform?await collection('models'):catalog;
       for(const model of values)model.summary=catalog.find(value=>value.alias===model.alias)?.summary;
-      const favoriteButton=row=>{
-        const favorited=favorites.has(row.alias);
-        const favorite=button(favorited?'已收藏':'收藏',async()=>{
-          if(favorite.disabled)return;
-          favorite.disabled=true;
-          const active=favorites.has(row.alias);
-          try {
-            await api(scoped('model-favorites/'+encodeURIComponent(row.alias)),active?'DELETE':'PUT');
-            if(active)favorites.delete(row.alias);else favorites.add(row.alias);
-            favorite.textContent=active?'收藏':'已收藏';
-            favorite.setAttribute('aria-pressed',active?'false':'true');
-            if(state.favoritesOnly&&active)await renderPage();
-          } catch(error) { if(error.name==='AbortError')throw error; notice('收藏保存失败：'+error.message+'；显示状态未变，请重试。'); }
-          finally { favorite.disabled=false; }
-        });
-        favorite.setAttribute('aria-pressed',favorited?'true':'false');
-        favorite.className='favorite-toggle';
-        return favorite;
-      };
-      const onlyFavorites=button(state.favoritesOnly?'仅看收藏：开':'仅看收藏',async()=>{state.favoritesOnly=!state.favoritesOnly;await renderPage();});
-      onlyFavorites.setAttribute('aria-pressed',state.favoritesOnly?'true':'false');
-      const favoriteBar=node('div','','toolbar');favoriteBar.append(onlyFavorites);
-      section.append(favoriteBar);
-      const shown=state.favoritesOnly?values.filter(row=>favorites.has(row.alias)):values;
-      if(state.favoritesOnly&&!shown.length) {
-        const back=node('div','','toolbar');back.append(button('查看全部模型',async()=>{state.favoritesOnly=false;await renderPage();}));
-        section.append(node('div','暂无收藏模型；在模型行点「收藏」后会出现在这里。','empty'),back);
-      } else section.append(table([column('公共模型','alias'),{label:'来源 / 类型',render:modelSources},{label:'路由策略',render:row=>enumLabel('routing_strategy',row.routing_strategy??'weighted')},{label:'协议能力',render:row=>'Chat Completions · 普通 / SSE（以服务核验和调用证据为准）'},column('状态','enabled',value=>value?'启用':'停用'),{label:'当前租户价格（USD）',render:modelPrices},{label:'调用延迟',render:modelLatency},column('版本','revision'),{label:'操作',render:row=>{const group=actions([...(state.user.platform?[['编辑',()=>modelEditor(row)],['启停',()=>toggleModel(row)],['租户授权',()=>grantEditor(row.alias)],['上界',()=>boundEditor(row.alias)],['详情',async()=>detail('模型与候选、价格及上界依据',{model:row,prices:await collection('models/'+encodeURIComponent(row.alias)+'/prices'),bounds:await collection('models/'+encodeURIComponent(row.alias)+'/bounds')})]]:[]),['调用测试',()=>modelCall(row.alias)]]);group.prepend(favoriteButton(row));return group;}}],shown));
+      section.append(workspaceFavorites.toolbar(renderPage));
+      const shown=workspaceFavorites.filter(values,favorites);
+      if(workspaceFavorites.active()&&!shown.length)section.append(...workspaceFavorites.empty(renderPage));
+      else section.append(table([column('公共模型','alias'),{label:'来源 / 类型',render:modelSources},{label:'路由策略',render:row=>enumLabel('routing_strategy',row.routing_strategy??'weighted')},{label:'协议能力',render:row=>'Chat Completions · 普通 / SSE（以服务核验和调用证据为准）'},column('状态','enabled',value=>value?'启用':'停用'),{label:'当前租户价格（USD）',render:modelPrices},{label:'调用延迟',render:modelLatency},column('版本','revision'),{label:'操作',render:row=>{const group=actions([...(state.user.platform?[['编辑',()=>modelEditor(row)],['启停',()=>toggleModel(row)],['租户授权',()=>grantEditor(row.alias)],['上界',()=>boundEditor(row.alias)],['详情',async()=>detail('模型与候选、价格及上界依据',{model:row,prices:await collection('models/'+encodeURIComponent(row.alias)+'/prices'),bounds:await collection('models/'+encodeURIComponent(row.alias)+'/bounds')})]]:[]),['调用测试',()=>modelCall(row.alias)]]);group.prepend(workspaceFavorites.toggle(row,favorites,renderPage));return group;}}],shown));
       if(state.user.platform)mainAction('接入模型',()=>modelEditor());
     }
     else if(page==='tenants') {const tenants=await collection('tenants');section.append(table([column('租户','name'),column('状态','active',value=>value?'活跃':'暂停'),column('人员资格','role',value=>value==null?'平台管理员':enumLabel('role',value)),{label:'负责人',render:row=>row.summary?(row.summary.owners.join('、')||'尚无有效租户管理员'):'需租户管理员权限'},{label:'成员数',render:row=>row.summary?.member_count??'受限'},{label:'授权模型',render:row=>row.summary?(row.summary.models.join('、')||'无授权'):'受限'},{label:'应用Key数（含撤销历史）',render:row=>row.summary?.key_count??'受限'},{label:'预算 / 已用',render:row=>tenantBudget(row.summary)},{label:'操作',render:row=>actions([['选择',()=>tenantDestination(row,'tenants')],['应用Key',()=>tenantDestination(row,'keys')],...(row.summary?[['预算详情',()=>tenantDestination(row,'limits')],['模型授权',()=>tenantDestination(row,'models')]]:[]),...(state.user.platform?[['暂停 / 恢复',()=>edit('确认租户状态',[{name:'active',label:'启用新调用',type:'checkbox',value:!row.active}],values=>api('tenants/'+row.id,'PATCH',values))]]:[])])}],tenants));if(state.user.platform)mainAction('创建租户',()=>edit('创建租户',[{name:'name',label:'租户名称',required:true}],values=>api('tenants','POST',values)));if(state.tenant&&role()==='administrator'){const members=list(await collection(tenantPath('members'))),invitations=await collection(tenantPath('invitations'));section.append(node('h2','当前租户成员'),button('邀请成员',()=>edit('邀请成员',[{name:'account',label:'邮箱账号',type:'email',required:true},{name:'role',label:'角色',options:[{value:'administrator',label:'租户管理员'},{value:'developer',label:'开发者'},{value:'finance',label:'财务观察者'}],value:'developer'},{name:'hours',label:'有效小时（1–168）',type:'number',min:1,max:168,value:24}],values=>api(tenantPath('invitations'),'POST',{...values,hours:Number(values.hours)}))),table([column('账号','account'),column('角色','role'),{label:'操作',render:row=>actions([['改角色',()=>edit('修改成员角色',[{name:'role',label:'角色',options:['administrator','developer','finance'].map(value=>({value,label:enumLabel('role',value)})),value:row.role}],values=>api(tenantPath('members')+'/'+row.id,'PATCH',values))],['移除',()=>edit('移除成员，应用Key不会自动撤销',[],()=>api(tenantPath('members')+'/'+row.id,'DELETE',{}))]])}],members),node('h2','邀请记录（未发送邮件）'),table([column('账号','account'),column('角色','role'),column('到期','expires_at'),column('状态','state'),{label:'操作',render:row=>row.state==='pending'?button('撤销邀请',()=>edit('撤销邀请',[],()=>api(tenantPath('invitations')+'/'+row.id+'/revoke','POST',{}))):'—'}],invitations));} }
