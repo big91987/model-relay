@@ -128,7 +128,7 @@ func (server *Server) routedGenerate(writer http.ResponseWriter, request *http.R
 		if record.Stream {
 			outgoing.Header.Set("Accept", "text/event-stream")
 		}
-		if server.Store.Schema == 3 {
+		if server.Store.Schema >= 3 {
 			if _, err := server.Store.DB.Exec("UPDATE attempt_dispatches SET possible=1 WHERE request_id=? AND ordinal=?", record.ID, attempt.Ordinal); err != nil {
 				persist("rejected", "storage_unavailable")
 				output.stop()
@@ -148,7 +148,7 @@ func (server *Server) routedGenerate(writer http.ResponseWriter, request *http.R
 		} else {
 			record.Status = &response.StatusCode
 			if response.StatusCode != 200 {
-				if server.Store.Schema == 3 {
+				if server.Store.Schema >= 3 {
 					data, err := io.ReadAll(io.LimitReader(response.Body, (1<<20)+1))
 					if err == nil && len(data) <= 1<<20 && uniqueJSON(data) {
 						if value, ok := object(data); ok {

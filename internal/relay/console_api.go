@@ -17,7 +17,7 @@ func (server *Server) consoleAPI(writer http.ResponseWriter, request *http.Reque
 	if parts[0] == "requests" && !workspace && request.URL.Query().Get("tenant") == "" {
 		return false
 	}
-	known := (workspace && parts[0] == "overview") || parts[0] == "catalog" || parts[0] == "usage" || parts[0] == "audit" || parts[0] == "requests" || parts[0] == "bills" || parts[0] == "operations" || (parts[0] == "models" && len(parts) == 3 && (parts[2] == "prices" || parts[2] == "bounds" || parts[2] == "tenant-grants")) || (parts[0] == "tenants" && len(parts) >= 3 && (parts[2] == "keys" || parts[2] == "limits" || parts[2] == "bills"))
+	known := (workspace && parts[0] == "overview") || parts[0] == "catalog" || parts[0] == "usage" || parts[0] == "audit" || parts[0] == "requests" || parts[0] == "bills" || parts[0] == "operations" || (parts[0] == "model-favorites" && len(parts) <= 2) || (parts[0] == "models" && len(parts) == 3 && (parts[2] == "prices" || parts[2] == "bounds" || parts[2] == "tenant-grants")) || (parts[0] == "tenants" && len(parts) >= 3 && (parts[2] == "keys" || parts[2] == "limits" || parts[2] == "bills"))
 	if !known {
 		return false
 	}
@@ -79,6 +79,8 @@ func (server *Server) consoleAPI(writer http.ResponseWriter, request *http.Reque
 		server.manageModelFinance(writer, request, transaction, principal, parts[1], parts[2])
 	case "catalog":
 		server.catalog(writer, request, transaction, principal)
+	case "model-favorites":
+		server.modelFavorites(writer, request, transaction, principal, parts)
 	case "bills":
 		server.manageBill(writer, request, transaction, principal, parts[1:])
 	case "requests", "usage", "audit":
@@ -364,34 +366,12 @@ func (server *Server) catalog(writer http.ResponseWriter, request *http.Request,
 		failure(writer, 405, "method_not_allowed", "")
 		return
 	}
-	tenantID := request.URL.Query().Get("tenant")
-	if tenantID == "" && !principal.Platform {
-		failure(writer, 400, "tenant_required", "")
-		return
-	}
-	if tenantID != "" {
-		if _, err := scopedRole(transaction, principal, tenantID); err != nil {
-			failure(writer, 404, "not_found", "")
-			return
-		}
-	}
-	query := "SELECT alias FROM models ORDER BY alias"
-	args := []any{}
-	includeUngrant := request.URL.Query().Get("include_ungranted") == "true"
-	if includeUngrant && !principal.Platform {
-		failure(writer, 403, "forbidden", "")
-		return
-	}
-	if tenantID != "" && !includeUngrant {
-		query = "SELECT m.alias FROM models m JOIN tenant_model_grants g ON g.alias=m.alias WHERE g.tenant_id=? ORDER BY m.alias"
-		args = append(args, tenantID)
-	}
-	ids, err := stringList(transaction, query, args...)
-	if err != nil {
-		failure(writer, 503, "storage_unavailable", "")
+	ids, ok := catalogAliases(writer, request, transaction, principal)
+	if !ok {
 		return
 	}
 	values := []map[string]any{}
+	tenantID := request.URL.Query().Get("tenant")
 	for _, alias := range ids {
 		var enabled bool
 		var revision int64
@@ -415,6 +395,106 @@ func (server *Server) catalog(writer http.ResponseWriter, request *http.Request,
 		values = append(values, map[string]any{"alias": alias, "enabled": enabled, "revision": revision, "routing_strategy": strategy, "tenant_input_rate": tenantInput, "tenant_output_rate": tenantOutput, "effective_at": effective, "currency": "USD", "unit": "micro_usd_per_million_tokens", "protocol": "chat.completions", "stream": true, "summary": summary})
 	}
 	replyCollection(writer, request, values)
+}
+
+// catalogAliases applies the catalog visibility contract exactly once for both
+// the catalog and the per-user favorites view: tenant scoping, grant
+// intersection and the platform-only include_ungranted switch.
+func catalogAliases(writer http.ResponseWriter, request *http.Request, transaction *sql.Tx, principal Principal) ([]string, bool) {
+	tenantID := request.URL.Query().Get("tenant")
+	if tenantID == "" && !principal.Platform {
+		failure(writer, 400, "tenant_required", "")
+		return nil, false
+	}
+	if tenantID != "" {
+		if _, err := scopedRole(transaction, principal, tenantID); err != nil {
+			failure(writer, 404, "not_found", "")
+			return nil, false
+		}
+	}
+	query := "SELECT alias FROM models ORDER BY alias"
+	args := []any{}
+	includeUngrant := request.URL.Query().Get("include_ungranted") == "true"
+	if includeUngrant && !principal.Platform {
+		failure(writer, 403, "forbidden", "")
+		return nil, false
+	}
+	if tenantID != "" && !includeUngrant {
+		query = "SELECT m.alias FROM models m JOIN tenant_model_grants g ON g.alias=m.alias WHERE g.tenant_id=? ORDER BY m.alias"
+		args = append(args, tenantID)
+	}
+	ids, err := stringList(transaction, query, args...)
+	if err != nil {
+		failure(writer, 503, "storage_unavailable", "")
+		return nil, false
+	}
+	return ids, true
+}
+
+func (server *Server) modelFavorites(writer http.ResponseWriter, request *http.Request, transaction *sql.Tx, principal Principal, parts []string) {
+	if len(parts) == 1 || parts[1] == "" {
+		if request.Method != http.MethodGet {
+			failure(writer, 405, "method_not_allowed", "")
+			return
+		}
+		visible, ok := catalogAliases(writer, request, transaction, principal)
+		if !ok {
+			return
+		}
+		allowed := map[string]bool{}
+		for _, alias := range visible {
+			allowed[alias] = true
+		}
+		favorites, err := stringList(transaction, "SELECT alias FROM model_favorites WHERE user_id=? ORDER BY alias", principal.ID)
+		if err != nil {
+			failure(writer, 503, "storage_unavailable", "")
+			return
+		}
+		values := []string{}
+		for _, alias := range favorites {
+			if allowed[alias] {
+				values = append(values, alias)
+			}
+		}
+		replyCollection(writer, request, values)
+		return
+	}
+	if len(parts) != 2 || !validAlias(parts[1]) || (request.Method != http.MethodPut && request.Method != http.MethodDelete) {
+		failure(writer, 404, "not_found", "")
+		return
+	}
+	alias := parts[1]
+	if request.Method == http.MethodDelete {
+		if _, err := transaction.Exec("DELETE FROM model_favorites WHERE user_id=? AND alias=?", principal.ID, alias); err != nil || transaction.Commit() != nil {
+			failure(writer, 503, "storage_unavailable", "")
+			return
+		}
+		reply(writer, 200, map[string]any{"alias": alias, "favorite": false})
+		return
+	}
+	visible, ok := catalogAliases(writer, request, transaction, principal)
+	if !ok {
+		return
+	}
+	allowed := false
+	for _, value := range visible {
+		allowed = allowed || value == alias
+	}
+	if !allowed {
+		failure(writer, 404, "not_found", "")
+		return
+	}
+	result, err := transaction.Exec("INSERT OR IGNORE INTO model_favorites VALUES(?,?)", principal.ID, alias)
+	if err != nil {
+		failure(writer, 503, "storage_unavailable", "")
+		return
+	}
+	inserted, err := result.RowsAffected()
+	if err != nil || transaction.Commit() != nil {
+		failure(writer, 503, "storage_unavailable", "")
+		return
+	}
+	reply(writer, 200, map[string]any{"alias": alias, "favorite": true, "already_present": inserted == 0})
 }
 
 func marshalSafe(value any) json.RawMessage { data, _ := json.Marshal(value); return data }

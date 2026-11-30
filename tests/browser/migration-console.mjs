@@ -17,7 +17,7 @@ try {
       assert.equal(health.status(), 200);
       const schema = (await health.json()).storage_schema;
       diagnostic.schema = Number.isSafeInteger(schema) ? schema : null;
-      assert.equal(diagnostic.schema, 3);
+      assert.equal(diagnostic.schema, 4);
       const page = await context.newPage();
       stage = `login-${width}`;
       await page.goto(origin + '/admin/');
@@ -46,7 +46,7 @@ try {
       assert.equal(overview.status(), 200);
       assert.ok((await overview.json()).legacy_pending_requests > 0);
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
-      console.log(`PASS migrated schema3 native identity/keys/pending-history viewport=${width}`);
+      console.log(`PASS migrated schema4 native identity/keys/pending-history viewport=${width}`);
     } finally {
       await context.close();
     }

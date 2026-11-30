@@ -43,6 +43,22 @@ INSERT INTO resource_limits SELECT 'key',id,NULL,NULL,NULL,NULL,NULL,1,1 FROM ap
 
 const legacyPendingMigration = `INSERT INTO legacy_pending SELECT r.id,'legacy',substr(r.time,1,7),0 FROM requests r WHERE r.key_id IN(SELECT id FROM app_keys) AND (EXISTS(SELECT 1 FROM request_attempts a WHERE a.request_id=r.id) OR r.state IN('success','upstream_failed','timeout','stream_interrupted','canceled','process_interrupted','started'));`
 
+const favoritesSchema = `CREATE TABLE model_favorites(user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,alias TEXT NOT NULL REFERENCES models(alias) ON DELETE CASCADE,PRIMARY KEY(user_id,alias));`
+
+func createFavorites(transaction *sql.Tx) error {
+	_, err := transaction.Exec(favoritesSchema)
+	return err
+}
+
+func validateFavorites(transaction *sql.Tx) error {
+	rows, err := transaction.Query("SELECT user_id,alias FROM model_favorites LIMIT 0")
+	if err != nil {
+		return errors.New("favorites schema contract invalid")
+	}
+	rows.Close()
+	return nil
+}
+
 func createConsole(transaction *sql.Tx) error {
 	if err := createIdentity(transaction); err != nil {
 		return err

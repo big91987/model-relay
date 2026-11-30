@@ -60,7 +60,7 @@ func initializeConsoleClock(transaction *sql.Tx) error {
 }
 
 func (store *Store) advanceClock() error {
-	if store.Schema != 3 {
+	if store.Schema < 3 {
 		return nil
 	}
 	transaction, err := store.DB.Begin()

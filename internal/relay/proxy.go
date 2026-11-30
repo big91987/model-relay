@@ -23,7 +23,7 @@ func (server *Server) generate(writer http.ResponseWriter, request *http.Request
 	writer.Header().Set("X-Request-ID", id)
 	started := time.Now()
 	record := Record{ID: id, Time: started.UTC().Format(time.RFC3339Nano)}
-	if server.Store.Schema == 3 {
+	if server.Store.Schema >= 3 {
 		record.Time = server.Store.now().Format(time.RFC3339Nano)
 	}
 	server.mu.RLock()
@@ -116,7 +116,7 @@ func (server *Server) generate(writer http.ResponseWriter, request *http.Request
 		reject(400, code)
 		return
 	}
-	if server.Store.Schema == 3 {
+	if server.Store.Schema >= 3 {
 		if allowed, code := server.Store.authorizeModel(keyID, alias); !allowed {
 			status := 403
 			if code == "storage_unavailable" {
@@ -151,7 +151,7 @@ func (server *Server) generate(writer http.ResponseWriter, request *http.Request
 		failure(writer, 503, "storage_unavailable", id)
 		return
 	}
-	if server.Store.Schema == 3 {
+	if server.Store.Schema >= 3 {
 		server.mu.Lock()
 		code, status, prior := server.Store.admit(record, snapshot, payload, request)
 		server.mu.Unlock()
