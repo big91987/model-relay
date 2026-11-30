@@ -343,7 +343,11 @@ func main() {
 			os.Exit(1)
 		}
 	}
-	if err := browserPhase(os.Stdout, "console", func() error { return consoleJourney(*consoleWidth) }); err != nil {
+	console := func() error { return consoleJourney() }
+	if *consoleWidth != 0 {
+		console = func() error { return consoleJourneyAtWidth(*consoleWidth) }
+	}
+	if err := browserPhase(os.Stdout, "console", console); err != nil {
 		fmt.Fprintln(os.Stderr, "console browser verification failed:", err)
 		os.Exit(1)
 	}

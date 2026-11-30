@@ -14,7 +14,11 @@ import (
 	"model-relay/internal/relay"
 )
 
-func consoleJourney(width int) error {
+func consoleJourney() error {
+	return consoleJourneyAtWidth(0)
+}
+
+func consoleJourneyAtWidth(width int) error {
 	root, err := os.MkdirTemp("", "relay-console-browser-")
 	if err != nil {
 		return err
