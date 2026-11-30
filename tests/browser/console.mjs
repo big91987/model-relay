@@ -3,6 +3,9 @@ import {mkdir,writeFile} from 'node:fs/promises';
 import {chromium} from 'playwright';
 import {consoleFaults} from './console-faults.mjs';
 const origin=process.env.RELAY_CONSOLE_ORIGIN;
+const selectedWidth=Number(process.env.RELAY_CONSOLE_WIDTH||0);
+const consoleWidths=[1280,1440,390];
+if(selectedWidth&&!consoleWidths.includes(selectedWidth))throw new Error('unsupported console viewport');
 const browser=await chromium.launch({headless:true});
 let stage='start';
 let diagnostics={};
@@ -115,7 +118,7 @@ async function interruptedEditorJourney(page,pressNav,write,width) {
 }
 try {
   await mkdir('test-results',{recursive:true});
-  for(const width of [1280,1440,390]) {
+  for(const width of selectedWidth?[selectedWidth]:consoleWidths) {
     diagnostics={};
     const context=await browser.newContext({viewport:{width,height:900}}),page=await context.newPage();
     activePage=page;

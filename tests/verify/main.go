@@ -64,18 +64,56 @@ type commandReceipt struct {
 
 func main() {
 	quick := flag.Bool("quick", false, "run the project's quick verification suite")
+	recheck := flag.Bool("browser-recheck", false, "read a failed console receipt from stdin and rerun its viewport on the host")
 	flag.Parse()
-	if flag.NArg() != 0 {
+	if flag.NArg() != 0 || (*quick && *recheck) {
 		flag.Usage()
 		os.Exit(2)
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	if err := runVerification(ctx, gateTimeout, *quick); err != nil {
+	var err error
+	if *recheck {
+		var output []byte
+		output, err = io.ReadAll(io.LimitReader(os.Stdin, 1<<20))
+		if err == nil {
+			var width int
+			width, err = consoleFailureWidth(output)
+			if err == nil {
+				fmt.Printf("BROWSER_RECHECK suite=console-real-go-ui width=%d scope=diagnostic\n", width)
+				err = runVerificationGate(ctx, gateTimeout, "browser-recheck-gate", "browser recheck", fmt.Sprintf("BROWSER_RECHECK_WIDTH=%d", width))
+			}
+		}
+	} else {
+		err = runVerification(ctx, gateTimeout, *quick)
+	}
+	if err != nil {
 		root, _ := os.Getwd()
 		fmt.Fprintln(os.Stderr, "isolated verification failed:", pathRedactor(root, "", os.TempDir(), os.Getenv("HOME")).Replace(err.Error()))
 		os.Exit(1)
 	}
+}
+
+func consoleFailureWidth(output []byte) (int, error) {
+	width := 0
+	for _, line := range bytes.Split(output, []byte{'\n'}) {
+		var record struct{ Suite, Stage, Result string }
+		if json.Unmarshal(line, &record) != nil || record.Suite != "console-real-go-ui" || record.Result != "failed" {
+			continue
+		}
+		for _, candidate := range []int{390, 1280, 1440} {
+			if strings.HasSuffix(record.Stage, fmt.Sprintf("-%d", candidate)) {
+				if width != 0 {
+					return 0, errors.New("ambiguous failed console viewport")
+				}
+				width = candidate
+			}
+		}
+	}
+	if width == 0 {
+		return 0, errors.New("no supported failed console viewport in fixed regression receipt; keep the original failure and use the formal gate for other suites")
+	}
+	return width, nil
 }
 
 const gateTimeout = 25 * time.Minute
@@ -88,11 +126,15 @@ func runWithGateTimeout(ctx context.Context, timeout time.Duration) error {
 	return runVerification(ctx, timeout, false)
 }
 
-func runVerification(ctx context.Context, timeout time.Duration, quick bool) (result error) {
+func runVerification(ctx context.Context, timeout time.Duration, quick bool) error {
 	gate, entry := "verify-gates", "verify"
 	if quick {
 		gate, entry = "verify-quick-gates", "verify-quick"
 	}
+	return runVerificationGate(ctx, timeout, gate, "make "+entry)
+}
+
+func runVerificationGate(ctx context.Context, timeout time.Duration, gate, entry string, args ...string) (result error) {
 	source, err := os.Getwd()
 	if err != nil {
 		return err
@@ -106,7 +148,7 @@ func runVerification(ctx context.Context, timeout time.Duration, quick bool) (re
 		return err
 	}
 	fmt.Println("verification_receipt=" + filepath.ToSlash(strings.TrimPrefix(output, source+string(os.PathSeparator))))
-	state := receipt{StartedUTC: time.Now().UTC().Format(time.RFC3339Nano), Command: "make " + entry + " -> isolated make " + gate, Isolation: "new private candidate; git history read-only", NodePath: "unset", ManualPreinstall: "none", Versions: map[string]string{}, GateExit: -1, Exit: 1, Cleanup: "not_started"}
+	state := receipt{StartedUTC: time.Now().UTC().Format(time.RFC3339Nano), Command: entry + " -> isolated make " + strings.Join(append([]string{gate}, args...), " "), Isolation: "new private candidate; git history read-only", NodePath: "unset", ManualPreinstall: "none", Versions: map[string]string{}, GateExit: -1, Exit: 1, Cleanup: "not_started"}
 	state.GateTimeoutMilliseconds = timeout.Milliseconds()
 	logFile, err := os.OpenFile(filepath.Join(output, "verify.log"), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 	if err != nil {
@@ -204,7 +246,7 @@ func runVerification(ctx context.Context, timeout time.Duration, quick bool) (re
 	fmt.Fprintln(redaction, "CLEAN_START", string(encoded))
 	gateCtx, gateCancel := context.WithTimeout(ctx, timeout)
 	defer gateCancel()
-	command := exec.CommandContext(gateCtx, "make", gate)
+	command := exec.CommandContext(gateCtx, "make", append([]string{gate}, args...)...)
 	command.Dir, command.Env = temporary, environment
 	state.GateStartedUTC = time.Now().UTC().Format(time.RFC3339Nano)
 	fmt.Fprintf(redaction, "GATE_START timeout_ms=%d started_utc=%s\n", state.GateTimeoutMilliseconds, state.GateStartedUTC)
