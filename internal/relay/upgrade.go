@@ -96,12 +96,32 @@ func validateStorage(db *sql.DB, version int) error {
 			return err
 		}
 	}
+	if version >= 5 {
+		if err := validateModelKinds(transaction); err != nil {
+			return err
+		}
+	}
 	if version >= 2 {
 		if err := routingExtension(transaction, false); err != nil {
 			return err
 		}
 	}
 	return integrity(transaction)
+}
+
+// validateModelKinds verifies the schema 5 capability column: every alias
+// carries a kind inside the endpoint contract domain.
+func validateModelKinds(transaction *sql.Tx) error {
+	rows, err := transaction.Query("SELECT alias,enabled,revision,legacy_remote_model,kind FROM models LIMIT 0")
+	if err != nil {
+		return errors.New("model kind schema contract invalid")
+	}
+	rows.Close()
+	var foreign int
+	if err := transaction.QueryRow("SELECT count(*) FROM models WHERE kind NOT IN('chat','embeddings')").Scan(&foreign); err != nil || foreign != 0 {
+		return errors.New("model kind domain invalid")
+	}
+	return nil
 }
 
 func Upgrade(directory, keyFile, output string) (UpgradeResult, error) {
@@ -117,12 +137,12 @@ func UpgradeConsole(directory, keyFile, output string) (UpgradeResult, error) {
 	if err != nil {
 		return UpgradeResult{}, err
 	}
-	return upgradeToAt(location, output, 4)
+	return upgradeToAt(location, output, 5)
 }
 
 // UpgradeConsoleAt upgrades an installation at an already resolved location.
 func UpgradeConsoleAt(location Location, output string) (UpgradeResult, error) {
-	return upgradeToAt(location, output, 4)
+	return upgradeToAt(location, output, 5)
 }
 
 func upgradeToAt(location Location, output string, target int) (UpgradeResult, error) {
@@ -210,7 +230,7 @@ func upgradeToAt(location Location, output string, target int) (UpgradeResult, e
 			return UpgradeResult{}, err
 		}
 	}
-	if target >= 4 {
+	if target >= 4 && from < 4 {
 		if err := createFavorites(transaction); err != nil {
 			return UpgradeResult{}, errors.New("favorites migration failed; source retained")
 		}
@@ -218,6 +238,17 @@ func upgradeToAt(location Location, output string, target int) (UpgradeResult, e
 			return UpgradeResult{}, err
 		}
 		if err := validateFavorites(transaction); err != nil {
+			return UpgradeResult{}, err
+		}
+	}
+	if target >= 5 {
+		if _, err := transaction.Exec(modelsKindUpgrade); err != nil {
+			return UpgradeResult{}, errors.New("model kind migration failed; source retained")
+		}
+		if _, err := transaction.Exec("UPDATE meta SET version=5"); err != nil {
+			return UpgradeResult{}, err
+		}
+		if err := validateModelKinds(transaction); err != nil {
 			return UpgradeResult{}, err
 		}
 	}

@@ -120,8 +120,8 @@ func TestCustomInitIsExclusiveAndPreservesSiblings(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if store.Schema != 4 {
-		t.Fatal("custom installation must be schema 4")
+	if store.Schema != 5 {
+		t.Fatal("custom installation must be schema 5")
 	}
 	if err = store.Close(); err != nil {
 		t.Fatal(err)

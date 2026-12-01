@@ -124,7 +124,7 @@ func admissionClock(transaction *sql.Tx, now time.Time) time.Time {
 	return now
 }
 
-func (store *Store) admit(record Record, snapshot routeSnapshot, payload map[string]json.RawMessage, request *http.Request) (string, int, string) {
+func (store *Store) admit(record Record, snapshot routeSnapshot, contract endpointContract, payload map[string]json.RawMessage, request *http.Request) (string, int, string) {
 	if store.advanceClock() != nil {
 		return "storage_unavailable", 503, ""
 	}
@@ -240,21 +240,27 @@ func (store *Store) admit(record Record, snapshot routeSnapshot, payload map[str
 		return "upstream_unavailable", 503, ""
 	}
 	if bounded {
+		// The endpoint contract owns the bounded request rule: chat enforces a
+		// trusted output cap, embeddings only its field whitelist.
 		maximumOutput := prices[0].Output
 		for _, price := range prices {
 			maximumOutput = min(maximumOutput, price.Output)
 		}
-		if !boundedPayload(payload, maximumOutput) {
+		if !contract.boundedInput(payload, maximumOutput) {
 			return "unsupported_bounded_request", 400, ""
 		}
 	}
 	tokenBounds, feeBounds := []int64{}, []int64{}
 	for _, price := range prices {
-		fee, err := microReserve(price.Input, price.Output, price.FeeIn, price.FeeOut)
+		// The contract's output reserve is zero for embeddings, so the
+		// reservation holds the input bound only; settlement refines it
+		// against reported usage.
+		reservedOutput := contract.reserveOutput(price.Output)
+		fee, err := microReserve(price.Input, reservedOutput, price.FeeIn, price.FeeOut)
 		if err != nil || price.Input > 1000000000 || price.Output > 1000000000 {
 			return "amount_overflow", 503, ""
 		}
-		tokenBounds = append(tokenBounds, price.Input+price.Output)
+		tokenBounds = append(tokenBounds, price.Input+reservedOutput)
 		feeBounds = append(feeBounds, fee)
 	}
 	if operation != "" {

@@ -179,7 +179,7 @@ func consoleJourneyAtWidth(width int) error {
 			if err != nil {
 				return fmt.Errorf("console UI %d: %w", width, err)
 			}
-			fmt.Fprintf(os.Stdout, "BROWSER_CONSOLE_SETUP width=%d schema=4 sqlite=custom serve=in-process-production-handler policy=controlled-loopback\n", width)
+			fmt.Fprintf(os.Stdout, "BROWSER_CONSOLE_SETUP width=%d schema=5 sqlite=custom serve=in-process-production-handler policy=controlled-loopback\n", width)
 			journey := exec.Command("node", "tests/browser/console.mjs")
 			journey.Env = append(os.Environ(),
 				"RELAY_CONSOLE_ORIGIN="+ui.origin,
@@ -233,9 +233,9 @@ func openConsoleHandler(location relay.Location, authority, testAuthority string
 	if err != nil {
 		return nil, nil, fmt.Errorf("open SQLITE_PATH installation: %w", err)
 	}
-	if store.Schema != 4 {
+	if store.Schema != 5 {
 		store.Close()
-		return nil, nil, fmt.Errorf("installation schema %d is not 4", store.Schema)
+		return nil, nil, fmt.Errorf("installation schema %d is not 5", store.Schema)
 	}
 	handler := relay.New(store, relay.Config{
 		Authority: authority,

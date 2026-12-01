@@ -1,0 +1,203 @@
+# QA 独立验收执行记录（脱敏）
+Run: 15455cba439f46c63c8806c22164a21a | 节点: qa 执行 12 | 日期: 2026-12-01
+角色: 独立验收（复用同版回执 + 亲自补验关键路径）；证据仅含受控夹具与沙箱结果，无凭据、无真实供应商调用。
+
+## 0. 版本锁定
+- 分支 workflow/15455cba439f46c63c8806c22164a21a；HEAD=917bf6b6ee2745da04a5d8a9b995c3c1d4f61985（基线 main 同值）
+- 候选=工作树未提交改动（22 modified + 3 untracked，git status 与固定回归 change-diff/untracked 清单一致）
+- 产品代码最后修改 22:23（routed_proxy.go/protocol.go/accounting.go），固定回归 22:35 起跑（UTC 14:35）——代码先于回归，无回归后改动
+- 固定回归回执 source_unchanged=true；架构审查回执 source_unchanged=true、candidate eb5a6e9、base 917bf6b
+- 架构产物 harness-output/architecture/latest-report.json 与 architecture-disposition.json：findings=0，同 candidate 快照 5a1de722e0e9
+
+## 1. 固定回归回执事实（tests 节点 connector，命令版本 42，exit 0）
+回执日志 workflow-output/.../command-10.log（732351 bytes, sha256 a6c95fbe...）关键事实：
+- 实际执行的 go test 仅两处：
+  go test -race -count=1 -v ./internal/relay -run '^(TestHealthMethodsHTTP|TestHTTPManagementAndOrdinary|TestConsoleActualHTTPQuotaBillingAndSSE|TestMeteringWindowsActualHTTP|TestRoutingRealHTTPCommittedStreamNeverReplays)$'  → ok 19.403s（宿主）
+  go test -race -count=1 ./tests/verify → ok 28.862s（宿主）
+- 日志中 TestEmbeddings 出现 0 次（18 个新增用例宿主未执行）
+- 选测 CHANGE_SELECTION: status=widened → full-quick（make verify-quick-gates），widening 理由含 "full quick gate subsumes ... go-relay ..."，但 verify-quick-gates 的 quick-go-test 只含上述 5 个冒烟用例，不等价于 go-relay 全量组
+- format-check/go mod verify/vet/build/errorcodes/tsc/vitest/node --test(70)/browser -quick（1280/1440/390 三视口 console 旅程）全绿，GATE_END exit=0
+- 浏览器阶段仅 console，无迁移旅程；cmd/model-relay 测试未执行；tests/realprovider 未执行（outside_rules 记录）
+
+## 2. QA 独立执行（本机沙箱，GOCACHE=$PWD/.cache/go-build）
+[2a] go test -race -count=1 -v ./internal/relay -run 'TestEmbeddings'
+  结果: 10 InProcess 用例全 PASS（TestEmbeddingsContract/Rejects/Capability/Ledger/Bounded/LimitsMixed/Authorization/UpstreamViolations，含 13 例拒绝子例）
+        8 ActualHTTP 变体全 SKIP —— embeddings_test.go:243 "local listener unavailable in this sandbox (...); the fixed connector runs this case on the host"
+  判定: InProcess 断言面独立复核通过；ActualHTTP 任何环境均未执行（沙箱 bind EPERM；宿主选测未包含）
+[2b] go test -race -count=1 ./internal/relay -parallel=4
+  结果: PASS 97 / FAIL 50 / SKIP 9（详细清单见下方附录）
+  50 FAIL 抽样归因: health_test.go:29 / relay_test.go:582 "real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted"
+  交叉印证: 其中 TestMeteringWindowsActualHTTP、TestConsoleActualHTTPQuotaBillingAndSSE 在宿主固定回归中 PASS（同版）——失败面为沙箱限制，非代码回归
+  9 SKIP = 8 embeddings ActualHTTP + TestConsoleClockRecoveryWorker
+  与研发基线（97/50/0 InProcess 失败）完全一致
+[2c] go test -race -count=1 ./cmd/model-relay
+  结果: 仅 TestCLIInstallationCommands FAIL（main_test.go:145 "CLI port occupancy verification unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted"），其余含 deployment-contract 实测比对全 PASS
+[2d] go test -count=1 -v ./tests/realprovider
+  结果: TestRealProviderEmbeddings SKIP —— 无 PROVIDER_BASE_URL/PROVIDER_TOKEN/PROVIDER_EMBEDDING_MODEL 引用即跳过，skip 契约与 AC-4.2 报告口径一致
+[2e] InProcess schema/迁移链（含于 [2b]）: TestModelKindUpgradeFromSchemaFour / TestModelKindSchemaFiveRoundTrip / TestModelFavoritesMigrationFromConsoleSchemas / TestConsoleMigrationConservation / TestMeteringUndispatchedInProcess 全 PASS
+
+## 3. 静态复核要点（当前工作树源码）
+- protocol.go:336 单一白名单常量 embeddingsRequestFields，validateEmbeddingsRequest:417 与 contractFor.boundedInput:383 共用（架构发现①闭合）
+- protocol.go:345-404 endpointContract/contractFor 七缝隙唯一归属；proxy.go:23 入口选契约一次，:150-155 能力检查用 contract.kindMismatch，:168 admit、:181 routedGenerate 收契约参数；routed_proxy.go:119 contract.path、:158/:246 parseUsage、:242 validateResponse；accounting.go:127 admit 签名（架构发现②闭合）
+- embeddingsUsageFrom:520-529 usage 对象存在而 completion 缺失 → 已知零（AC-3.2/D6）；无 usage 对象 → 全未知走 pending
+- embeddings_test.go:437-451 已知调用 pending=0/fee_reserved="0"/completion=0 全结算；:462-470 未知调用 pending=1/fee_reserved="48"/unknown_is_not_zero=true（AC-3.3）
+- server.go:524 listModels 仅 SELECT alias，不暴露 kind（AC-1.5 相邻行为）
+- 能力检查位于 admit/Start 前（proxy.go:150-155 早于 :168），rejected 记录 attempts=0 断言在 embeddings_test.go:235
+
+## 附录：全量 relay -race 明细（[2b] 原样）
+--- PASS: TestSpecialInstallationPath (2.69s)
+--- PASS: TestHeaderBoundaryAndFailureContract (2.64s)
+--- PASS: TestConnectionCheckDoesNotGenerateAndScopesLateResults (2.66s)
+--- PASS: TestCandidateWriteRejectsDuplicatesAtomically (2.64s)
+--- PASS: TestConnectionCancelDeduplicatesAndPreservesRouting (2.65s)
+--- FAIL: TestConnectionRealHTTPHeaderAndBodyBudget (0.00s)
+--- PASS: TestConsoleAssetsMatchSources (0.01s)
+--- PASS: TestConsoleIndexCSP (0.00s)
+--- PASS: TestConsoleServesOnlyReactAssets (1.34s)
+--- PASS: TestConsoleUnavailableBeforeSchemaThree (1.34s)
+--- SKIP: TestConsoleClockRecoveryWorker (0.00s)
+--- PASS: TestConsoleInvitationRateLimit (1.34s)
+--- PASS: TestConsoleGenerationExactDeadline (2.67s)
+--- PASS: TestConsoleMigrationConservation (4.08s)
+--- PASS: TestConsoleRecoveryWorker (0.00s)
+--- FAIL: TestConsoleRealProcessCrashRecovery (1.32s)
+--- PASS: TestConsoleResourceMatrixInProcess (0.00s)
+--- FAIL: TestConsoleResourceMatrixActualHTTP (0.00s)
+--- FAIL: TestLatencyResourceMatrixActualHTTP (0.00s)
+--- PASS: TestConsoleFreshInstallationEmptyCollections (2.69s)
+--- PASS: TestConsoleServiceCheckRevisionContract (2.65s)
+--- PASS: TestConsoleIdentityAndKeys (5.27s)
+--- PASS: TestConsoleKeyCollectionContract (2.66s)
+--- PASS: TestMicroDollarPrecision (0.00s)
+--- PASS: TestCrashProcessHelper (0.00s)
+--- FAIL: TestProcessCrashRecovery (1.51s)
+--- SKIP: TestEmbeddingsContractActualHTTP (0.00s)
+--- SKIP: TestEmbeddingsRejectsActualHTTP (0.00s)
+--- SKIP: TestEmbeddingsCapabilityActualHTTP (0.00s)
+--- SKIP: TestEmbeddingsLedgerActualHTTP (0.00s)
+--- SKIP: TestEmbeddingsBoundedActualHTTP (0.00s)
+--- SKIP: TestEmbeddingsLimitsMixedActualHTTP (0.00s)
+--- SKIP: TestEmbeddingsAuthorizationActualHTTP (0.00s)
+--- SKIP: TestEmbeddingsUpstreamViolationsActualHTTP (0.00s)
+--- FAIL: TestHealthMethodsHTTP (3.99s)
+--- PASS: TestHealthMethodsHandler (4.15s)
+--- PASS: TestInProcessContract (2.64s)
+--- FAIL: TestHTTPConfigurationChangesAndReenable (1.33s)
+--- PASS: TestResolveLocationDefault (0.00s)
+--- PASS: TestResolveLocationCustomRules (0.00s)
+--- PASS: TestCustomInitIsExclusiveAndPreservesSiblings (1.33s)
+--- PASS: TestOpenTightensExistingPermissions (1.33s)
+--- PASS: TestCustomInitFailureCleansThisRunOnly (0.00s)
+--- PASS: TestDefaultInitFailureRestoresEmptyDirectory (0.00s)
+--- PASS: TestLockIsBoundToTheDatabaseFile (2.67s)
+--- PASS: TestBackupRefusesProtectedDestinations (1.33s)
+--- PASS: TestSQLitePathLifecycle (5.31s)
+--- FAIL: TestHTTPRestartAndBackup (1.34s)
+--- FAIL: TestInterruptedActualRequest (1.34s)
+--- PASS: TestUsageSnapshots (0.00s)
+--- PASS: TestCompletionAssistantRoleContract (0.00s)
+--- PASS: TestQAConnectionCheckTenSecondBudget (2.98s)
+--- PASS: TestQAConnectionCheckProtocolAndFailureStates (2.67s)
+--- PASS: TestDestinationAndProtocol (0.00s)
+--- FAIL: TestCancellation (2.64s)
+--- FAIL: TestUpstreamFailures (0.00s)
+--- FAIL: TestTimeoutRedirectAndNetwork (0.00s)
+--- PASS: TestManagementResponseReleasesConfigurationLock (2.66s)
+--- PASS: TestRoutingDeadlineAndCancellationNeverRestart (5.34s)
+--- PASS: TestRoutingPrecommitTimeoutCanSwitchOnce (2.66s)
+--- PASS: TestAttemptOutputStopsTimerOnFirstCommit (0.03s)
+--- PASS: TestCandidateIntegerAndReferenceBoundariesAreAtomic (2.65s)
+--- PASS: TestRoutingHealthEpochSequenceDisableAndRestart (2.69s)
+--- FAIL: TestRoutingRealHTTPCommittedToolsStopBoundaries (3.98s)
+--- FAIL: TestRoutingRealHTTPSelectionFailoverAndRecovery (1.32s)
+--- FAIL: TestRoutingRealHTTPTemporaryAllowlist (0.00s)
+--- FAIL: TestRoutingRealHTTPFourCandidatesStopAfterThree (1.34s)
+--- FAIL: TestRoutingRealHTTPDisableBeforeFallback (1.33s)
+--- FAIL: TestRoutingRealHTTPCommittedStreamNeverReplays (1.32s)
+--- FAIL: TestLatencyRealHTTPFailureWatermark (10.66s)
+--- PASS: TestLatencyOutputDeltaContract (0.00s)
+--- PASS: TestLatencySamplesExpireFromMeasurement (0.00s)
+--- PASS: TestLatencyExplorationBoundAndModeIsolation (0.27s)
+--- FAIL: TestLatencyRealHTTPMeasurementAgeAndLateConfiguration (9.32s)
+--- FAIL: TestLatencyRealHTTPHeartbeatCancellation (1.33s)
+--- PASS: TestLatencyPolicyMigrationAndCompatibility (2.64s)
+--- FAIL: TestLatencyRealHTTPConcurrentGenerationAndSequence (16.00s)
+--- PASS: TestLatencyTerminalWriteNeverScoresFailure (7.90s)
+--- PASS: TestLatencyMigrationOldSchemaAndCorruption (1.33s)
+--- FAIL: TestLatencyRealHTTPCooldownRecoverySamples (5.30s)
+--- FAIL: TestLatencyStorageFailureNeverScoresSuccess (2.64s)
+--- FAIL: TestLatencyRealHTTPNoOutputAndNewCandidate (2.65s)
+--- PASS: TestRoutingTemporaryAllowlistAndUnknownTotals (0.00s)
+--- PASS: TestRoutingPassiveCooldown (2.67s)
+--- FAIL: TestSSERealHTTPOverlongLineNeverSwitchesOrCools (2.65s)
+--- PASS: TestSSEOverlongLineNeverSwitchesOrCools (5.29s)
+--- PASS: TestSSEDoneTerminalAttribution (0.00s)
+--- PASS: TestExplicitUpgradeConservation (0.05s)
+--- PASS: TestUpgradeRefusalIsNonMigrating (0.02s)
+--- PASS: TestUpgradeAtomicFailureAndSchemaValidation (1.37s)
+--- PASS: TestHealthVersionContract (3.97s)
+--- FAIL: TestHTTPHealthVersion (2.68s)
+--- PASS: TestEmbeddingsCapabilityInProcess (2.77s)
+--- PASS: TestEmbeddingsRejectsInProcess (2.80s)
+--- PASS: TestConsoleClockRecoveryInProcess (5.08s)
+--- FAIL: TestMeteringCompetitionActualHTTP (5.69s)
+--- PASS: TestRoutingSelectionAndEvidence (2.99s)
+--- FAIL: TestConsoleResourceDimensionsActualHTTP (1.53s)
+--- FAIL: TestSSEBarrierAndUsage (1.57s)
+--- FAIL: TestTransparentParametersAndLocalReject (1.54s)
+--- PASS: TestRoutingBoundedAndStop (6.12s)
+--- FAIL: TestHTTPManagementAndOrdinary (1.64s)
+--- PASS: TestConsoleResourceDimensionsInProcess (3.39s)
+--- PASS: TestInterruptedAndVersion (1.76s)
+--- FAIL: TestStorageFailClosed (5.04s)
+--- PASS: TestConsoleGovernanceInProcess (3.44s)
+--- FAIL: TestMeteringCancellationActualHTTP (1.73s)
+--- FAIL: TestConsoleClockQueuedDeadlineActualHTTP (3.44s)
+--- PASS: TestModelFavoritesMigrationFromConsoleSchemas (5.22s)
+--- PASS: TestMeteringCancellationInProcess (3.49s)
+--- FAIL: TestConsoleClockRecoveryActualHTTP (1.81s)
+--- FAIL: TestConsoleGovernanceActualHTTP (1.77s)
+--- PASS: TestEmbeddingsContractInProcess (3.59s)
+--- PASS: TestInstallationRecovery (7.06s)
+--- PASS: TestConsolePeopleScopeInProcess (14.25s)
+--- PASS: TestMeteringUndispatchedInProcess (3.50s)
+--- FAIL: TestConsoleActualHTTPQuotaBillingAndSSE (1.66s)
+--- PASS: TestMeteringTimeoutInProcess (5.71s)
+--- PASS: TestModelKindUpgradeFromSchemaFour (1.72s)
+--- PASS: TestConsoleDeniedMetadataAndStorage (3.39s)
+--- FAIL: TestConsolePauseUsageActualHTTP (1.77s)
+--- PASS: TestSourceAndLoginLimits (19.21s)
+--- PASS: TestModelFavoritesRestart (5.09s)
+--- PASS: TestMeteringBoundViolationInProcess (3.47s)
+--- FAIL: TestMeteringSafetyActualHTTP (5.36s)
+--- FAIL: TestConsoleReviewZeroSoftBudgetActualHTTP (3.59s)
+--- PASS: TestConsoleReviewZeroSoftBudgetInProcess (7.12s)
+--- PASS: TestConsolePauseUsageInProcess (3.61s)
+--- PASS: TestConsoleAccountingInProcess (3.63s)
+--- FAIL: TestMeteringWindowsActualHTTP (7.20s)
+--- FAIL: TestMeteringTerminalActualHTTP (14.34s)
+--- FAIL: TestConsoleReviewClockRollbackActualHTTP (1.75s)
+--- PASS: TestConsoleEvidenceConfigurationRace (3.58s)
+--- PASS: TestEmbeddingsLedgerInProcess (3.58s)
+--- FAIL: TestConsolePeopleScopeActualHTTP (1.80s)
+--- FAIL: TestMeteringBoundViolationActualHTTP (1.77s)
+--- PASS: TestMeteringWindowsInProcess (14.41s)
+--- PASS: TestModelFavoritesScopeIsolationAndRevocation (7.13s)
+--- PASS: TestEmbeddingsUpstreamViolationsInProcess (3.63s)
+--- PASS: TestConsoleOverviewAndExactRecords (3.57s)
+--- FAIL: TestConsoleRealHTTP (1.76s)
+--- FAIL: TestMeteringTimeoutActualHTTP (1.81s)
+--- FAIL: TestConsoleSummariesActualHTTP (1.81s)
+--- FAIL: TestConsoleSharedResourcesActualHTTP (3.60s)
+--- PASS: TestConsoleSummariesInProcess (14.24s)
+--- PASS: TestEmbeddingsLimitsMixedInProcess (3.54s)
+--- PASS: TestMeteringCompetitionInProcess (14.44s)
+--- PASS: TestConsoleReviewClockRollbackInProcess (3.56s)
+--- PASS: TestModelFavoritesContractAndIdempotency (3.56s)
+--- PASS: TestEmbeddingsAuthorizationInProcess (3.55s)
+--- PASS: TestConsoleSharedResourcesInProcess (7.18s)
+--- PASS: TestModelKindSchemaFiveRoundTrip (3.63s)
+--- PASS: TestMeteringSafetyInProcess (10.92s)
+--- PASS: TestMeteringTerminalInProcess (28.44s)
+--- PASS: TestEmbeddingsBoundedInProcess (3.31s)
+--- PASS: TestConsoleClockQueuedDeadlineInProcess (6.63s)

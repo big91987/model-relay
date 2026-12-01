@@ -322,6 +322,211 @@ func usageFrom(value map[string]json.RawMessage) Usage {
 	}
 	return Usage{Prompt: parse(usage["prompt_tokens"]), Completion: parse(usage["completion_tokens"]), Total: parse(usage["total_tokens"])}
 }
+
+// Endpoint contracts share one gateway lifecycle; the value selects the
+// request validator, upstream path, response validator and usage parser.
+const (
+	endpointChat       = "chat"
+	endpointEmbeddings = "embeddings"
+)
+
+// embeddingsRequestFields is the single owner of the embeddings request
+// whitelist: request validation and the bounded admission rule share this one
+// constant so the accepted field set cannot diverge between them.
+const embeddingsRequestFields = "model input dimensions encoding_format user"
+
+// endpointContract is the explicit endpoint interface. contractFor is the one
+// owner of every per-endpoint seam: request validation, the bounded admission
+// rule, the output-token reserve, upstream path, response validator, usage
+// parser and the capability mismatch code. The gateway handler selects a
+// contract once at the entry route and passes it down; admission, capability
+// checks and the transport loop use the descriptor instead of re-deriving
+// policy from the model kind.
+type endpointContract struct {
+	// validateRequestBody enforces the endpoint request contract and reports
+	// whether streaming applies (always false for embeddings).
+	validateRequestBody func(data []byte) (map[string]json.RawMessage, string, bool, string)
+	// boundedInput judges a bounded admission against the endpoint's request
+	// rule; maximumOutput is chat's trusted output bound, ignored by
+	// embeddings.
+	boundedInput func(payload map[string]json.RawMessage, maximumOutput int64) bool
+	// reserveOutput is the output-token admission reserve for one price.
+	// Embeddings never produce output tokens, so they reserve nothing.
+	reserveOutput func(output int64) int64
+	// path is the upstream route this endpoint posts to.
+	path string
+	// validateResponse judges non-stream upstream conformance; the raw bytes
+	// are forwarded unchanged when it accepts.
+	validateResponse func(data []byte, payload map[string]json.RawMessage) (map[string]json.RawMessage, bool)
+	// parseUsage interprets the endpoint's usage object.
+	parseUsage func(value map[string]json.RawMessage) Usage
+	// kindMismatch is the local rejection code returned when a model's kind
+	// does not match this endpoint.
+	kindMismatch string
+}
+
+// contractFor returns the contract owning a gateway route. Routes only pass
+// endpointChat or endpointEmbeddings; anything else is handled by the chat
+// contract, which preserves the historical behavior of every non-embeddings
+// entry point.
+func contractFor(endpoint string) endpointContract {
+	switch endpoint {
+	case endpointEmbeddings:
+		return endpointContract{
+			validateRequestBody: func(data []byte) (map[string]json.RawMessage, string, bool, string) {
+				payload, alias, code := validateEmbeddingsRequest(data)
+				return payload, alias, false, code
+			},
+			boundedInput: func(payload map[string]json.RawMessage, _ int64) bool {
+				// Bounded embeddings carry no output cap parameter, so the
+				// explicit field whitelist is the whole bounded rule.
+				return onlyKeys(payload, embeddingsRequestFields)
+			},
+			reserveOutput:    func(int64) int64 { return 0 },
+			path:             "/embeddings",
+			validateResponse: validateEmbeddingsResponse,
+			parseUsage:       embeddingsUsageFrom,
+			kindMismatch:     "model_not_embeddings",
+		}
+	default:
+		return endpointContract{
+			validateRequestBody: validateRequest,
+			boundedInput:        boundedPayload,
+			reserveOutput:       func(output int64) int64 { return output },
+			path:                "/chat/completions",
+			validateResponse: func(data []byte, _ map[string]json.RawMessage) (map[string]json.RawMessage, bool) {
+				return validResponse(data, false)
+			},
+			parseUsage:   usageFrom,
+			kindMismatch: "model_not_chat",
+		}
+	}
+}
+
+// validateEmbeddingsRequest enforces the explicit v1 whitelist: model, input,
+// dimensions, encoding_format (float only) and user. Anything else is a local
+// rejection; the request never reaches an upstream.
+func validateEmbeddingsRequest(data []byte) (map[string]json.RawMessage, string, string) {
+	if !uniqueJSON(data) {
+		return nil, "", "invalid_request"
+	}
+	value, ok := object(data)
+	if !ok {
+		return nil, "", "invalid_request"
+	}
+	if !onlyKeys(value, embeddingsRequestFields) {
+		return nil, "", "unsupported_field"
+	}
+	alias, ok := stringValue(value["model"])
+	if !ok || !validAlias(alias) {
+		return nil, "", "invalid_request"
+	}
+	raw, exists := value["input"]
+	if !exists {
+		return nil, alias, "invalid_request"
+	}
+	if text, valid := stringValue(raw); valid {
+		if text == "" {
+			return nil, alias, "invalid_request"
+		}
+	} else {
+		// Token arrays (nested arrays) fail the string element check below,
+		// which is the OpenAI-compatible boundary this gateway forwards.
+		items, isArray := array(raw)
+		if !isArray || len(items) == 0 {
+			return nil, alias, "invalid_request"
+		}
+		for _, item := range items {
+			if _, isString := stringValue(item); !isString {
+				return nil, alias, "invalid_request"
+			}
+		}
+	}
+	if dimensions, exists := value["dimensions"]; exists && !positiveInteger(dimensions) {
+		return nil, alias, "invalid_request"
+	}
+	if format, exists := value["encoding_format"]; exists {
+		encoding, valid := stringValue(format)
+		if !valid || encoding != "float" {
+			return nil, alias, "invalid_request"
+		}
+	}
+	if owner, exists := value["user"]; exists {
+		if _, valid := stringValue(owner); !valid {
+			return nil, alias, "invalid_request"
+		}
+	}
+	return value, alias, ""
+}
+
+func embeddingInputCount(payload map[string]json.RawMessage) int {
+	if _, ok := stringValue(payload["input"]); ok {
+		return 1
+	}
+	items, ok := array(payload["input"])
+	if !ok {
+		return 0
+	}
+	return len(items)
+}
+
+// validateEmbeddingsResponse judges upstream conformance only; the raw bytes
+// are forwarded unchanged. data must have one entry per input, each entry's
+// index must equal its position and every embedding must be a nonempty number
+// array. usage stays lenient: a missing or malformed usage object is an
+// unknown-usage case, not a protocol error.
+func validateEmbeddingsResponse(data []byte, payload map[string]json.RawMessage) (map[string]json.RawMessage, bool) {
+	if !uniqueJSON(data) {
+		return nil, false
+	}
+	value, ok := object(data)
+	if !ok {
+		return nil, false
+	}
+	if _, exists := value["error"]; exists {
+		return nil, false
+	}
+	entries, ok := array(value["data"])
+	if !ok || len(entries) == 0 || len(entries) != embeddingInputCount(payload) {
+		return nil, false
+	}
+	for index, raw := range entries {
+		entry, ok := object(raw)
+		if !ok {
+			return nil, false
+		}
+		var position int64
+		if len(entry["index"]) == 0 || string(entry["index"]) == "null" || json.Unmarshal(entry["index"], &position) != nil || position != int64(index) {
+			return nil, false
+		}
+		vector, ok := array(entry["embedding"])
+		if !ok || len(vector) == 0 {
+			return nil, false
+		}
+		for _, element := range vector {
+			if !numberValue(element) {
+				return nil, false
+			}
+		}
+	}
+	return value, true
+}
+
+// embeddingsUsageFrom interprets usage for the embeddings contract. Output
+// tokens never exist there: when a usage object is present at all, a missing
+// completion_tokens is known zero (non-nil pointer), not unknown. With no
+// usage object everything stays unknown and follows the pending/reconciliation
+// path unchanged.
+func embeddingsUsageFrom(value map[string]json.RawMessage) Usage {
+	usage := usageFrom(value)
+	if usage.Completion == nil {
+		if _, ok := object(value["usage"]); ok {
+			zero := int64(0)
+			usage.Completion = &zero
+		}
+	}
+	return usage
+}
 func validResponse(data []byte, stream bool) (map[string]json.RawMessage, bool) {
 	if !uniqueJSON(data) {
 		return nil, false

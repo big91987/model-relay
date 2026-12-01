@@ -349,8 +349,8 @@ func migrationJourney() error {
 		if err != nil {
 			return err
 		}
-		if json.Unmarshal(upgraded, &result) != nil || result.Result != "migrated" || result.Schema != 4 {
-			return fmt.Errorf("production CLI upgrade response invalid: result=%q schema=%d expected=4", result.Result, result.Schema)
+		if json.Unmarshal(upgraded, &result) != nil || result.Result != "migrated" || result.Schema != 5 {
+			return fmt.Errorf("production CLI upgrade response invalid: result=%q schema=%d expected=5", result.Result, result.Schema)
 		}
 		for index, query := range queries {
 			after, snapshotErr := snapshotRows(productionDirectory, query)
@@ -389,7 +389,7 @@ func migrationJourney() error {
 		if journeyErr != nil || stopErr != nil {
 			return errors.New("production migrated console journey failed")
 		}
-		fmt.Printf("PASS production CLI migration schema=%d->4 exact legacy UI seed, identity/history/mapping conservation and native console; controlled evidence, not formal deployment\n", fromSchema)
+		fmt.Printf("PASS production CLI migration schema=%d->5 exact legacy UI seed, identity/history/mapping conservation and native console; controlled evidence, not formal deployment\n", fromSchema)
 	}
 	return nil
 }

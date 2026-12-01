@@ -10,7 +10,10 @@ import (
 	"time"
 )
 
-func (server *Server) routedGenerate(writer http.ResponseWriter, request *http.Request, ctx context.Context, record *Record, payload map[string]json.RawMessage, snapshot routeSnapshot, finish func(string, string) bool) {
+func (server *Server) routedGenerate(writer http.ResponseWriter, request *http.Request, ctx context.Context, record *Record, payload map[string]json.RawMessage, snapshot routeSnapshot, contract endpointContract, finish func(string, string) bool) {
+	// Upstream path, response validator and usage parser come from the
+	// endpoint contract selected at the gateway entry; the transport loop
+	// holds no endpoint-specific detail.
 	tried := map[int64]bool{}
 	respond := func(status int, state, code string) {
 		if request.Context().Err() != nil {
@@ -113,7 +116,7 @@ func (server *Server) routedGenerate(writer http.ResponseWriter, request *http.R
 			respond(400, "rejected", "invalid_request")
 			return
 		}
-		outgoing, err := http.NewRequestWithContext(output.child, http.MethodPost, upstream.URL+"/chat/completions", bytes.NewReader(body))
+		outgoing, err := http.NewRequestWithContext(output.child, http.MethodPost, upstream.URL+contract.path, bytes.NewReader(body))
 		if err != nil {
 			persist("rejected", "upstream_connection_failed")
 			output.stop()
@@ -152,7 +155,7 @@ func (server *Server) routedGenerate(writer http.ResponseWriter, request *http.R
 					data, err := io.ReadAll(io.LimitReader(response.Body, (1<<20)+1))
 					if err == nil && len(data) <= 1<<20 && uniqueJSON(data) {
 						if value, ok := object(data); ok {
-							record.Usage = usageFrom(value)
+							record.Usage = contract.parseUsage(value)
 						}
 					}
 				}
@@ -236,11 +239,11 @@ func (server *Server) routedGenerate(writer http.ResponseWriter, request *http.R
 						status, state, errorCode = classify(output.child, readErr, false)
 						temporary = true
 					} else {
-						value, valid := validResponse(result, false)
+						value, valid := contract.validateResponse(result, payload)
 						if !valid || len(result) > 8<<20 {
 							errorCode = "upstream_protocol_error"
 						} else {
-							record.Usage = usageFrom(value)
+							record.Usage = contract.parseUsage(value)
 							if err = output.commitNormal(); err == nil {
 								record.CommittedAt = &output.committedAt
 								record.SuccessfulUpstream = &attempt.UpstreamID

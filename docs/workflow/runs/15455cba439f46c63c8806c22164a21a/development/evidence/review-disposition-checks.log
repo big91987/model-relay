@@ -1,0 +1,36 @@
+# 架构审查处置后的定向验证（2026-12-01，沙箱内，无本地监听权限）
+
+## 0. 审查回执核对（code_review 执行 8，命令版本 42）
+- candidate=25ab0d07bb9e84da2990d36f342b0199930060c4（=本工作树），base=917bf6b（=主干 HEAD）
+- baseline_findings=0；static_regressions=0（archcheck exit 0）；advisories=0；unresolved=0
+- 模型发现 2 条，kind=model，disposition 均 new_or_extended（本次改动引入）：
+  1. business_rule_ownership：embeddings 字段白名单在 accounting.go（boundedEmbeddingsInput 字面量）与 protocol.go（onlyKeys）重复
+  2. gateway_upstream_separation：上游路径/usage 解析/响应校验分支散落在 routed_proxy.go 传输循环与 proxy.go，按 snapshot.Model.Kind 各自推导
+- 报告：harness-output/architecture/latest-report.json、harness-output/architecture-disposition.json
+- 处置：两条均属本轮变更，均已修复（见 implementation.md §5）；无主干既有问题新增指控，无仍缺证据项
+
+## 1. 修复后静态检查
+- gofmt -l internal cmd tests: 无输出（0 个待格式化文件）
+- go vet ./internal/relay/... ./cmd/...: exit 0
+- go build ./...: OK
+- make architecture-check: {"status": "conformant", ...}（npm 缓存指到沙箱临时目录后执行）
+
+## 2. 聚焦用例（-race，先于全量执行）
+go test -race ./internal/relay -run 'TestEmbeddings.*InProcess|TestMeteringUndispatchedInProcess|TestEmbeddings.*Schema|TestModelKind' → PASS
+- TestMeteringUndispatchedInProcess PASS（覆盖 admit/routedGenerate 新签名的 chat 路径）
+- TestEmbeddingsRejectsInProcess PASS（13/13 子例，含 chat_only_field/stream_field 白名单拒绝）
+- TestEmbeddingsContractInProcess / TestEmbeddingsCapabilityInProcess / TestEmbeddingsLedgerInProcess /
+  TestEmbeddingsAuthorizationInProcess / TestEmbeddingsBoundedInProcess / TestEmbeddingsLimitsMixedInProcess /
+  TestEmbeddingsUpstreamViolationsInProcess / TestModelKindUpgradeFromSchemaFour / TestModelKindSchemaFiveRoundTrip 全 PASS
+
+## 3. internal/relay 全量（-race -count=1，go1.27.4）
+结果：97 --- PASS；50 --- FAIL；InProcess 失败 0；新增 8 个 ActualHTTP 变体按守卫 SKIP。
+全部 50 个失败逐项核对：错误均为 "real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted"
+（沙箱禁 net.Listen，与上一轮 evidence/dev-focused-checks.log 记录的限制完全一致，失败清单 =
+既有 ActualHTTP/RealHTTP/console 监听组，无新增失败面）。修复前基线（同沙箱）同为这批监听依赖组失败。
+
+## 4. 其他包
+- cmd/model-relay（-race，-skip TestCLIInstallationCommands）：ok 12.95s
+- tests/browser：需本地监听 → EPERM（宿主固定回归执行）
+- go run ./tests/verify：隔离模式需 git worktree（"fatal: could not create directory of '.git/worktrees/...': Operation not permitted"）
+  → 沙箱不可执行；`make verify-change` 由宿主 Connector 执行（与上一轮口径一致）
