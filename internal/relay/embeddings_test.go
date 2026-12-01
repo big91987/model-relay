@@ -2,6 +2,7 @@ package relay
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -129,6 +130,14 @@ func vectorUpstream(test *testing.T, mode func() int64, fragment func(count int)
 		case 8: // fractional index
 			fmt.Fprint(writer, `{"data":[{"index":0.5,"embedding":[0.5]}],"usage":{"prompt_tokens":1,"total_tokens":1}}`)
 			return
+		case 9: // HTTP 500 that still reports usage: known failure settlement
+			writer.WriteHeader(500)
+			fmt.Fprint(writer, `{"error":{"message":"controlled provider failure"},"usage":{"prompt_tokens":7,"total_tokens":7}}`)
+			return
+		case 10: // HTTP 500 without usage: every attempt settles unknown
+			writer.WriteHeader(500)
+			fmt.Fprint(writer, `{"error":{"code":"controlled_unknown"}}`)
+			return
 		}
 		entries := strings.Builder{}
 		for index := range texts {
@@ -245,6 +254,87 @@ func skipWithoutListener(test *testing.T) bool {
 	}
 	listener.Close()
 	return false
+}
+
+// vectorReject mirrors meteringReject for the embeddings entry: one 429 with
+// the expected code, a same-ID rejected record with zero attempts, zero
+// dispatch, and field-for-field unchanged usage in both scopes (AC-1.4).
+func vectorReject(test *testing.T, fixture *embeddingsFixture, body map[string]any, wantCode string) {
+	test.Helper()
+	tenant, key := "tenants/"+fixture.tenant, "tenants/"+fixture.tenant+"/keys/"+fixture.embeddingsKeyID
+	beforeTenant, beforeKey := resourceUsage(test, fixture.governedFixture, tenant), resourceUsage(test, fixture.governedFixture, key)
+	beforeHits := fixture.hits.Load()
+	status, payload, id := fixture.embed(body, "")
+	if status != 429 || id == "" || fixture.hits.Load() != beforeHits {
+		test.Fatal("vector rejection dispatched or wrong status", status, string(payload))
+	}
+	var envelope struct {
+		Error struct{ Code string } `json:"error"`
+		ID    string                `json:"request_id"`
+	}
+	if json.Unmarshal(payload, &envelope) != nil || envelope.Error.Code != wantCode || envelope.ID == "" || envelope.ID != id {
+		test.Fatal("vector rejection envelope", envelope.Error.Code, envelope.ID, id, string(payload))
+	}
+	rejectEvidence(test, fixture.governedFixture, id, wantCode)
+	if resourceUsage(test, fixture.governedFixture, tenant) != beforeTenant || resourceUsage(test, fixture.governedFixture, key) != beforeKey {
+		test.Fatal("vector rejection mutated another dimension or scope")
+	}
+	test.Logf("VECTOR_REJECT request_id=%s status=429 code=%s dispatch_delta=0", id, wantCode)
+}
+
+// vectorContend is the embeddings counterpart of resourceGenerate: one
+// gateway POST /v1/embeddings that is safe to call from a goroutine.
+func vectorContend(fixture *embeddingsFixture, secret string) resourceReceipt {
+	body, _ := json.Marshal(embeddingsBody("controlled vector contention"))
+	request, _ := http.NewRequest("POST", fixture.origin+"/v1/embeddings", bytes.NewReader(body))
+	request.Header.Set("Content-Type", "application/json")
+	request.Header.Set("Authorization", "Bearer "+secret)
+	var response *http.Response
+	if fixture.server.Config.Authority == "127.0.0.1:5544" {
+		writer := httptest.NewRecorder()
+		fixture.server.ServeHTTP(writer, request)
+		response = writer.Result()
+	} else {
+		var err error
+		response, err = http.DefaultClient.Do(request)
+		if err != nil {
+			return resourceReceipt{err: err}
+		}
+	}
+	defer response.Body.Close()
+	_, _ = io.Copy(io.Discard, response.Body)
+	return resourceReceipt{status: response.StatusCode, id: response.Header.Get("X-Request-ID")}
+}
+
+// embedContext issues a cancellable embeddings request; the context comes from
+// the caller so a client cancel can race the in-flight dispatch (mirrors the
+// request construction in meteringCancellation).
+func embedContext(ctx context.Context, fixture *embeddingsFixture, body any, operation string) resourceReceipt {
+	var data []byte
+	if raw, ok := body.(json.RawMessage); ok {
+		data = raw
+	} else {
+		data, _ = json.Marshal(body)
+	}
+	request, err := http.NewRequestWithContext(ctx, "POST", fixture.origin+"/v1/embeddings", bytes.NewReader(data))
+	if err != nil {
+		return resourceReceipt{err: err}
+	}
+	request.Header.Set("Content-Type", "application/json")
+	request.Header.Set("Authorization", "Bearer "+fixture.embeddingsKey)
+	request.Header.Set("Idempotency-Key", operation)
+	if fixture.server.Config.Authority == "127.0.0.1:5544" {
+		writer := httptest.NewRecorder()
+		fixture.server.ServeHTTP(writer, request)
+		return resourceReceipt{status: writer.Code, id: writer.Header().Get("X-Request-ID")}
+	}
+	response, err := http.DefaultClient.Do(request)
+	if err != nil {
+		return resourceReceipt{err: err}
+	}
+	defer response.Body.Close()
+	_, _ = io.Copy(io.Discard, response.Body)
+	return resourceReceipt{status: response.StatusCode, id: response.Header.Get("X-Request-ID")}
 }
 
 func TestEmbeddingsContractInProcess(test *testing.T) { embeddingsContract(test, false) }
@@ -584,17 +674,543 @@ func embeddingsLimitsMixed(test *testing.T, actual bool) {
 		test.Fatal("mixed embeddings call")
 	}
 	// AC-2.2: both endpoint kinds debit the same tenant RPM window.
+	dispatched := value.hits.Load()
 	status, body, id := value.embed(embeddingsBody("over the window"), "")
 	if status != 429 || !bytes.Contains(body, []byte(`"tenant_rpm_exceeded"`)) {
 		test.Fatal("shared rpm window", status, string(body))
 	}
 	rejectEvidence(test, value.governedFixture, id, "tenant_rpm_exceeded")
+	if value.hits.Load() != dispatched {
+		test.Fatal("mixed rejection dispatched", value.hits.Load(), dispatched)
+	}
 	if usage := resourceUsage(test, value.governedFixture, tenant); usage.Calls != 2 || usage.RPM != 2 {
 		test.Fatal("mixed usage", usage)
 	}
 	if usage := resourceUsage(test, value.governedFixture, key); usage.Calls != 2 {
 		test.Fatal("mixed key usage", usage)
 	}
+	// AC-1.1: the key scope shares the tenant minute window and fee pool
+	// exactly; the mixed count is observable at both levels.
+	if keyUsage := resourceUsage(test, value.governedFixture, key); keyUsage != (ResourceUsage{Calls: 2, RPM: 2, TPM: 14, Fee: 14}) {
+		test.Fatal("mixed key window observation", keyUsage)
+	}
+	test.Logf("VECTOR_MIXED chat+vector debit tenant/key windows identically dispatch_delta=0 real_http=%t", actual)
+}
+
+func TestEmbeddingsRateDimensionsInProcess(test *testing.T) { embeddingsRateDimensions(test, false) }
+func TestEmbeddingsRateDimensionsActualHTTP(test *testing.T) {
+	if skipWithoutListener(test) {
+		return
+	}
+	embeddingsRateDimensions(test, true)
+}
+
+// embeddingsRateDimensions closes D1–D3: the vector path takes part in all
+// three independent dimensions on both scopes, and the TPM equality boundary
+// is only reachable because the vector reserve is input-only (a chat-shaped
+// reserve of 144 would reject where 120 passes at limit 127).
+func embeddingsRateDimensions(test *testing.T, actual bool) {
+	test.Parallel()
+	for _, item := range []struct {
+		name      string
+		scope     string
+		dimension string
+		code      string
+	}{
+		{"tenant_tpm", "tenant", "tpm", "tenant_tpm_exceeded"},
+		{"key_tpm", "key", "tpm", "key_tpm_exceeded"},
+		{"key_rpm", "key", "rpm", "key_rpm_exceeded"},
+		{"tenant_calls", "tenant", "calls", "tenant_calls_exceeded"},
+		{"key_calls", "key", "calls", "key_calls_exceeded"},
+	} {
+		test.Run(item.name, func(test *testing.T) {
+			value := embeddingsInstallation(test, actual, func(fixture *embeddingsFixture) http.Handler {
+				return vectorUpstream(test, staticMode(0), knownUsage)
+			})
+			tenantPath := "tenants/" + value.tenant
+			keyPath := tenantPath + "/keys/" + value.embeddingsKeyID
+			path := tenantPath
+			// Non-target constraints stay exactly as the fixture bounded them
+			// (limits PUT replaces the whole row, design risk 3).
+			limits := ResourceLimits{Revision: 1, Hard: true, TPM: ptrInt64(10000), Budget: ptrInt64(10000)}
+			if item.scope == "key" {
+				path, limits.Budget = keyPath, nil
+			}
+			switch item.dimension {
+			case "tpm":
+				limits.TPM = ptrInt64(127)
+			case "rpm":
+				limits.RPM = ptrInt64(1)
+			case "calls":
+				limits.Calls = ptrInt64(2)
+			}
+			// The TPM equality boundary needs one settled warmup first, so
+			// used=7 and the 120-token input-only reserve fits 127 exactly.
+			if item.dimension == "tpm" {
+				if status, _, _ := value.embed(embeddingsBody("dimension warmup"), ""); status != 200 {
+					test.Fatal("dimension warmup", status)
+				}
+				if usage := resourceUsage(test, value.governedFixture, tenantPath); usage != (ResourceUsage{Calls: 1, RPM: 1, TPM: 7, Fee: 7}) {
+					test.Fatal("warmup usage", usage)
+				}
+			}
+			if status, _ := value.admin.call("PUT", path+"/limits", limits, ""); status != 200 {
+				test.Fatal("dimension limits", status)
+			}
+			accepted := 1
+			if item.dimension == "calls" {
+				accepted = 2
+			}
+			for index := 1; index <= accepted; index++ {
+				if status, _, _ := value.embed(embeddingsBody(fmt.Sprintf("within %s %s #%d", item.scope, item.dimension, index)), ""); status != 200 {
+					test.Fatal("equality admission", index, status)
+				}
+			}
+			// The TPM dimension counts its warmup as the first admitted call.
+			admitted := int64(accepted)
+			if item.dimension == "tpm" {
+				admitted++
+			}
+			if usage := resourceUsage(test, value.governedFixture, tenantPath); usage.Calls != admitted || usage.RPM != admitted || usage.TPM != int64(7*admitted) {
+				test.Fatal("pre-rejection usage must pin the target dimension", usage)
+			}
+			vectorReject(test, value, embeddingsBody("beyond "+item.dimension), item.code)
+			if item.dimension == "tpm" {
+				test.Logf("VECTOR_TPM_EQUALITY scope=%s reserve=120 used_before=7 limit=127 admitted_at_equality=true output_bound_excluded=true real_http=%t", item.scope, actual)
+			}
+		})
+	}
+}
+
+func TestEmbeddingsWindowRecoveryInProcess(test *testing.T) { embeddingsWindowRecovery(test, false) }
+func TestEmbeddingsWindowRecoveryActualHTTP(test *testing.T) {
+	if skipWithoutListener(test) {
+		return
+	}
+	embeddingsWindowRecovery(test, true)
+}
+
+// embeddingsWindowRecovery closes D4: after an RPM rejection the next natural
+// minute admits again; the month-scoped calls and fee counters carry over,
+// which also proves the two windows are distinct (AC-3.1).
+func embeddingsWindowRecovery(test *testing.T, actual bool) {
+	test.Parallel()
+	for _, scope := range []string{"tenant", "key"} {
+		test.Run(scope, func(test *testing.T) {
+			value := embeddingsInstallation(test, actual, func(fixture *embeddingsFixture) http.Handler {
+				return vectorUpstream(test, staticMode(0), knownUsage)
+			})
+			// The fixture starts one minute before the month boundary; move
+			// into the month first so the +1 minute recovery step cannot roll
+			// the period by accident (design risk 1).
+			value.clock.Store(time.Date(2026, 10, 15, 8, 0, 0, 0, time.UTC).UnixNano())
+			tenantPath := "tenants/" + value.tenant
+			keyPath := tenantPath + "/keys/" + value.embeddingsKeyID
+			path := tenantPath
+			limits := ResourceLimits{Revision: 1, Hard: true, RPM: ptrInt64(2), TPM: ptrInt64(10000), Budget: ptrInt64(10000)}
+			if scope == "key" {
+				path, limits.Budget = keyPath, nil
+			}
+			if status, _ := value.admin.call("PUT", path+"/limits", limits, ""); status != 200 {
+				test.Fatal("recovery limits", status)
+			}
+			for range 2 {
+				if status, _, _ := value.embed(embeddingsBody("minute window fill"), ""); status != 200 {
+					test.Fatal("window fill", status)
+				}
+			}
+			vectorReject(test, value, embeddingsBody("minute boundary"), scope+"_rpm_exceeded")
+			value.clock.Add(int64(time.Minute))
+			if status, _, id := value.embed(embeddingsBody("recovered minute"), ""); status != 200 || id == "" {
+				test.Fatal("minute recovery", status)
+			}
+			// Three admissions exist (two fill + one recovered; the rejected
+			// request never admits), so month-scoped calls and fees carry over
+			// as 3/21 while RPM drops to the new minute's single admission.
+			want := ResourceUsage{Calls: 3, RPM: 1, TPM: 7, Fee: 21}
+			if usage := resourceUsage(test, value.governedFixture, tenantPath); usage != want {
+				test.Fatal("tenant minute recovery", usage)
+			}
+			if usage := resourceUsage(test, value.governedFixture, keyPath); usage != want {
+				test.Fatal("key minute recovery", usage)
+			}
+			test.Logf("VECTOR_WINDOW_RECOVERY scope=%s recovered_rpm=1 carried_calls=3 carried_fee=21 real_http=%t", scope, actual)
+		})
+	}
+}
+
+func TestEmbeddingsCompetitionInProcess(test *testing.T) { embeddingsCompetition(test, false) }
+func TestEmbeddingsCompetitionActualHTTP(test *testing.T) {
+	if skipWithoutListener(test) {
+		return
+	}
+	embeddingsCompetition(test, true)
+}
+
+// embeddingsCompetition closes D5: eight concurrent vector calls race for the
+// one remaining tenant admission; exactly one is accepted atomically, the
+// rest are rejected with distinct IDs and zero dispatch (AC-2.2).
+func embeddingsCompetition(test *testing.T, actual bool) {
+	test.Parallel()
+	value := embeddingsInstallation(test, actual, func(fixture *embeddingsFixture) http.Handler {
+		return vectorUpstream(test, staticMode(0), knownUsage)
+	})
+	tenantPath := "tenants/" + value.tenant
+	keyPath := tenantPath + "/keys/" + value.embeddingsKeyID
+	if status, _, _ := value.embed(embeddingsBody("competition warmup"), ""); status != 200 {
+		test.Fatal("competition warmup", status)
+	}
+	if usage := resourceUsage(test, value.governedFixture, tenantPath); usage != (ResourceUsage{Calls: 1, RPM: 1, TPM: 7, Fee: 7}) {
+		test.Fatal("warmup usage", usage)
+	}
+	// Three slots: warmup + the pinned in-flight call fill two, so the race is
+	// for exactly one remaining admission.
+	if status, _ := value.admin.call("PUT", tenantPath+"/limits", ResourceLimits{Revision: 1, Hard: true, RPM: ptrInt64(3), TPM: ptrInt64(10000), Budget: ptrInt64(10000)}, ""); status != 200 {
+		test.Fatal("competition limit", status)
+	}
+	value.block, value.entered = make(chan struct{}), make(chan struct{}, 8)
+	defer releaseResources(value.governedFixture)
+	finished := make(chan resourceReceipt, 16)
+	remaining := 9
+	defer func() {
+		releaseResources(value.governedFixture)
+		deadline := time.NewTimer(5 * time.Second)
+		defer deadline.Stop()
+		for remaining > 0 {
+			select {
+			case <-finished:
+				remaining--
+			case <-deadline.C:
+				test.Error("competition workers did not drain")
+				return
+			}
+		}
+	}()
+	go func() { finished <- vectorContend(value, value.embeddingsKey) }()
+	resourceWait(test, value.entered)
+	if usage := resourceUsage(test, value.governedFixture, tenantPath); usage != (ResourceUsage{Calls: 2, RPM: 2, TPM: 127, Concurrency: 1, Fee: 7, Reserved: 120}) {
+		test.Fatal("pinned in-flight vector hold", usage)
+	}
+	gate := make(chan struct{})
+	for index := 0; index < 8; index++ {
+		go func() { <-gate; finished <- vectorContend(value, value.embeddingsKey) }()
+	}
+	close(gate)
+	resourceWait(test, value.entered)
+	rejected := map[string]bool{}
+	for range 7 {
+		receipt := resourceFinish(test, finished, 429)
+		remaining--
+		if receipt.id == "" || rejected[receipt.id] {
+			test.Fatal("distinct concurrent rejection IDs", receipt.id)
+		}
+		rejected[receipt.id] = true
+		rejectEvidence(test, value.governedFixture, receipt.id, "tenant_rpm_exceeded")
+	}
+	occupied := resourceUsage(test, value.governedFixture, tenantPath)
+	if occupied != (ResourceUsage{Calls: 3, RPM: 3, TPM: 247, Concurrency: 2, Fee: 7, Reserved: 120 + 120}) || value.hits.Load() != 3 {
+		test.Fatal("atomic shared pool overadmitted", occupied, value.hits.Load())
+	}
+	if keyUsage := resourceUsage(test, value.governedFixture, keyPath); keyUsage != occupied {
+		test.Fatal("single key must mirror the tenant pool", keyUsage, occupied)
+	}
+	releaseResources(value.governedFixture)
+	first := resourceFinish(test, finished, 200)
+	remaining--
+	second := resourceFinish(test, finished, 200)
+	remaining--
+	if first.id == "" || second.id == "" || first.id == second.id || rejected[first.id] || rejected[second.id] {
+		test.Fatal("accepted contender identity", first.id, second.id)
+	}
+	final := resourceUsage(test, value.governedFixture, tenantPath)
+	if final != (ResourceUsage{Calls: 3, RPM: 3, TPM: 21, Fee: 21}) {
+		test.Fatal("competition settlement", final)
+	}
+	test.Logf("VECTOR_COMPETITION contenders=8 accepted=1 denied=7 settled=3 real_http=%t", actual)
+}
+
+func TestEmbeddingsKeyIsolationInProcess(test *testing.T) { embeddingsKeyIsolation(test, false) }
+func TestEmbeddingsKeyIsolationActualHTTP(test *testing.T) {
+	if skipWithoutListener(test) {
+		return
+	}
+	embeddingsKeyIsolation(test, true)
+}
+
+// embeddingsKeyIsolation closes D6a: sibling keys keep separate key-level
+// windows that sum to the tenant pool, and a third key in an independent
+// tenant never consumes the original pool (AC-2.3).
+func embeddingsKeyIsolation(test *testing.T, actual bool) {
+	test.Parallel()
+	value := embeddingsInstallation(test, actual, func(fixture *embeddingsFixture) http.Handler {
+		return vectorUpstream(test, staticMode(0), knownUsage)
+	})
+	tenantPath := "tenants/" + value.tenant
+	key1Path := tenantPath + "/keys/" + value.embeddingsKeyID
+	status, second := value.admin.call("POST", tenantPath+"/keys", KeyInput{Name: "second vector app", Application: "controlled isolation", Enabled: true, Models: []string{"governed", "vector"}}, "vector-second-key")
+	if status != 201 {
+		test.Fatal("second vector key", status)
+	}
+	key2Path := tenantPath + "/keys/" + second["id"].(string)
+	if status, _ := value.admin.call("PUT", key1Path+"/limits", ResourceLimits{Revision: 1, Hard: true, RPM: ptrInt64(1), TPM: ptrInt64(10000)}, ""); status != 200 {
+		test.Fatal("key isolation limit", status)
+	}
+	if status, _, _ := value.embed(embeddingsBody("key1 within window"), ""); status != 200 {
+		test.Fatal("key1 admission", status)
+	}
+	vectorReject(test, value, embeddingsBody("key1 exhausted"), "key_rpm_exceeded")
+	// The sibling key must not observe key1's exhausted key-level window.
+	if status, _, id := value.gateway("POST", "/v1/embeddings", embeddingsBody("key2 unaffected"), "", second["key"].(string)); status != 200 || id == "" {
+		test.Fatal("key2 isolation", status)
+	}
+	key1, key2, pool := resourceUsage(test, value.governedFixture, key1Path), resourceUsage(test, value.governedFixture, key2Path), resourceUsage(test, value.governedFixture, tenantPath)
+	if key1 != (ResourceUsage{Calls: 1, RPM: 1, TPM: 7, Fee: 7}) || key2 != key1 {
+		test.Fatal("isolated key usage", key1, key2)
+	}
+	if pool != (ResourceUsage{Calls: 2, RPM: 2, TPM: 14, Fee: 14}) || key1.Calls+key2.Calls != pool.Calls || key1.RPM+key2.RPM != pool.RPM || key1.TPM+key2.TPM != pool.TPM || key1.Fee+key2.Fee != pool.Fee || key1.Concurrency+key2.Concurrency != pool.Concurrency || key1.Reserved+key2.Reserved != pool.Reserved || key1.Pending+key2.Pending != pool.Pending {
+		test.Fatal("key scopes must sum to the tenant pool", key1, key2, pool)
+	}
+	// A third key under an independent tenant must not consume the pool.
+	status, other := value.admin.call("POST", "tenants", map[string]any{"name": "independent vector tenant"}, "vector-other-tenant")
+	if status != 201 {
+		test.Fatal("independent tenant", status)
+	}
+	otherID := other["id"].(string)
+	if status, _ := value.admin.call("PUT", "models/vector/tenant-grants", map[string]any{"tenants": []string{value.tenant, otherID}}, ""); status != 200 {
+		test.Fatal("independent tenant grant", status)
+	}
+	status, otherKey := value.admin.call("POST", "tenants/"+otherID+"/keys", KeyInput{Name: "independent vector", Application: "controlled isolation", Enabled: true, Models: []string{"vector"}}, "vector-independent")
+	if status != 201 {
+		test.Fatal("independent vector key", status)
+	}
+	if status, _, id := value.gateway("POST", "/v1/embeddings", embeddingsBody("independent tenant"), "", otherKey["key"].(string)); status != 200 || id == "" {
+		test.Fatal("independent tenant admission", status)
+	}
+	if resourceUsage(test, value.governedFixture, tenantPath) != pool {
+		test.Fatal("independent tenant consumed original pool", pool)
+	}
+	if got := resourceUsage(test, value.governedFixture, "tenants/"+otherID); got != (ResourceUsage{Calls: 1, RPM: 1, TPM: 7, Fee: 7}) {
+		test.Fatal("independent tenant settlement", got)
+	}
+	test.Logf("VECTOR_KEY_ISOLATION keys=2 pool=2 independent_tenant=1 real_http=%t", actual)
+}
+
+func TestEmbeddingsRotationNonResetInProcess(test *testing.T) {
+	embeddingsRotationNonReset(test, false)
+}
+func TestEmbeddingsRotationNonResetActualHTTP(test *testing.T) {
+	if skipWithoutListener(test) {
+		return
+	}
+	embeddingsRotationNonReset(test, true)
+}
+
+// embeddingsRotationNonReset closes D6b: rotating a key issues a new secret
+// generation without resetting the shared key-level account, window or
+// rejection boundary (AC-2.4).
+func embeddingsRotationNonReset(test *testing.T, actual bool) {
+	test.Parallel()
+	value := embeddingsInstallation(test, actual, func(fixture *embeddingsFixture) http.Handler {
+		return vectorUpstream(test, staticMode(0), knownUsage)
+	})
+	tenantPath := "tenants/" + value.tenant
+	keyPath := tenantPath + "/keys/" + value.embeddingsKeyID
+	if status, _, _ := value.embed(embeddingsBody("pre-rotation warmup"), ""); status != 200 {
+		test.Fatal("rotation warmup", status)
+	}
+	warm := resourceUsage(test, value.governedFixture, keyPath)
+	if warm != (ResourceUsage{Calls: 1, RPM: 1, TPM: 7, Fee: 7}) {
+		test.Fatal("warmup usage", warm)
+	}
+	status, rotated := value.admin.call("POST", keyPath+"/rotations", map[string]any{"expected_revision": 1, "transition_hours": 1}, "vector-rotation")
+	if status != 200 {
+		test.Fatal("vector rotation", status)
+	}
+	// Rotation must not reset the shared key-level account.
+	if resourceUsage(test, value.governedFixture, keyPath) != warm || resourceUsage(test, value.governedFixture, tenantPath) != warm {
+		test.Fatal("rotation reset usage", warm)
+	}
+	if status, _ := value.admin.call("PUT", keyPath+"/limits", ResourceLimits{Revision: 1, Hard: true, RPM: ptrInt64(2), TPM: ptrInt64(10000)}, ""); status != 200 {
+		test.Fatal("rotation window limit", status)
+	}
+	if status, _, id := value.gateway("POST", "/v1/embeddings", embeddingsBody("new generation admitted"), "", rotated["key"].(string)); status != 200 || id == "" {
+		test.Fatal("new generation admission", status)
+	}
+	// Both generations share one key_id window: equality at RPM 2 rejects the
+	// old and then the new secret alike.
+	vectorReject(test, value, embeddingsBody("old generation beyond window"), "key_rpm_exceeded")
+	dispatched := value.hits.Load()
+	if status, body, _ := value.gateway("POST", "/v1/embeddings", embeddingsBody("new generation beyond window"), "", rotated["key"].(string)); status != 429 || !bytes.Contains(body, []byte(`"key_rpm_exceeded"`)) {
+		test.Fatal("new generation shared boundary", status, string(body))
+	}
+	if value.hits.Load() != dispatched {
+		test.Fatal("new generation rejection dispatched", value.hits.Load(), dispatched)
+	}
+	if usage := resourceUsage(test, value.governedFixture, keyPath); usage != (ResourceUsage{Calls: 2, RPM: 2, TPM: 14, Fee: 14}) {
+		test.Fatal("rotation generation conservation", usage)
+	}
+	// The shared fixture legitimately holds two applications, so the
+	// single-application assertion targets the rotated key's own record.
+	status, entry := value.admin.call("GET", keyPath, nil, "")
+	if status != 200 || entry["revision"] != float64(2) || len(entry["generations"].([]any)) != 2 {
+		test.Fatal("rotation generation conservation", status, entry["revision"], len(entry["generations"].([]any)))
+	}
+	test.Logf("VECTOR_ROTATION generations=2 shared_window=2 both_generations_rejected=true real_http=%t", actual)
+}
+
+func TestEmbeddingsFailureAccountingInProcess(test *testing.T) {
+	embeddingsFailureAccounting(test, false)
+}
+func TestEmbeddingsFailureAccountingActualHTTP(test *testing.T) {
+	if skipWithoutListener(test) {
+		return
+	}
+	embeddingsFailureAccounting(test, true)
+}
+
+// embeddingsFailureAccounting closes D7: a failing vector upstream settles
+// known when it reported usage, stays pending with its full bound when it did
+// not, and a client cancel keeps the reservation semantics of the chat entry
+// with zero upstream replay (AC-4.2/AC-4.3). Each case owns a fixture so the
+// usage numbers below stay exact.
+func embeddingsFailureAccounting(test *testing.T, actual bool) {
+	test.Parallel()
+	test.Run("reported_usage_failure", func(test *testing.T) {
+		mode := atomic.Int64{}
+		value := embeddingsInstallation(test, actual, func(fixture *embeddingsFixture) http.Handler {
+			return vectorUpstream(test, mode.Load, knownUsage)
+		})
+		mode.Store(9)
+		status, body, id := value.embed(embeddingsBody("known failure"), "")
+		if status != 502 || !bytes.Contains(body, []byte("upstream_attempts_exhausted")) {
+			test.Fatal("known failure status", status, string(body))
+		}
+		if value.hits.Load() != 3 {
+			test.Fatal("temporary failure must cross three candidates", value.hits.Load())
+		}
+		detail := requestDetail(test, value.governedFixture, id)
+		if detail["state"] != "upstream_failed" || detail["error_code"] != "upstream_attempts_exhausted" {
+			test.Fatal("known failure evidence", detail["state"], detail["error_code"])
+		}
+		attempts := detail["attempts"].([]any)
+		if len(attempts) != 3 {
+			test.Fatal("attempt association", len(attempts))
+		}
+		for index, raw := range attempts {
+			attempt := raw.(map[string]any)
+			if attempt["state"] != "upstream_failed" || attempt["error_code"] != "upstream_http_error" || attempt["prompt_tokens"] != float64(7) || attempt["completion_tokens"] != float64(0) || attempt["total_tokens"] != float64(7) {
+				test.Fatal("reported attempt usage", index, attempt)
+			}
+		}
+		if detail["pending"] != float64(0) || detail["tokens_reserved"] != float64(0) || detail["fee_reserved"] != "0" {
+			test.Fatal("known failure must fully settle", detail["pending"], detail["tokens_reserved"], detail["fee_reserved"])
+		}
+		entries := detail["charge_entries"].([]any)
+		var fee int64
+		for _, raw := range entries {
+			var amount int64
+			fmt.Sscan(raw.(map[string]any)["fee"].(string), &amount)
+			fee += amount
+		}
+		if len(entries) != 3 || fee != 21 {
+			test.Fatal("known failure ledger", len(entries), fee)
+		}
+		if usage := resourceUsage(test, value.governedFixture, "tenants/"+value.tenant); usage != (ResourceUsage{Calls: 1, RPM: 1, TPM: 21, Fee: 21}) {
+			test.Fatal("known failure usage", usage)
+		}
+		mode.Store(0)
+		test.Logf("VECTOR_FAILURE mode=reported_usage attempts=3 settled_tokens=21 pending=0 reserved=0 real_http=%t", actual)
+	})
+	test.Run("unknown_usage_failure", func(test *testing.T) {
+		mode := atomic.Int64{}
+		value := embeddingsInstallation(test, actual, func(fixture *embeddingsFixture) http.Handler {
+			return vectorUpstream(test, mode.Load, knownUsage)
+		})
+		mode.Store(10)
+		status, body, id := value.embed(embeddingsBody("unknown failure"), "")
+		if status != 502 || !bytes.Contains(body, []byte("upstream_attempts_exhausted")) {
+			test.Fatal("unknown failure status", status, string(body))
+		}
+		if value.hits.Load() != 3 {
+			test.Fatal("temporary failure must cross three candidates", value.hits.Load())
+		}
+		detail := requestDetail(test, value.governedFixture, id)
+		if detail["state"] != "upstream_failed" || detail["error_code"] != "upstream_attempts_exhausted" {
+			test.Fatal("unknown failure evidence", detail["state"], detail["error_code"])
+		}
+		if len(detail["attempts"].([]any)) != 3 {
+			test.Fatal("attempt association", len(detail["attempts"].([]any)))
+		}
+		// Every attempt settles unknown, so the request keeps one full
+		// input+output bound (48) per attempt: 3 x 48 = 144 held, pending.
+		if detail["pending"] != float64(3) || detail["tokens_reserved"] != float64(144) || detail["fee_reserved"] != "144" {
+			test.Fatal("unknown failure must stay pending", detail["pending"], detail["tokens_reserved"], detail["fee_reserved"])
+		}
+		if usage := resourceUsage(test, value.governedFixture, "tenants/"+value.tenant); usage != (ResourceUsage{Calls: 1, RPM: 1, TPM: 144, Reserved: 144, Pending: 3}) {
+			test.Fatal("unknown failure usage", usage)
+		}
+		mode.Store(0)
+		test.Logf("VECTOR_FAILURE mode=unknown_usage attempts=3 pending=3 held_tokens=144 real_http=%t", actual)
+	})
+	test.Run("client_canceled", func(test *testing.T) {
+		value := embeddingsInstallation(test, actual, func(fixture *embeddingsFixture) http.Handler {
+			return vectorUpstream(test, staticMode(0), knownUsage)
+		})
+		// Move into the month first: the +1 minute observation below must stay
+		// inside the same period so the canceled call's month counters carry
+		// over (design risk 1).
+		value.clock.Store(time.Date(2026, 10, 15, 8, 0, 0, 0, time.UTC).UnixNano())
+		value.block, value.entered = make(chan struct{}), make(chan struct{}, 1)
+		defer releaseResources(value.governedFixture)
+		ctx, cancel := context.WithCancel(context.Background())
+		finished := make(chan resourceReceipt, 1)
+		go func() { finished <- embedContext(ctx, value, embeddingsBody("canceled embedding"), "") }()
+		resourceWait(test, value.entered)
+		if usage := resourceUsage(test, value.governedFixture, "tenants/"+value.tenant); usage != (ResourceUsage{Calls: 1, RPM: 1, TPM: 120, Concurrency: 1, Reserved: 120}) {
+			test.Fatal("in-flight vector hold", usage)
+		}
+		hits := value.hits.Load()
+		cancel()
+		var receipt resourceReceipt
+		select {
+		case receipt = <-finished:
+			if actual && receipt.err == nil {
+				test.Fatal("canceled HTTP call must fail with the canceled context", receipt.status)
+			}
+		case <-time.After(5 * time.Second):
+			test.Fatal("canceled client worker did not finish")
+		}
+		// The request ID travels with the record; the canceled HTTP response
+		// carries no headers, so read it back from the workspace listing.
+		recordID := lastGovernedRecord(test, value.governedFixture).ID
+		deadline := time.Now().Add(5 * time.Second)
+		for {
+			status, detail := value.admin.call("GET", "workspace/requests/"+recordID, nil, "")
+			if status == 200 && detail["state"] == "canceled" && detail["pending"] == float64(1) {
+				if detail["error_code"] != "client_canceled" || len(detail["attempts"].([]any)) != 1 {
+					test.Fatal("canceled diagnostic", detail["error_code"], len(detail["attempts"].([]any)))
+				}
+				break
+			}
+			if time.Now().After(deadline) {
+				test.Fatal("canceled settlement not observable", status, detail["state"])
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		if value.hits.Load() != hits {
+			test.Fatal("cancel replayed upstream", value.hits.Load(), hits)
+		}
+		// The canceled attempt settles unknown, so the full input+output bound
+		// (48) stays held while the concurrency slot is released.
+		if usage := resourceUsage(test, value.governedFixture, "tenants/"+value.tenant); usage != (ResourceUsage{Calls: 1, RPM: 1, TPM: 48, Reserved: 48, Pending: 1}) {
+			test.Fatal("canceled reservation hold", usage)
+		}
+		value.clock.Add(int64(time.Minute))
+		if usage := resourceUsage(test, value.governedFixture, "tenants/"+value.tenant); usage != (ResourceUsage{Calls: 1, TPM: 48, Reserved: 48, Pending: 1}) {
+			test.Fatal("canceled next-minute conservation", usage)
+		}
+		test.Logf("VECTOR_CANCEL request_id=%s upstream_hits=1 attempts=1 concurrency_released=true real_http=%t", recordID, actual)
+	})
 }
 
 func TestEmbeddingsAuthorizationInProcess(test *testing.T) { embeddingsAuthorization(test, false) }

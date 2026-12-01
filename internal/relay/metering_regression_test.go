@@ -718,3 +718,58 @@ func meteringCancellation(test *testing.T, actual bool) {
 	meteringAssert(test, fixture.governedFixture, "cancel_next_minute", ResourceUsage{Calls: 1, TPM: 200, Reserved: 200, Pending: 1})
 	test.Logf("METERING_CANCEL request_id=%s first_output_observed=%t upstream_prefix_written=true upstream_context_canceled=true attempts=1 real_http=%t", receipt.id, actual, actual)
 }
+
+func TestMeteringMonthWindowInProcess(test *testing.T) {
+	test.Parallel()
+	meteringMonthWindow(test, false)
+}
+func TestMeteringMonthWindowActualHTTP(test *testing.T) {
+	test.Parallel()
+	meteringMonthWindow(test, true)
+}
+
+// meteringMonthWindow closes D8 for the calls dimension on both scopes: the
+// count window is the natural month, admits up to the equality boundary,
+// re-arms from zero after the month rolls over and the fee window follows the
+// same period (AC-3.2).
+func meteringMonthWindow(test *testing.T, actual bool) {
+	for _, scope := range []string{"tenant", "key"} {
+		test.Run(scope, func(test *testing.T) {
+			fixture := meteringInstallation(test, actual)
+			tenant, key := meteringPaths(fixture.governedFixture)
+			path := tenant
+			if scope == "key" {
+				path = key
+			}
+			calls := int64(2)
+			limits := ResourceLimits{Revision: 1, Hard: true, TPM: ptrInt64(10000), Calls: &calls}
+			if scope == "tenant" {
+				limits.Budget = ptrInt64(10000)
+			}
+			if status, _ := fixture.admin.call("PUT", path+"/limits", limits, ""); status != 200 {
+				test.Fatal("month window limits", status)
+			}
+			for range 2 {
+				if status, _ := fixture.generate(meteringBody(false), ""); status != 200 {
+					test.Fatal("month fill", status)
+				}
+			}
+			meteringAssert(test, fixture.governedFixture, "month_exact", ResourceUsage{Calls: 2, RPM: 2, TPM: 14, Fee: 14})
+			meteringReject(test, fixture.governedFixture, meteringBody(false), 429, scope+"_calls_exceeded")
+			// Cross the natural month boundary; the same body must be admitted
+			// into the fresh period while the minute windows reset with it.
+			fixture.clock.Store(time.Date(2026, 11, 1, 0, 2, 0, 0, time.UTC).UnixNano())
+			if status, _ := fixture.generate(meteringBody(false), ""); status != 200 {
+				test.Fatal("new month admission", status)
+			}
+			meteringAssert(test, fixture.governedFixture, "new_month_reset", ResourceUsage{Calls: 1, RPM: 1, TPM: 7, Fee: 7})
+			if status, _ := fixture.generate(meteringBody(false), ""); status != 200 {
+				test.Fatal("new month equality", status)
+			}
+			meteringAssert(test, fixture.governedFixture, "new_month_exact", ResourceUsage{Calls: 2, RPM: 2, TPM: 14, Fee: 14})
+			// The limit re-arms in the new month window; it is not a lifetime cap.
+			meteringReject(test, fixture.governedFixture, meteringBody(false), 429, scope+"_calls_exceeded")
+			test.Logf("METERING_MONTH scope=%s re-armed_after_month_rollover real_http=%t", scope, actual)
+		})
+	}
+}
