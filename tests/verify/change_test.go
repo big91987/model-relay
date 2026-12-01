@@ -61,12 +61,17 @@ func TestChangeSelectionFixtures(test *testing.T) {
 		{"fallback_preserves_relay_package", []changedFile{
 			{Path: "internal/relay/embeddings_test.go", Status: "M"},
 			{Path: "third_party/new.bin", Status: "A"},
-		}, "widened", []string{"go-relay", "full-quick"}, 2},
+		}, "widened", []string{"full-quick", "go-relay"}, 2},
 		{"fallback_preserves_browser_go_tests", []changedFile{
 			{Path: "tests/browser/main_test.go", Status: "M"},
 			{Path: "web/src/features/models.tsx", Status: "M"},
 			{Path: "third_party/new.bin", Status: "A"},
-		}, "widened", []string{"go-tests-browser", "full-quick"}, 2},
+		}, "widened", []string{"full-quick", "go-tests-browser"}, 2},
+		{"fallback_builds_console_before_retained_go_groups", []changedFile{
+			{Path: "internal/relay/console_api.go", Status: "M"},
+			{Path: "tests/browser/console.go", Status: "M"},
+			{Path: "third_party/new.bin", Status: "A"},
+		}, "widened", []string{"full-quick", "go-relay", "go-tests-browser"}, 3},
 	} {
 		test.Run(fixture.name, func(test *testing.T) {
 			selection := selectChangeGroups(rules, fixture.files)
