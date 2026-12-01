@@ -1,0 +1,275 @@
+{
+  "version": 1,
+  "groups": {
+    "core": {
+      "commands": [
+        ["make", "format-check"],
+        ["make", "vet"],
+        ["make", "build"]
+      ],
+      "budget_ms": 300000
+    },
+    "go-relay": {
+      "commands": [
+        ["go", "test", "-race", "-count=1", "./internal/relay", "-parallel=4"]
+      ],
+      "budget_ms": 600000
+    },
+    "go-tests-verify": {
+      "commands": [
+        ["go", "test", "-race", "-count=1", "./tests/verify"]
+      ],
+      "budget_ms": 600000
+    },
+    "go-tests-browser": {
+      "commands": [
+        ["go", "test", "-race", "-count=1", "./tests/browser"]
+      ],
+      "budget_ms": 300000
+    },
+    "node-frontend": {
+      "commands": [
+        ["node", "--test", "tests/browser/*.test.mjs"]
+      ],
+      "needs_node_deps": true,
+      "budget_ms": 600000
+    },
+    "browser-console-quick": {
+      "commands": [
+        ["go", "run", "./tests/browser", "-quick"]
+      ],
+      "needs_node_deps": true,
+      "budget_ms": 720000
+    },
+    "full-quick": {
+      "commands": [
+        ["make", "verify-quick-gates"]
+      ],
+      "needs_node_deps": true,
+      "budget_ms": 1500000
+    },
+    "node-react-components": {
+      "commands": [
+        ["make", "console-test"]
+      ],
+      "needs_node_deps": true,
+      "budget_ms": 600000
+    },
+    "browser-console-one-width": {
+      "commands": [
+        ["go", "run", "./tests/browser", "-quick", "-console-width=390"]
+      ],
+      "needs_node_deps": true,
+      "budget_ms": 420000
+    }
+  },
+  "rules": [
+    {
+      "id": "react-styles",
+      "match": [
+        "web/src/styles/**"
+      ],
+      "groups": [
+        "browser-console-one-width"
+      ],
+      "note": "样式变更运行 390px 真实控制台旅程。"
+    },
+    {
+      "id": "react-features",
+      "match": [
+        "web/src/features/**"
+      ],
+      "groups": [
+        "node-react-components",
+        "browser-console-one-width"
+      ],
+      "note": "React 功能页运行组件测试和一轮真实控制台旅程。"
+    },
+    {
+      "id": "react-shared",
+      "match": [
+        "web/src/app/**",
+        "web/src/shared/**",
+        "web/src/main.tsx",
+        "web/index.html"
+      ],
+      "groups": [
+        "node-react-components",
+        "browser-console-quick"
+      ],
+      "note": "入口、共享组件和传输可能影响多个页面，运行组件测试和三视口旅程。"
+    },
+    {
+      "id": "react-tests",
+      "match": [
+        "web/tests/**"
+      ],
+      "groups": [
+        "node-react-components"
+      ],
+      "note": "运行 React 组件和构建契约测试。"
+    },
+    {
+      "id": "relay-go-shared",
+      "match": [
+        "internal/relay/server.go",
+        "internal/relay/console*.go",
+        "internal/relay/proxy.go",
+        "internal/relay/routed_proxy.go",
+        "internal/relay/routing*.go",
+        "internal/relay/protocol.go",
+        "internal/relay/store.go",
+        "internal/relay/security.go",
+        "internal/relay/identity.go",
+        "internal/relay/billing.go",
+        "internal/relay/accounting.go",
+        "internal/relay/legacy_accounting.go",
+        "internal/relay/web.go"
+      ],
+      "exclude": [
+        "internal/relay/*_test.go"
+      ],
+      "groups": [
+        "go-relay",
+        "browser-console-quick"
+      ],
+      "note": "Go files on the serving path of the real-service console journey also run that journey"
+    },
+    {
+      "id": "relay-go-local",
+      "match": [
+        "internal/relay/admin_response.go",
+        "internal/relay/backup.go",
+        "internal/relay/configuration.go",
+        "internal/relay/upgrade.go"
+      ],
+      "groups": [
+        "go-relay"
+      ],
+      "note": "relay Go files off the console serving path run the relay package tests"
+    },
+    {
+      "id": "relay-go-tests",
+      "match": [
+        "internal/relay/*_test.go"
+      ],
+      "groups": [
+        "go-relay"
+      ],
+      "note": "relay test changes run the relay package tests"
+    },
+    {
+      "id": "browser-harness-go",
+      "match": [
+        "tests/browser/**/*.go"
+      ],
+      "groups": [
+        "go-tests-browser",
+        "browser-console-quick"
+      ],
+      "note": "browser harness Go changes run their package tests and the real-service journey"
+    },
+    {
+      "id": "browser-harness-mjs",
+      "match": [
+        "tests/browser/*.mjs"
+      ],
+      "exclude": [
+        "tests/browser/*.test.mjs"
+      ],
+      "groups": [
+        "browser-console-quick",
+        "node-frontend"
+      ],
+      "note": "journey/helper modules are shared by the real-service journey and the static frontend checks"
+    },
+    {
+      "id": "node-test-files",
+      "match": [
+        "tests/browser/*.test.mjs"
+      ],
+      "groups": [
+        "node-frontend"
+      ],
+      "run_matched": {
+        "command": [
+          "node",
+          "--test",
+          "--"
+        ],
+        "needs_node_deps": true,
+        "budget_ms": 300000
+      },
+      "note": "新增或修改的 Node 测试运行对应文件。删除测试时运行同组剩余用例。"
+    },
+    {
+      "id": "verify-harness",
+      "match": [
+        "tests/verify/**"
+      ],
+      "groups": [
+        "go-tests-verify"
+      ],
+      "note": "verification runner changes run the verification package tests"
+    },
+    {
+      "id": "verify-support",
+      "match": [
+        "tests/evidence/**",
+        "tests/review-history/**",
+        "tests/health-history/**",
+        "tests/latency-experiment/**"
+      ],
+      "groups": [
+        "full-quick"
+      ],
+      "note": "gate support tools participate in the fixed gates; widen to the full quick gate"
+    },
+    {
+      "id": "cmd-entry",
+      "match": [
+        "cmd/**"
+      ],
+      "groups": [
+        "full-quick"
+      ],
+      "note": "binary entrypoint wiring touches every surface; widen to the full quick gate"
+    },
+    {
+      "id": "toolchain",
+      "match": [
+        "Makefile",
+        "go.mod",
+        "go.sum",
+        "package.json",
+        "package-lock.json",
+        "architecture.json",
+        "tests/change-rules.json",
+        "web/scripts/**",
+        "web/vite.config.ts",
+        "web/tsconfig.json"
+      ],
+      "groups": [
+        "full-quick"
+      ],
+      "note": "toolchain or selection-rule changes widen to the full quick gate"
+    },
+    {
+      "id": "docs",
+      "match": [
+        "docs/**",
+        "*.md",
+        "AGENTS.md",
+        "tests/README.md"
+      ],
+      "groups": [],
+      "note": "documentation-only changes run the core toolchain smoke checks with zero test groups"
+    }
+  ],
+  "fallback": {
+    "groups": [
+      "full-quick"
+    ],
+    "reason": "有规则之外的改动，运行整套快测"
+  }
+}

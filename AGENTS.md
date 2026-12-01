@@ -2,7 +2,7 @@
 
 Build one original product: a team-operated model API relay with a management UI and backend. Do not read, copy, translate or adapt New API implementation code, schema or assets. Official protocol and runtime documentation are valid references; cite them in architecture documents.
 
-This project is developed through Agent Platform orchestration. Keep requirements, design, implementation and QA evidence in docs/workflow. Use the user's delegated automatic recommendations: document reasonable choices and proceed. Do not repeatedly request approval to move stages. Ask only for a genuinely ambiguous product boundary, expanded privileges, paid external use or destructive change.
+Use Agent Platform orchestration for product development. Keep requirements, design, implementation and QA evidence in docs/workflow. Use the user's delegated automatic recommendations: document reasonable choices and proceed. Do not repeatedly request approval to move stages. Ask only for a genuinely ambiguous product boundary, expanded privileges, paid external use or destructive change.
 
 Build a working backend and UI, not a static demonstration. Never implement a fake provider as the product's default. Isolated, explicitly labeled test upstreams are permitted for deterministic HTTP/SSE/error tests, but are not evidence of a real supplier integration. Do not copy any existing unrelated todo application.
 
@@ -16,12 +16,15 @@ The platform's existing browser.check tool serves static roots only: use it for 
 
 ## Workbench UI checks during development
 
-- For changes limited to the management workbench HTML, CSS, or client behavior, start with `internal/relay/web/workspace.*` and `tests/browser/workspace.test.mjs`. Run `node --test tests/browser/workspace.test.mjs` for the workbench checks. Run another focused check when the change also affects its coverage.
-- The existing real-service workbench journey is `console-real-go-ui` in `tests/browser/console.mjs`. Reuse its `pressNav` helper for navigation. At 390 px the Menu button toggles the sidebar, so account for whether the sidebar is already open. Add browser assertions here when the user-visible behavior requires them.
-- Let the fixed test stage run the selected `make verify-quick` or `make verify`, including Go build and real HTTP/browser checks. For a UI-only change, leave those checks to that stage. The native development environment cannot bind the servers used by `make quick-go-test` and `make browser-quick`. Hand those checks to the fixed stage and record the result there. Independent QA uses the existing evidence and acceptance process.
-- After a fixed console browser failure, hand off to the configured **Host browser recheck** (`browser_recheck`) to verify a repair. The host selects the failed viewport from the receipt and runs its existing console journey, including setup, in an isolated checkout. The development environment does not install or start Chromium. A targeted recheck is diagnostic evidence; submit the result to the normal project gate and independent QA.
+- For management workbench changes, start with the affected React module in `web/src/` and its tests in `web/tests/`. Run focused checks during development.
+- The real-service workbench journey `console-real-go-ui` is in `tests/browser/console.mjs`. Reuse its navigation helpers and keep the 390 px sidebar behavior in mind when adding assertions.
+- Use the project's configured browser tool from development or QA to reproduce or recheck a user journey on the affected viewport. The fixed test stage runs the project verification entry configured in the workflow. Independent QA checks the same candidate against the acceptance criteria.
 
-Git branch, publishing and draft PR are handled by platform Connectors. Do not merge the source branch, trigger production deployment, change unrelated repositories or widen permissions. No stage should claim real provider validation before credentials and provider responses are actually available.
+## Change-based verification selection
+
+See [test selection, workflow and receipts](tests/README.md). Use the task acceptance criteria in `HARNESS_TASK_DOCUMENTS` to map each changed behavior to a durable test and its run evidence in `implementation.md`. Put new tests in the existing project groups. New module boundaries belong in [the selection rules](tests/change-rules.json).
+
+The product pipeline handles branch preparation, verification and draft PRs for business changes. Do not merge the source branch, trigger production deployment, change unrelated repositories or widen permissions. Harness and test tooling changes are implemented and verified directly in their maintenance source, then submitted for review under the applicable authorization. Real provider validation requires an actual provider response.
 
 ## Architecture checks
 
