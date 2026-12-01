@@ -25,7 +25,6 @@ jobs:
   forward:
     if: github.actor == github.repository_owner && github.triggering_actor == github.repository_owner && !github.event.issue.pull_request && !contains(github.event.issue.labels.*.name, 'harness-opensandbox') && (github.event_name == 'workflow_dispatch' || contains(github.event.issue.labels.*.name, 'harness-claude'))
     runs-on: [self-hosted, macOS, ARM64, 'he-intake']
-    timeout-minutes: 5
     steps:
       - name: Configure GitHub transport
         id: github_transport
