@@ -27,6 +27,17 @@ body:
       description: 正常路径、边界和失败恢复；附已有 PRD、设计或测试报告链接。
     validations:
       required: true
+  - type: dropdown
+    id: delivery_confirmation
+    attributes:
+      label: 交付确认
+      description: 选择自动继续时，独立 QA 通过后直接生成交付说明和草稿 PR。
+      options:
+        - 人工确认
+        - 自动继续
+      default: 0
+    validations:
+      required: true
   - type: textarea
     id: dependencies
     attributes:

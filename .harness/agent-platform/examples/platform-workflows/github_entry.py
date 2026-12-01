@@ -47,6 +47,15 @@ def issue_parameters(issue, repository):
         if len(scopes) != 1 or scope is None:
             raise ValueError("Choose exactly one test scope: 快速 or 全量")
         parameters["test_scope"] = scope
+    confirmation = re.findall(
+        r"^### 交付确认[ \t]*\r?\n(.*?)(?=^#{1,6} |\Z)",
+        body, re.MULTILINE | re.DOTALL,
+    )
+    if confirmation:
+        choice = {"人工确认": "manual", "自动继续": "automatic"}.get(confirmation[0].strip())
+        if len(confirmation) != 1 or choice is None:
+            raise ValueError("Choose exactly one delivery confirmation: 人工确认 or 自动继续")
+        parameters["delivery_confirmation"] = choice
     if opened:
         if len(opened) != 1 or len(blocks) != 1:
             raise ValueError("Issue must contain exactly one complete material block")
