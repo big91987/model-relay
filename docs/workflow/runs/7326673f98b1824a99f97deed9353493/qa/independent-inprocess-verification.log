@@ -1,0 +1,116 @@
+=== RUN   TestEmbeddingsLimitsMixedInProcess
+=== PAUSE TestEmbeddingsLimitsMixedInProcess
+=== RUN   TestEmbeddingsRateDimensionsInProcess
+=== PAUSE TestEmbeddingsRateDimensionsInProcess
+=== RUN   TestEmbeddingsWindowRecoveryInProcess
+=== PAUSE TestEmbeddingsWindowRecoveryInProcess
+=== RUN   TestEmbeddingsCompetitionInProcess
+=== PAUSE TestEmbeddingsCompetitionInProcess
+=== RUN   TestEmbeddingsKeyIsolationInProcess
+=== PAUSE TestEmbeddingsKeyIsolationInProcess
+=== RUN   TestEmbeddingsRotationNonResetInProcess
+=== PAUSE TestEmbeddingsRotationNonResetInProcess
+=== RUN   TestEmbeddingsFailureAccountingInProcess
+=== PAUSE TestEmbeddingsFailureAccountingInProcess
+=== RUN   TestMeteringMonthWindowInProcess
+=== PAUSE TestMeteringMonthWindowInProcess
+=== CONT  TestEmbeddingsLimitsMixedInProcess
+=== CONT  TestMeteringMonthWindowInProcess
+=== CONT  TestEmbeddingsCompetitionInProcess
+=== CONT  TestEmbeddingsRotationNonResetInProcess
+=== RUN   TestMeteringMonthWindowInProcess/tenant
+    metering_regression_test.go:757: METERING_SNAPSHOT {"budget_remaining_micro_usd":"9986","dispatches":2,"effective_utc":"2026-10-01T00:01:00Z","limits":{"budget_micro_usd":10000,"calls":2,"concurrency":null,"hard":true,"revision":2,"rpm":null,"tpm":10000},"period":"2026-10","phase":"month_exact","scope":"tenants/OvGFXcTgT7Ud25wNeCKwWg","usage":{"calls":2,"rpm":2,"tpm":14,"concurrency":0,"fee_micro_usd":"14","reserved_micro_usd":"0","pending":0},"window_source":"committed Store.now test seam; not an API minute field","window_utc":"2026-10-01T00:01"}
+    metering_regression_test.go:757: METERING_SNAPSHOT {"budget_remaining_micro_usd":null,"dispatches":2,"effective_utc":"2026-10-01T00:01:00Z","limits":{"budget_micro_usd":null,"calls":null,"concurrency":null,"hard":true,"revision":1,"rpm":null,"tpm":null},"period":"2026-10","phase":"month_exact","scope":"tenants/OvGFXcTgT7Ud25wNeCKwWg/keys/2kkNXFlXDFG4i20adLYqyA","usage":{"calls":2,"rpm":2,"tpm":14,"concurrency":0,"fee_micro_usd":"14","reserved_micro_usd":"0","pending":0},"window_source":"committed Store.now test seam; not an API minute field","window_utc":"2026-10-01T00:01"}
+    metering_regression_test.go:758: METERING_REJECT request_id=4wxdPOMEij3JRoX6-Ienwg status=429 code=tenant_calls_exceeded dispatch_delta=0
+=== NAME  TestEmbeddingsLimitsMixedInProcess
+    embeddings_test.go:697: VECTOR_MIXED chat+vector debit tenant/key windows identically dispatch_delta=0 real_http=false
+--- PASS: TestEmbeddingsLimitsMixedInProcess (2.99s)
+=== CONT  TestEmbeddingsRateDimensionsInProcess
+=== RUN   TestEmbeddingsRateDimensionsInProcess/tenant_tpm
+=== NAME  TestMeteringMonthWindowInProcess/tenant
+    metering_regression_test.go:765: METERING_SNAPSHOT {"budget_remaining_micro_usd":"9993","dispatches":3,"effective_utc":"2026-11-01T00:02:00Z","limits":{"budget_micro_usd":10000,"calls":2,"concurrency":null,"hard":true,"revision":2,"rpm":null,"tpm":10000},"period":"2026-11","phase":"new_month_reset","scope":"tenants/OvGFXcTgT7Ud25wNeCKwWg","usage":{"calls":1,"rpm":1,"tpm":7,"concurrency":0,"fee_micro_usd":"7","reserved_micro_usd":"0","pending":0},"window_source":"committed Store.now test seam; not an API minute field","window_utc":"2026-11-01T00:02"}
+    metering_regression_test.go:765: METERING_SNAPSHOT {"budget_remaining_micro_usd":null,"dispatches":3,"effective_utc":"2026-11-01T00:02:00Z","limits":{"budget_micro_usd":null,"calls":null,"concurrency":null,"hard":true,"revision":1,"rpm":null,"tpm":null},"period":"2026-11","phase":"new_month_reset","scope":"tenants/OvGFXcTgT7Ud25wNeCKwWg/keys/2kkNXFlXDFG4i20adLYqyA","usage":{"calls":1,"rpm":1,"tpm":7,"concurrency":0,"fee_micro_usd":"7","reserved_micro_usd":"0","pending":0},"window_source":"committed Store.now test seam; not an API minute field","window_utc":"2026-11-01T00:02"}
+=== NAME  TestEmbeddingsRotationNonResetInProcess
+    embeddings_test.go:1041: VECTOR_REJECT request_id=OptEzK7R49uGsHP36UHURw status=429 code=key_rpm_exceeded dispatch_delta=0
+    embeddings_test.go:1058: VECTOR_ROTATION generations=2 shared_window=2 both_generations_rejected=true real_http=false
+--- PASS: TestEmbeddingsRotationNonResetInProcess (3.01s)
+=== CONT  TestEmbeddingsFailureAccountingInProcess
+=== RUN   TestEmbeddingsFailureAccountingInProcess/reported_usage_failure
+=== NAME  TestMeteringMonthWindowInProcess/tenant
+    metering_regression_test.go:769: METERING_SNAPSHOT {"budget_remaining_micro_usd":"9986","dispatches":4,"effective_utc":"2026-11-01T00:02:00Z","limits":{"budget_micro_usd":10000,"calls":2,"concurrency":null,"hard":true,"revision":2,"rpm":null,"tpm":10000},"period":"2026-11","phase":"new_month_exact","scope":"tenants/OvGFXcTgT7Ud25wNeCKwWg","usage":{"calls":2,"rpm":2,"tpm":14,"concurrency":0,"fee_micro_usd":"14","reserved_micro_usd":"0","pending":0},"window_source":"committed Store.now test seam; not an API minute field","window_utc":"2026-11-01T00:02"}
+    metering_regression_test.go:769: METERING_SNAPSHOT {"budget_remaining_micro_usd":null,"dispatches":4,"effective_utc":"2026-11-01T00:02:00Z","limits":{"budget_micro_usd":null,"calls":null,"concurrency":null,"hard":true,"revision":1,"rpm":null,"tpm":null},"period":"2026-11","phase":"new_month_exact","scope":"tenants/OvGFXcTgT7Ud25wNeCKwWg/keys/2kkNXFlXDFG4i20adLYqyA","usage":{"calls":2,"rpm":2,"tpm":14,"concurrency":0,"fee_micro_usd":"14","reserved_micro_usd":"0","pending":0},"window_source":"committed Store.now test seam; not an API minute field","window_utc":"2026-11-01T00:02"}
+    metering_regression_test.go:771: METERING_REJECT request_id=Oy5ANcY0WHpvgMbzKeqxLA status=429 code=tenant_calls_exceeded dispatch_delta=0
+    metering_regression_test.go:772: METERING_MONTH scope=tenant re-armed_after_month_rollover real_http=false
+=== RUN   TestMeteringMonthWindowInProcess/key
+=== NAME  TestEmbeddingsCompetitionInProcess
+    embeddings_test.go:929: VECTOR_COMPETITION contenders=8 accepted=1 denied=7 settled=3 real_http=false
+--- PASS: TestEmbeddingsCompetitionInProcess (3.03s)
+=== CONT  TestEmbeddingsWindowRecoveryInProcess
+=== RUN   TestEmbeddingsWindowRecoveryInProcess/tenant
+=== NAME  TestEmbeddingsRateDimensionsInProcess/tenant_tpm
+    embeddings_test.go:777: VECTOR_REJECT request_id=_hTkfuTr4TwBpbl76TneUA status=429 code=tenant_tpm_exceeded dispatch_delta=0
+    embeddings_test.go:779: VECTOR_TPM_EQUALITY scope=tenant reserve=120 used_before=7 limit=127 admitted_at_equality=true output_bound_excluded=true real_http=false
+=== RUN   TestEmbeddingsRateDimensionsInProcess/key_tpm
+=== NAME  TestEmbeddingsFailureAccountingInProcess/reported_usage_failure
+    embeddings_test.go:1122: VECTOR_FAILURE mode=reported_usage attempts=3 settled_tokens=21 pending=0 reserved=0 real_http=false
+=== RUN   TestEmbeddingsFailureAccountingInProcess/unknown_usage_failure
+=== NAME  TestMeteringMonthWindowInProcess/key
+    metering_regression_test.go:757: METERING_SNAPSHOT {"budget_remaining_micro_usd":"9986","dispatches":2,"effective_utc":"2026-10-01T00:01:00Z","limits":{"budget_micro_usd":10000,"calls":null,"concurrency":null,"hard":true,"revision":1,"rpm":null,"tpm":10000},"period":"2026-10","phase":"month_exact","scope":"tenants/v6bOixuPDKWo1vjilYDjYg","usage":{"calls":2,"rpm":2,"tpm":14,"concurrency":0,"fee_micro_usd":"14","reserved_micro_usd":"0","pending":0},"window_source":"committed Store.now test seam; not an API minute field","window_utc":"2026-10-01T00:01"}
+    metering_regression_test.go:757: METERING_SNAPSHOT {"budget_remaining_micro_usd":null,"dispatches":2,"effective_utc":"2026-10-01T00:01:00Z","limits":{"budget_micro_usd":null,"calls":2,"concurrency":null,"hard":true,"revision":2,"rpm":null,"tpm":10000},"period":"2026-10","phase":"month_exact","scope":"tenants/v6bOixuPDKWo1vjilYDjYg/keys/aVAzzM682a8m5npUZrViEg","usage":{"calls":2,"rpm":2,"tpm":14,"concurrency":0,"fee_micro_usd":"14","reserved_micro_usd":"0","pending":0},"window_source":"committed Store.now test seam; not an API minute field","window_utc":"2026-10-01T00:01"}
+    metering_regression_test.go:758: METERING_REJECT request_id=Uv-JuYtQj0ea0lV3CD9_YQ status=429 code=key_calls_exceeded dispatch_delta=0
+    metering_regression_test.go:765: METERING_SNAPSHOT {"budget_remaining_micro_usd":"9993","dispatches":3,"effective_utc":"2026-11-01T00:02:00Z","limits":{"budget_micro_usd":10000,"calls":null,"concurrency":null,"hard":true,"revision":1,"rpm":null,"tpm":10000},"period":"2026-11","phase":"new_month_reset","scope":"tenants/v6bOixuPDKWo1vjilYDjYg","usage":{"calls":1,"rpm":1,"tpm":7,"concurrency":0,"fee_micro_usd":"7","reserved_micro_usd":"0","pending":0},"window_source":"committed Store.now test seam; not an API minute field","window_utc":"2026-11-01T00:02"}
+=== NAME  TestEmbeddingsWindowRecoveryInProcess/tenant
+    embeddings_test.go:822: VECTOR_REJECT request_id=X3mLHO0jJJHqLKeK1VFXUw status=429 code=tenant_rpm_exceeded dispatch_delta=0
+=== NAME  TestMeteringMonthWindowInProcess/key
+    metering_regression_test.go:765: METERING_SNAPSHOT {"budget_remaining_micro_usd":null,"dispatches":3,"effective_utc":"2026-11-01T00:02:00Z","limits":{"budget_micro_usd":null,"calls":2,"concurrency":null,"hard":true,"revision":2,"rpm":null,"tpm":10000},"period":"2026-11","phase":"new_month_reset","scope":"tenants/v6bOixuPDKWo1vjilYDjYg/keys/aVAzzM682a8m5npUZrViEg","usage":{"calls":1,"rpm":1,"tpm":7,"concurrency":0,"fee_micro_usd":"7","reserved_micro_usd":"0","pending":0},"window_source":"committed Store.now test seam; not an API minute field","window_utc":"2026-11-01T00:02"}
+    metering_regression_test.go:769: METERING_SNAPSHOT {"budget_remaining_micro_usd":"9986","dispatches":4,"effective_utc":"2026-11-01T00:02:00Z","limits":{"budget_micro_usd":10000,"calls":null,"concurrency":null,"hard":true,"revision":1,"rpm":null,"tpm":10000},"period":"2026-11","phase":"new_month_exact","scope":"tenants/v6bOixuPDKWo1vjilYDjYg","usage":{"calls":2,"rpm":2,"tpm":14,"concurrency":0,"fee_micro_usd":"14","reserved_micro_usd":"0","pending":0},"window_source":"committed Store.now test seam; not an API minute field","window_utc":"2026-11-01T00:02"}
+    metering_regression_test.go:769: METERING_SNAPSHOT {"budget_remaining_micro_usd":null,"dispatches":4,"effective_utc":"2026-11-01T00:02:00Z","limits":{"budget_micro_usd":null,"calls":2,"concurrency":null,"hard":true,"revision":2,"rpm":null,"tpm":10000},"period":"2026-11","phase":"new_month_exact","scope":"tenants/v6bOixuPDKWo1vjilYDjYg/keys/aVAzzM682a8m5npUZrViEg","usage":{"calls":2,"rpm":2,"tpm":14,"concurrency":0,"fee_micro_usd":"14","reserved_micro_usd":"0","pending":0},"window_source":"committed Store.now test seam; not an API minute field","window_utc":"2026-11-01T00:02"}
+=== NAME  TestEmbeddingsWindowRecoveryInProcess/tenant
+    embeddings_test.go:837: VECTOR_WINDOW_RECOVERY scope=tenant recovered_rpm=1 carried_calls=3 carried_fee=21 real_http=false
+=== RUN   TestEmbeddingsWindowRecoveryInProcess/key
+=== NAME  TestMeteringMonthWindowInProcess/key
+    metering_regression_test.go:771: METERING_REJECT request_id=jcuPNKB3BwLe5hlbch5AbA status=429 code=key_calls_exceeded dispatch_delta=0
+    metering_regression_test.go:772: METERING_MONTH scope=key re-armed_after_month_rollover real_http=false
+--- PASS: TestMeteringMonthWindowInProcess (6.09s)
+    --- PASS: TestMeteringMonthWindowInProcess/tenant (3.02s)
+    --- PASS: TestMeteringMonthWindowInProcess/key (3.07s)
+=== CONT  TestEmbeddingsKeyIsolationInProcess
+=== NAME  TestEmbeddingsFailureAccountingInProcess/unknown_usage_failure
+    embeddings_test.go:1153: VECTOR_FAILURE mode=unknown_usage attempts=3 pending=3 held_tokens=144 real_http=false
+=== RUN   TestEmbeddingsFailureAccountingInProcess/client_canceled
+=== NAME  TestEmbeddingsRateDimensionsInProcess/key_tpm
+    embeddings_test.go:777: VECTOR_REJECT request_id=yh9vwnidD1o5r7YbGq2oEQ status=429 code=key_tpm_exceeded dispatch_delta=0
+    embeddings_test.go:779: VECTOR_TPM_EQUALITY scope=key reserve=120 used_before=7 limit=127 admitted_at_equality=true output_bound_excluded=true real_http=false
+=== RUN   TestEmbeddingsRateDimensionsInProcess/key_rpm
+=== NAME  TestEmbeddingsWindowRecoveryInProcess/key
+    embeddings_test.go:822: VECTOR_REJECT request_id=6zSexvA06lJTfobqb4bkMg status=429 code=key_rpm_exceeded dispatch_delta=0
+=== NAME  TestEmbeddingsKeyIsolationInProcess
+    embeddings_test.go:961: VECTOR_REJECT request_id=t7VaL2DXBZnbPh1M6cZgzw status=429 code=key_rpm_exceeded dispatch_delta=0
+=== NAME  TestEmbeddingsWindowRecoveryInProcess/key
+    embeddings_test.go:837: VECTOR_WINDOW_RECOVERY scope=key recovered_rpm=1 carried_calls=3 carried_fee=21 real_http=false
+--- PASS: TestEmbeddingsWindowRecoveryInProcess (6.41s)
+    --- PASS: TestEmbeddingsWindowRecoveryInProcess/tenant (3.04s)
+    --- PASS: TestEmbeddingsWindowRecoveryInProcess/key (3.36s)
+=== NAME  TestEmbeddingsKeyIsolationInProcess
+    embeddings_test.go:995: VECTOR_KEY_ISOLATION keys=2 pool=2 independent_tenant=1 real_http=false
+--- PASS: TestEmbeddingsKeyIsolationInProcess (3.37s)
+=== NAME  TestEmbeddingsFailureAccountingInProcess/client_canceled
+    embeddings_test.go:1212: VECTOR_CANCEL request_id=XS108-WOFmbUDEpEWrMiyg upstream_hits=1 attempts=1 concurrency_released=true real_http=false
+--- PASS: TestEmbeddingsFailureAccountingInProcess (9.28s)
+    --- PASS: TestEmbeddingsFailureAccountingInProcess/reported_usage_failure (3.02s)
+    --- PASS: TestEmbeddingsFailureAccountingInProcess/unknown_usage_failure (3.27s)
+    --- PASS: TestEmbeddingsFailureAccountingInProcess/client_canceled (2.99s)
+=== NAME  TestEmbeddingsRateDimensionsInProcess/key_rpm
+    embeddings_test.go:777: VECTOR_REJECT request_id=_l798X87L_W7l2tTiXmwdQ status=429 code=key_rpm_exceeded dispatch_delta=0
+=== RUN   TestEmbeddingsRateDimensionsInProcess/tenant_calls
+    embeddings_test.go:777: VECTOR_REJECT request_id=j3IUIl1OvEMsayLTo49JzA status=429 code=tenant_calls_exceeded dispatch_delta=0
+=== RUN   TestEmbeddingsRateDimensionsInProcess/key_calls
+    embeddings_test.go:777: VECTOR_REJECT request_id=jl_qqInR_Add4zZZhSyIAw status=429 code=key_calls_exceeded dispatch_delta=0
+--- PASS: TestEmbeddingsRateDimensionsInProcess (14.78s)
+    --- PASS: TestEmbeddingsRateDimensionsInProcess/tenant_tpm (3.02s)
+    --- PASS: TestEmbeddingsRateDimensionsInProcess/key_tpm (3.30s)
+    --- PASS: TestEmbeddingsRateDimensionsInProcess/key_rpm (2.98s)
+    --- PASS: TestEmbeddingsRateDimensionsInProcess/tenant_calls (2.77s)
+    --- PASS: TestEmbeddingsRateDimensionsInProcess/key_calls (2.71s)
+PASS
+ok  	model-relay/internal/relay	19.877s
