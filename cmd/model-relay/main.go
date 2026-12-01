@@ -59,7 +59,7 @@ func run(args []string) error {
 		if len(args) != 1 {
 			return errors.New("deployment-contract accepts no flags")
 		}
-		return json.NewEncoder(os.Stdout).Encode(map[string]any{"contract_version": 1, "binary_version": buildVersion, "storage": map[string]any{"sqlite_path": true, "init_schema": 5, "serve_schemas": []int{5}, "upgrade_from": []int{1, 2, 3, 4}, "explicit_upgrade": true, "backup_schemas": []int{1, 2, 3, 4, 5}, "restore_schemas": []int{1, 2, 3, 4, 5}}})
+		return json.NewEncoder(os.Stdout).Encode(map[string]any{"contract_version": 1, "binary_version": buildVersion, "storage": map[string]any{"sqlite_path": true, "init_schema": 6, "serve_schemas": []int{6}, "upgrade_from": []int{1, 2, 3, 4, 5}, "explicit_upgrade": true, "backup_schemas": []int{1, 2, 3, 4, 5, 6}, "restore_schemas": []int{1, 2, 3, 4, 5, 6}}})
 	case "upgrade":
 		location, err := resolve()
 		if err != nil {
@@ -145,7 +145,7 @@ func run(args []string) error {
 			return err
 		}
 		defer store.Close()
-		if store.Schema != 5 {
+		if store.Schema != 6 {
 			return errors.New("explicit upgrade --data-dir --key-file --output required for this binary")
 		}
 		listener, err := net.Listen("tcp", *listen)
@@ -155,7 +155,15 @@ func run(args []string) error {
 		defer listener.Close()
 		root, cancel := context.WithCancel(context.Background())
 		defer cancel()
-		server := &http.Server{Handler: relay.New(store, relay.Config{Authority: listener.Addr().String(), Version: buildVersion, Policy: relay.Policy{PrivateAuthorities: private}}), ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 32 * 1024, BaseContext: func(net.Listener) context.Context { return root }}
+		relayServer := relay.New(store, relay.Config{Authority: listener.Addr().String(), Version: buildVersion, Policy: relay.Policy{PrivateAuthorities: private}})
+		server := &http.Server{Handler: relayServer, ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 32 * 1024, BaseContext: func(net.Listener) context.Context { return root }}
+		// The stop is a defer at the exact start site, so every return path —
+		// including a serve error — unwinds the worker before the deferred
+		// store close (architecture review round 2: state_ownership).
+		// StopVideoWorker cancels the worker's own derived context first, so
+		// this one call is the complete teardown.
+		relayServer.StartVideoWorker(root)
+		defer relayServer.StopVideoWorker()
 		signals, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 		defer stop()
 		done := make(chan struct{})

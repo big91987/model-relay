@@ -17,6 +17,7 @@ import { OverviewPage } from '../features/overview';
 import { ModelsPage } from '../features/models';
 import { ServicesPage } from '../features/services';
 import { PlaygroundPage } from '../features/playground';
+import { VideosPage } from '../features/videos';
 import { KeysPage } from '../features/keys';
 import { TenantsPage } from '../features/tenants';
 import { LimitsPage } from '../features/limits';
@@ -48,6 +49,7 @@ const PAGE_COMPONENTS: Record<Page, () => ReactNode> = {
   models: ModelsPage,
   services: ServicesPage,
   playground: PlaygroundPage,
+  videos: VideosPage,
   keys: KeysPage,
   tenants: TenantsPage,
   limits: LimitsPage,

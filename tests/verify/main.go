@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 )
@@ -59,6 +60,7 @@ type commandReceipt struct {
 	GroupAbsent            *bool  `json:"owned_group_absent,omitempty"`
 	StartedUTC             string `json:"started_utc"`
 	BudgetMilliseconds     int64  `json:"budget_ms"`
+	Uncapped               bool   `json:"uncapped,omitempty"`
 	ExecuteMilliseconds    int64  `json:"execute_ms"`
 	GroupCheckMilliseconds int64  `json:"group_check_ms"`
 }
@@ -94,7 +96,7 @@ func main() {
 			}
 		}
 	} else if *change {
-		err = runChangeVerification(ctx, gateTimeout, *base)
+		err = runChangeVerification(ctx, *base)
 	} else {
 		err = runVerification(ctx, gateTimeout, *quick)
 	}
@@ -496,24 +498,116 @@ func captureCommand(ctx context.Context, stage string, requested *exec.Cmd, outp
 	return captureCommandBudget(ctx, stage, requested, 2*time.Minute, output, state)
 }
 
+// progressInterval is how often a running owned command gets a wall-clock
+// PROGRESS marker in verify.log. The markers anchor the per-test -v output of
+// group commands so a cancellation or failure can be attributed to the test
+// that was actually running.
+var progressInterval = 30 * time.Second
+
+// progressTracker delegates owned command output to the log and records the
+// time of the last bytes, so PROGRESS markers can report how quiet the
+// command currently is.
+type progressTracker struct {
+	output io.Writer
+	last   atomic.Int64
+}
+
+func (tracker *progressTracker) Write(data []byte) (int, error) {
+	tracker.last.Store(time.Now().UnixNano())
+	return tracker.output.Write(data)
+}
+
+type progressReporter struct {
+	stopped  chan struct{}
+	done     chan struct{}
+	errMu    sync.Mutex
+	writeErr error
+}
+
+func startProgressMarkers(stage string, output io.Writer, tracker *progressTracker, started time.Time) *progressReporter {
+	reporter := &progressReporter{stopped: make(chan struct{}), done: make(chan struct{})}
+	ticker := time.NewTicker(progressInterval)
+	go func() {
+		defer close(reporter.done)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ticker.C:
+				elapsed := time.Since(started).Milliseconds()
+				quiet := time.Since(time.Unix(0, tracker.last.Load())).Milliseconds()
+				_, err := fmt.Fprintf(output, "PROGRESS stage=%s elapsed_ms=%d quiet_ms=%d\n", stage, elapsed, max(0, quiet))
+				if err != nil {
+					reporter.recordWriteError(err)
+				}
+			case <-reporter.stopped:
+				return
+			}
+		}
+	}()
+	return reporter
+}
+
+func (reporter *progressReporter) recordWriteError(err error) {
+	reporter.errMu.Lock()
+	defer reporter.errMu.Unlock()
+	if reporter.writeErr == nil {
+		reporter.writeErr = err
+	}
+}
+
+func (reporter *progressReporter) stop() error {
+	close(reporter.stopped)
+	<-reporter.done
+	reporter.errMu.Lock()
+	defer reporter.errMu.Unlock()
+	return reporter.writeErr
+}
+
+// captureCommandBudget runs one owned command with streaming progress
+// evidence. A positive budget adds a fixed duration bound on top of the
+// caller's context. A non-positive budget runs uncapped: no fixed duration
+// cut, bounded only by the caller's context (explicit cancellation), recorded
+// in the receipt and COMMAND_START marker so uncapped execution stays
+// auditable.
 func captureCommandBudget(ctx context.Context, stage string, requested *exec.Cmd, budget time.Duration, output io.Writer, state *receipt) ([]byte, error) {
-	bounded, cancel := context.WithTimeout(ctx, budget)
-	defer cancel()
+	var bounded context.Context
+	if budget > 0 {
+		var cancel context.CancelFunc
+		bounded, cancel = context.WithTimeout(ctx, budget)
+		defer cancel()
+	} else {
+		bounded = ctx
+	}
 	command := exec.CommandContext(bounded, requested.Path, requested.Args[1:]...)
 	command.Dir, command.Env = requested.Dir, requested.Env
 	var stdout bytes.Buffer
-	command.Stdout = io.MultiWriter(output, &stdout)
-	command.Stderr = output
-	deadline, _ := bounded.Deadline()
-	entry := commandReceipt{Stage: stage, StartedUTC: time.Now().UTC().Format(time.RFC3339Nano), BudgetMilliseconds: max(0, time.Until(deadline).Milliseconds())}
-	if bounded.Err() != nil {
-		entry.BudgetMilliseconds = 0
+	tracker := &progressTracker{output: output}
+	tracker.last.Store(time.Now().UnixNano())
+	command.Stdout = io.MultiWriter(tracker, &stdout)
+	command.Stderr = tracker
+	entry := commandReceipt{Stage: stage, StartedUTC: time.Now().UTC().Format(time.RFC3339Nano)}
+	if budget > 0 {
+		deadline, _ := bounded.Deadline()
+		entry.BudgetMilliseconds = max(0, time.Until(deadline).Milliseconds())
+		if bounded.Err() != nil {
+			entry.BudgetMilliseconds = 0
+		}
+	} else {
+		entry.Uncapped = true
 	}
-	if _, err := fmt.Fprintf(output, "COMMAND_START stage=%s started_utc=%s budget_ms=%d\n", stage, entry.StartedUTC, entry.BudgetMilliseconds); err != nil {
+	startMarker := fmt.Sprintf("COMMAND_START stage=%s started_utc=%s budget_ms=%d", stage, entry.StartedUTC, entry.BudgetMilliseconds)
+	if entry.Uncapped {
+		startMarker += " uncapped=true"
+	}
+	if _, err := fmt.Fprintln(output, startMarker); err != nil {
 		return nil, err
 	}
 	executeStarted := time.Now()
+	progress := startProgressMarkers(stage, output, tracker, executeStarted)
 	code, err := execute(bounded, command, output)
+	if progressErr := progress.stop(); progressErr != nil {
+		err = errors.Join(err, progressErr)
+	}
 	entry.ExecuteMilliseconds = time.Since(executeStarted).Milliseconds()
 	entry.Exit, entry.Cancelled = code, bounded.Err() != nil
 	if command.Process != nil {

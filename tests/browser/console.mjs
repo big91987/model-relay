@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import {mkdir,writeFile} from 'node:fs/promises';
+import {createHash} from 'node:crypto';
+import zlib from 'node:zlib';
 import {chromium} from 'playwright';
 import {consoleFaults} from './console-faults.mjs';
 const origin=process.env.RELAY_CONSOLE_ORIGIN;
@@ -7,6 +9,41 @@ const selectedWidth=Number(process.env.RELAY_CONSOLE_WIDTH||0);
 const consoleWidths=[1280,1440,390];
 if(selectedWidth&&!consoleWidths.includes(selectedWidth))throw new Error('unsupported console viewport');
 const browser=await chromium.launch({headless:true});
+
+// 受控首帧图：确定性 PNG（zlib deflate + 手写 CRC），尺寸可参数化用于
+// 合法（320×300）与非法（100×100）两条路径；字节不含任何敏感内容。
+function crc32(buffer) {
+  let table=crc32.table;
+  if(!table) {
+    table=crc32.table=[...Array(256)].map((_,n)=>{let c=n;for(let k=0;k<8;k++)c=c&1?0xedb88320^(c>>>1):c>>>1;return c>>>0;});
+  }
+  let crc=0xffffffff;
+  for(const byte of buffer)crc=table[(crc^byte)&0xff]^(crc>>>8);
+  return (crc^0xffffffff)>>>0;
+}
+function pngChunk(type,data) {
+  const length=Buffer.alloc(4);length.writeUInt32BE(data.length);
+  const body=Buffer.concat([Buffer.from(type),data]);
+  const crc=Buffer.alloc(4);crc.writeUInt32BE(crc32(body));
+  return Buffer.concat([length,body,crc]);
+}
+function makePng(width,height) {
+  const ihdr=Buffer.alloc(13);
+  ihdr.writeUInt32BE(width,0);ihdr.writeUInt32BE(height,4);
+  ihdr[8]=8;ihdr[9]=2;ihdr[10]=0;ihdr[11]=0;ihdr[12]=0;
+  const row=Buffer.alloc(1+width*3);
+  const raw=[];
+  for(let y=0;y<height;y++) {
+    for(let x=0;x<width;x++){row[1+x*3]=(x*7)%256;row[2+x*3]=(y*11)%256;row[3+x*3]=((x+y)*13)%256;}
+    raw.push(Buffer.from(row));
+  }
+  return Buffer.concat([
+    Buffer.from([0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a]),
+    pngChunk('IHDR',ihdr),
+    pngChunk('IDAT',zlib.deflateSync(Buffer.concat(raw))),
+    pngChunk('IEND',Buffer.alloc(0)),
+  ]);
+}
 let stage='start';
 let diagnostics={};
 let activePage;
@@ -52,7 +89,7 @@ async function consoleSnapshot(page) {
   return page.evaluate(()=>{
     const editor=document.getElementById('editor'),save=document.getElementById('editor-save'),callKey=document.getElementById('call-key');
     const selected=document.querySelector('#navigation [aria-current="page"]')?.dataset.page;
-    const allowedPages=['overview','models','services','playground','keys','tenants','limits','usage','billing','records'];
+    const allowedPages=['overview','models','services','playground','videos','keys','tenants','limits','usage','billing','records'];
     const notice=document.getElementById('notice')?.textContent??'',editorError=document.getElementById('editor-error')?.textContent??'';
     const modelSelect=document.getElementById('field-models');
     return {
@@ -64,6 +101,9 @@ async function consoleSnapshot(page) {
       call_key_present:!!callKey,call_key_nonempty:!!callKey?.value,call_key_disabled:callKey?.disabled===true,
       call_invalid_controls:document.getElementById('call-form')?.querySelectorAll('input:invalid,textarea:invalid').length??0,
       call_output_text:document.getElementById('call-output')?.textContent??'',call_round_count:document.querySelectorAll('#call-output .round').length,call_model_value:document.getElementById('call-model')?.value??'',
+      video_model_value:document.getElementById('video-model')?.value??null,video_prompt_length:(document.getElementById('video-prompt')?.value??'').length,video_duration:document.getElementById('video-duration')?.value??null,
+      video_submit_disabled:document.querySelector('[data-video-submit]')?.disabled??null,video_busy:document.querySelector('[data-video-submit]')?.getAttribute('data-video-busy')??null,video_image_busy:document.querySelector('[data-video-submit]')?.getAttribute('data-video-image-busy')??null,
+      video_form_error:document.querySelector('[data-video-form-error]')?.textContent??'',video_task_count:document.querySelectorAll('[data-video-task-id]').length,
       detail_open:document.getElementById('detail')?.open===true,
       dependency_failure:notice.startsWith('读取编辑依赖失败：'),action_failure:notice.startsWith('操作失败：'),
       write_failure:editorError.startsWith('操作失败：'),write_unknown:editorError.startsWith('写入结果未知，')
@@ -121,7 +161,7 @@ try {
   await mkdir('test-results',{recursive:true});
   for(const width of selectedWidth?[selectedWidth]:consoleWidths) {
     diagnostics={};
-    const context=await browser.newContext({viewport:{width,height:900}}),page=await context.newPage();
+    const context=await browser.newContext({viewport:{width,height:900},acceptDownloads:true}),page=await context.newPage();
     activePage=page;
     const currentDiagnostics=diagnostics;
     currentDiagnostics.page_error_count=0;currentDiagnostics.request_failed_count=0;
@@ -244,7 +284,7 @@ try {
     await detailClose.evaluate(element=>element.blur());
     stage=`service-check-dialog-${width}`;await page.getByRole('button',{name:'关闭详情',exact:true}).click();
     stage=`model-dialog-${width}`;await pressNav('模型托管');await page.getByRole('button',{name:'接入模型',exact:true}).click();
-    stage=`model-fields-${width}`;await page.getByLabel('公共模型名',{exact:true}).fill('model-'+width);await page.getByLabel('服务',{exact:true}).selectOption(String(upstream));
+    stage=`model-fields-${width}`;await page.getByLabel('能力类型',{exact:true}).waitFor();assert.equal(await page.getByLabel('能力类型',{exact:true}).inputValue(),'chat');await page.getByLabel('公共模型名',{exact:true}).fill('model-'+width);await page.getByLabel('服务',{exact:true}).selectOption(String(upstream));
     diagnostics.remote_label_matches=await page.getByLabel('远端模型名',{exact:true}).count();assert.equal(diagnostics.remote_label_matches,1);
     await page.getByLabel('远端模型名',{exact:true}).fill('controlled-model');
     stage=`model-create-http-${width}`;await save(page,'/admin/api/models');
@@ -483,9 +523,131 @@ try {
     assert.equal(await page.getByRole('button',{name:'查看同Request ID日志'}).isDisabled(),true);
     diagnostics.playground_refresh_clears=true;
     await page.screenshot({path:`test-results/playground-refreshed-${width}.png`,fullPage:true});
+    stage=`video-model-setup-${width}`;
+    // 受控视频模型经管理 API 建立并授权当前租户（模型编辑器的 kind 选项由
+    // 旅程的编辑器断言覆盖；此处聚焦视频任务页旅程）。
+    const videoAlias=`video-${width}`;
+    const videoCreation=await page.request.post(origin+'/admin/api/models',{headers:{'X-CSRF-Token':sessionFacts.csrf,Origin:origin},data:{alias:videoAlias,kind:'video',enabled:true,candidates:[{upstream_id:upstreams.data[0].id,remote_model:'MiniMax-H3-Controlled',enabled:true,priority:0,weight:1}]}});
+    assert.equal(videoCreation.status(),201);
+    assert.equal((await page.request.put(origin+`/admin/api/models/${videoAlias}/tenant-grants`,{headers:{'X-CSRF-Token':sessionFacts.csrf,Origin:origin},data:{tenants:[tenant]}})).status(),200);
+    const videoFacts=async()=>JSON.parse(await (await page.request.get(new URL(process.env.RELAY_CONSOLE_UPSTREAM).origin+'/test/facts',{headers:{Authorization:'Bearer controlled-console-upstream'}})).text());
+    const videoHash=createHash('sha256').update('controlled-video-artifact-mp4-bytes-for-journey').digest('hex');
+    stage=`video-page-empty-${width}`;await pressNav('视频任务');
+    await page.locator('#content').getByText('当前范围暂无数据').waitFor();
+    assert.equal(await page.getByLabel('视频模型').isEnabled(),true);
+    const videoOptions=await page.locator('#video-model option').evaluateAll(values=>values.map(value=>value.value));
+    assert.ok(videoOptions.includes(videoAlias));
+    diagnostics.video_page_ready=true;
+    stage=`video-submit-text-${width}`;
+    await page.locator('#video-prompt').fill('controlled video prompt');
+    await page.getByLabel('时长秒（4–15，可留空）').fill('6');
+    await page.locator('#video-resolution').selectOption('768P');
+    const videoSubmitted=page.waitForResponse(response=>new URL(response.url()).pathname==='/admin/api/video-tasks'&&response.request().method()==='POST');
+    await page.getByRole('button',{name:'提交视频任务',exact:true}).click();
+    assert.equal((await videoSubmitted).status(),200);
+    const firstVideoRow=page.locator('[data-video-task-id]').first();
+    await firstVideoRow.waitFor();
+    // 排队/处理中可见且与终态措辞区分（AC-6.1）。
+    await page.locator('[data-video-state="queued"],[data-video-state="running"],[data-video-state="succeeded"]').first().waitFor();
+    const firstTaskId=await firstVideoRow.getAttribute('data-video-task-id');
+    diagnostics.video_first_task=firstTaskId;
+    stage=`video-duplicate-${width}`;
+    // 同内容再次提交复用同一操作标识：至多一个厂商任务（AC-4.1/4.3）。
+    await page.getByRole('button',{name:'提交视频任务',exact:true}).click();
+    await page.waitForTimeout(600);
+    assert.equal(await page.locator('[data-video-task-id]').count(),1);
+    assert.equal((await videoFacts()).video_creates,1);
+    stage=`video-fee-unknown-${width}`;
+    assert.equal(await firstVideoRow.locator('[data-video-fee]').textContent(),'未知');
+    await page.screenshot({path:`test-results/videos-queued-${width}.png`,fullPage:true});
+    stage=`video-success-${width}`;
+    await page.locator(`[data-video-task-id="${firstTaskId}"] [data-video-state="succeeded"]`).waitFor({timeout:60000});
+    diagnostics.video_first_succeeded=true;
+    stage=`video-preview-download-${width}`;
+    await firstVideoRow.getByRole('button',{name:'查看',exact:true}).click();
+    await page.locator('#detail[open]').waitFor({state:'visible'});
+    assert.ok((await page.locator('#detail-content').textContent()).includes('厂商任务 ID'));
+    await page.locator('#detail-content [data-video-fee]').first().waitFor();
+    assert.equal(await page.locator('#detail-content [data-video-fee]').first().textContent(),'未知');
+    await page.getByRole('button',{name:'预览',exact:true}).click();
+    await page.locator('#video-artifact-player:not([hidden])').waitFor();
+    const previewSrc=await page.locator('#video-artifact-player').getAttribute('src');
+    assert.ok(previewSrc&&previewSrc.startsWith('blob:'),'preview uses an in-memory blob source');
+    // 预览仅断言内存 blob 源与元素可见；字节一致性（AC-7.3）由下载字节
+    // 重算 sha256 断言——两者同源同一产物端点。
+    assert.equal(await page.locator('#video-artifact-player').isVisible(),true);
+    const [videoDownload]=await Promise.all([page.waitForEvent('download'),page.getByRole('button',{name:'下载视频',exact:true}).click()]);
+    assert.equal(videoDownload.suggestedFilename(),`${videoAlias}-${firstTaskId.slice(0,8)}.mp4`);
+    const downloadBytes=await (await import('node:fs/promises')).readFile(await videoDownload.path());
+    assert.equal(createHash('sha256').update(downloadBytes).digest('hex'),videoHash);
+    diagnostics.video_artifact_byte_identity=true;
+    await page.getByRole('button',{name:'关闭详情',exact:true}).click();
+    await page.locator('#detail').waitFor({state:'hidden'});
+    stage=`video-first-frame-${width}`;
+    await page.locator('#video-image').setInputFiles({name:'first-frame.png',mimeType:'image/png',buffer:makePng(320,300)});
+    await page.locator('#content').getByText('已上传首帧').waitFor();
+    await page.screenshot({path:`test-results/videos-first-frame-form-${width}.png`,fullPage:true});
+    await page.locator('#video-prompt').fill('controlled first frame prompt');
+    const frameSubmitted=page.waitForResponse(response=>new URL(response.url()).pathname==='/admin/api/video-tasks'&&response.request().method()==='POST');
+    await page.getByRole('button',{name:'提交视频任务',exact:true}).click();
+    assert.equal((await frameSubmitted).status(),200);
+    // 列表新→旧：首帧任务是最新行（first）。
+    await page.locator('[data-video-task-id]').first().locator('[data-video-state="succeeded"]').waitFor({timeout:60000});
+    const frameTaskId=await page.locator('[data-video-task-id]').first().getAttribute('data-video-task-id');
+    await page.locator(`[data-video-task-id="${frameTaskId}"]`).getByRole('button',{name:'查看',exact:true}).click();
+    await page.locator('#detail[open]').waitFor({state:'visible'});
+    const frameDetailText=await page.locator('#detail-content').textContent();
+    assert.ok(frameDetailText.includes('首帧图生视频'),'input type visible in detail');
+    // 详情抽屉由列表行渲染；「刷新详情」重新经授权 GET 拉取最新事实。
+    const frameDetailReceipt=page.waitForResponse(response=>new URL(response.url()).pathname===`/admin/api/video-tasks/${frameTaskId}`&&response.request().method()==='GET');
+    await page.getByRole('button',{name:'刷新详情',exact:true}).click();
+    assert.equal((await frameDetailReceipt).status(),200);
+    await page.getByRole('button',{name:'关闭详情',exact:true}).click();
+    diagnostics.video_first_frame_journey=true;
+    stage=`video-invalid-image-${width}`;
+    await page.locator('#video-image').setInputFiles({name:'tiny.png',mimeType:'image/png',buffer:makePng(100,100)});
+    await page.locator('[data-video-form-error]').waitFor();
+    assert.ok((await page.locator('[data-video-form-error]').textContent()).includes('图片尺寸无效'));
+    assert.equal((await videoFacts()).video_creates,2);
+    diagnostics.video_invalid_image_rejected=true;
+    stage=`video-failure-${width}`;
+    await page.locator('#video-prompt').fill('controlled rejected prompt');
+    const rejectedSubmitted=page.waitForResponse(response=>new URL(response.url()).pathname==='/admin/api/video-tasks'&&response.request().method()==='POST');
+    await page.getByRole('button',{name:'提交视频任务',exact:true}).click();
+    assert.equal((await rejectedSubmitted).status(),200);
+    const rejectedRow=page.locator('[data-video-state="failed"]').first();
+    await rejectedRow.waitFor();
+    const rejectedTaskId=await page.locator('[data-video-task-id]').filter({has:rejectedRow}).getAttribute('data-video-task-id');
+    await page.locator(`[data-video-task-id="${rejectedTaskId}"]`).getByRole('button',{name:'查看',exact:true}).click();
+    await page.locator('#detail[open]').waitFor({state:'visible'});
+    const failureText=await page.locator('#detail-content').textContent();
+    assert.ok(failureText.includes('供应商判定内容敏感'),'failure reason mapped');
+    assert.ok(failureText.includes('修改提示词或更换图片'),'correction path shown');
+    stage=`video-correction-${width}`;
+    const refillReceipt=page.waitForResponse(response=>new URL(response.url()).pathname===`/admin/api/video-tasks/${rejectedTaskId}`&&response.request().method()==='GET');
+    await page.getByRole('button',{name:'按此任务重新填写',exact:true}).click();
+    assert.equal((await refillReceipt).status(),200);
+    await page.locator('#detail').waitFor({state:'hidden'});
+    await page.waitForFunction(()=>document.getElementById('video-prompt')?.value==='controlled rejected prompt');
+    await page.locator('#video-prompt').fill('controlled corrected prompt');
+    const correctedSubmitted=page.waitForResponse(response=>new URL(response.url()).pathname==='/admin/api/video-tasks'&&response.request().method()==='POST');
+    await page.getByRole('button',{name:'提交视频任务',exact:true}).click();
+    assert.equal((await correctedSubmitted).status(),200);
+    await page.locator('[data-video-task-id]').nth(3).waitFor();
+    // 四次厂商创建：文生、首帧、被拒提交、纠正后重提；同操作重放不重复计数。
+    assert.equal((await videoFacts()).video_creates,4);
+    diagnostics.video_correction_new_operation=true;
+    stage=`video-refresh-readback-${width}`;
+    await page.reload();
+    await page.locator('#workspace').waitFor({state:'visible'});
+    await pressNav('视频任务');
+    await page.locator(`[data-video-task-id="${firstTaskId}"]`).waitFor();
+    assert.equal(await page.locator('[data-video-task-id]').count(),4);
+    diagnostics.video_refresh_readback=true;
+    await page.screenshot({path:`test-results/videos-${width}.png`,fullPage:true});
     stage=`quota-${width}`;await pressNav('配额与预算');await page.getByRole('button',{name:'调整租户限额'}).click();await page.getByLabel('本周期次数').fill('3');await save(page,`/admin/api/tenants/${tenant}/limits`,'PUT',200);await pressNav('调用测试');await page.getByLabel('应用API Key（不会保存）').fill(issued.key);await page.locator('#call-model').selectOption('model-'+width);await page.getByLabel('消息',{exact:true}).fill('second controlled input');const denied=page.waitForResponse(response=>new URL(response.url()).pathname==='/v1/chat/completions');await page.getByRole('button',{name:'发送',exact:true}).click();assert.equal((await denied).status(),429);await page.locator('#call-output').getByText('本周期调用次数已用尽').waitFor();diagnostics.playground_limit_reason=true;
-    stage=`all-pages-${width}`;for(const title of ['工作台','模型托管','供应商与服务','API Keys','租户与成员','配额与预算','用量分析','定价与账单','调用日志','调用测试']){await pressNav(title);assert.equal(await page.locator('h1:visible').count(),1);assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));}
+    stage=`all-pages-${width}`;for(const title of ['工作台','模型托管','供应商与服务','调用测试','视频任务','API Keys','租户与成员','配额与预算','用量分析','定价与账单','调用日志']){await pressNav(title);assert.equal(await page.locator('h1:visible').count(),1);assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));}
     stage=`keyboard-navigation-${width}`;await pressNav('API Keys');await keyboardJourney(page,width);
-    stage=`secret-free-screenshot-${width}`;assert.ok(await page.evaluate(()=>[...document.querySelectorAll('.secret,input[type=password]')].every(input=>input.value==='')));await page.screenshot({path:`test-results/console-${width}.png`,fullPage:true});await page.getByRole('button',{name:'退出',exact:true}).click();await page.locator('#login-panel').waitFor({state:'visible'});assert.ok(await page.evaluate(()=>[...document.querySelectorAll('.secret,input[type=password]')].every(input=>input.value==='')));await context.close();console.log(JSON.stringify({suite:'console-real-go-ui',width,result:'passed',provider:'controlled_http_not_supplier',coverage:'ten-pages + keys list search filter and clear recovery + scoped issuance/call/ledger/limit rejection + dialog keyboard + secret cleanup + playground multi-turn streaming context usage refresh-clear and recovery'}));
+    stage=`secret-free-screenshot-${width}`;assert.ok(await page.evaluate(()=>[...document.querySelectorAll('.secret,input[type=password]')].every(input=>input.value==='')));await page.screenshot({path:`test-results/console-${width}.png`,fullPage:true});await page.getByRole('button',{name:'退出',exact:true}).click();await page.locator('#login-panel').waitFor({state:'visible'});assert.ok(await page.evaluate(()=>[...document.querySelectorAll('.secret,input[type=password]')].every(input=>input.value==='')));await context.close();console.log(JSON.stringify({suite:'console-real-go-ui',width,result:'passed',provider:'controlled_http_not_supplier',coverage:'eleven-pages + video text/first-frame submit idempotent-success-preview-download-failure-correction-refresh + keys list search filter and clear recovery + scoped issuance/call/ledger/limit rejection + dialog keyboard + secret cleanup + playground multi-turn streaming context usage refresh-clear and recovery'}));
   }
 } catch(error) {const errorKind=error.message?.includes('strict mode violation')?'ambiguous_locator':error.name==='TimeoutError'?'timeout':error.name==='AssertionError'?'assertion':'other';const errorName=['TimeoutError','AssertionError','Error'].includes(error.name)?error.name:'Other';let snapshot={snapshot_available:false};if(activePage)try{snapshot={snapshot_available:true,...await consoleSnapshot(activePage)};}catch{}console.error(JSON.stringify({suite:'console-real-go-ui',stage,result:'failed',error_name:errorName,error_kind:errorKind,error_text:String(error.message??'').slice(0,400),...diagnostics,...snapshot}));process.exitCode=1;} finally {await browser.close();}

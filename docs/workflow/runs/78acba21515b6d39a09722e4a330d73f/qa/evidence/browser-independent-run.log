@@ -1,0 +1,9 @@
+# QA 独立受控浏览器验证（平台「项目浏览器测试」default 范围，单次）
+- 时间：2026-12-01T22:58:37Z 起，66310 ms，exit_code=0
+- 一进程顺序 1280→1440→390；每视口三套套件全部 passed：
+  console-editor-interruption / console-faults（4 用例）/ console-real-go-ui
+- console-real-go-ui coverage：eleven-pages + video text/first-frame submit
+  idempotent-success-preview-download-failure-correction-refresh（真实 Go 服务 +
+  隔离受控回环上游，provider=controlled_http_not_supplier，schema=6，video_poll=1s）
+- 结论：视频旅程全绿且正常退出——执行 5 记录的 worker 挂起缺陷的修复（stop 先
+  cancel 再 Wait 再关库）在真实服务旅程中复验成立，无挂起、无残留进程等待。

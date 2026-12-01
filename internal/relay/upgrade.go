@@ -101,6 +101,11 @@ func validateStorage(db *sql.DB, version int) error {
 			return err
 		}
 	}
+	if version >= 6 {
+		if err := validateVideoSchema(transaction); err != nil {
+			return err
+		}
+	}
 	if version >= 2 {
 		if err := routingExtension(transaction, false); err != nil {
 			return err
@@ -110,7 +115,8 @@ func validateStorage(db *sql.DB, version int) error {
 }
 
 // validateModelKinds verifies the schema 5 capability column: every alias
-// carries a kind inside the endpoint contract domain.
+// carries a kind inside the endpoint contract domain. Schema 6 widens the
+// domain with the video capability.
 func validateModelKinds(transaction *sql.Tx) error {
 	rows, err := transaction.Query("SELECT alias,enabled,revision,legacy_remote_model,kind FROM models LIMIT 0")
 	if err != nil {
@@ -118,7 +124,7 @@ func validateModelKinds(transaction *sql.Tx) error {
 	}
 	rows.Close()
 	var foreign int
-	if err := transaction.QueryRow("SELECT count(*) FROM models WHERE kind NOT IN('chat','embeddings')").Scan(&foreign); err != nil || foreign != 0 {
+	if err := transaction.QueryRow("SELECT count(*) FROM models WHERE kind NOT IN('chat','embeddings','video')").Scan(&foreign); err != nil || foreign != 0 {
 		return errors.New("model kind domain invalid")
 	}
 	return nil
@@ -137,12 +143,12 @@ func UpgradeConsole(directory, keyFile, output string) (UpgradeResult, error) {
 	if err != nil {
 		return UpgradeResult{}, err
 	}
-	return upgradeToAt(location, output, 5)
+	return upgradeToAt(location, output, 6)
 }
 
 // UpgradeConsoleAt upgrades an installation at an already resolved location.
 func UpgradeConsoleAt(location Location, output string) (UpgradeResult, error) {
-	return upgradeToAt(location, output, 5)
+	return upgradeToAt(location, output, 6)
 }
 
 func upgradeToAt(location Location, output string, target int) (UpgradeResult, error) {
@@ -168,12 +174,24 @@ func upgradeToAt(location Location, output string, target int) (UpgradeResult, e
 	if err = backupLockedAt(location, output); err != nil {
 		return UpgradeResult{}, errors.New("upgrade backup failed; no migration performed")
 	}
+	// The schema 6 rebuild renames the models table. SQLite only rewrites
+	// child REFERENCES clauses on rename when foreign keys are enabled, and
+	// the pragma cannot be switched inside a transaction, so it is toggled on
+	// the store's single connection before the migration transaction opens
+	// and restored after the commit. Every failure path closes the store,
+	// which discards the connection-level pragma with it.
+	from := store.Schema
+	foreignKeysOff := from < 6 && target >= 6
+	if foreignKeysOff {
+		if _, err = store.DB.Exec("PRAGMA foreign_keys=OFF"); err != nil {
+			return UpgradeResult{}, errors.New("upgrade foreign key preparation failed")
+		}
+	}
 	transaction, err := store.DB.Begin()
 	if err != nil {
 		return UpgradeResult{}, errors.New("upgrade transaction failed")
 	}
 	defer transaction.Rollback()
-	from := store.Schema
 	if from == 1 {
 		var address string
 		var encrypted []byte
@@ -241,7 +259,7 @@ func upgradeToAt(location Location, output string, target int) (UpgradeResult, e
 			return UpgradeResult{}, err
 		}
 	}
-	if target >= 5 {
+	if target >= 5 && from < 5 {
 		if _, err := transaction.Exec(modelsKindUpgrade); err != nil {
 			return UpgradeResult{}, errors.New("model kind migration failed; source retained")
 		}
@@ -249,6 +267,20 @@ func upgradeToAt(location Location, output string, target int) (UpgradeResult, e
 			return UpgradeResult{}, err
 		}
 		if err := validateModelKinds(transaction); err != nil {
+			return UpgradeResult{}, err
+		}
+	}
+	if target >= 6 && from < 6 {
+		if err := rebuildModelsForVideo(transaction); err != nil {
+			return UpgradeResult{}, fmt.Errorf("video kind migration failed; source retained: %w", err)
+		}
+		if err := createVideoSchema(transaction); err != nil {
+			return UpgradeResult{}, fmt.Errorf("video schema migration failed; source retained: %w", err)
+		}
+		if _, err := transaction.Exec("UPDATE meta SET version=6"); err != nil {
+			return UpgradeResult{}, err
+		}
+		if err := validateVideoSchema(transaction); err != nil {
 			return UpgradeResult{}, err
 		}
 	}
@@ -262,6 +294,11 @@ func upgradeToAt(location Location, output string, target int) (UpgradeResult, e
 	}
 	if err = transaction.Commit(); err != nil {
 		return UpgradeResult{}, errors.New("upgrade commit failed")
+	}
+	if foreignKeysOff {
+		if _, err := store.DB.Exec("PRAGMA foreign_keys=ON"); err != nil {
+			return UpgradeResult{}, errors.New("upgrade foreign key restoration failed")
+		}
 	}
 	return UpgradeResult{Result: "migrated", FromSchema: from, Schema: target}, nil
 }

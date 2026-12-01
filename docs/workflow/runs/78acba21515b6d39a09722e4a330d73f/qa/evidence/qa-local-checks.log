@@ -1,0 +1,34 @@
+# QA 独立本地检查实录（节点 qa，执行 21）
+- 时间：2026-12-01T23:03:00Z（UTC）
+- 树哈希：$( 2>/dev/null; GOCACHE=/tmp/claude-501/gocache-qa go run ./tests/evidence 2>/dev/null | tail -1)
+- 沙箱限制：本执行环境禁止本地端口绑定（bind EPERM），监听类用例交宿主固定回归/浏览器工具；下列检查无监听依赖
+
+## 1) go test -race -count=1 ./tests/verify（选测器维护面，含 uncapped/PROGRESS/显式取消回归）
+ok  	model-relay/tests/verify	43.190s
+
+## 2) go test -race -count=1 ./internal/relay -run TestVideo -parallel=4（视频用例聚焦）
+--- PASS: TestVideoRestartConservation (4.00s)
+--- PASS: TestVideoWorkerLifecycle (2.76s)
+--- PASS: TestVideoStorageOwnershipContract (0.00s)
+--- PASS: TestVideoSchemaSixMigrationConservesData (1.52s)
+--- PASS: TestVideoSchemaFiveGates (3.03s)
+--- PASS: TestVideoFirstFrameJourneyAndInputValidation (3.35s)
+--- PASS: TestVideoMultipartContract (3.77s)
+--- PASS: TestVideoCreateSurvivesClientDisconnect (3.18s)
+--- PASS: TestVideoWorkerShutdownInterruptKeepsState (3.10s)
+--- PASS: TestVideoFreshInstallAndKindGates (3.27s)
+--- PASS: TestVideoFailureMappingRestartAndPollSemantics (4.89s)
+--- PASS: TestVideoTextJourneyIdempotencyArtifactAndFees (3.28s)
+--- PASS: TestVideoTenantIsolation (6.32s)
+PASS
+ok  	model-relay/internal/relay	18.052s
+
+## 3) go test ./tests/realprovider -run TestRealProviderVideo（AC-12 无凭据 Blocked 口径）
+    realprovider_test.go:495: real provider video references not provided (missing PROVIDER_VIDEO_BASE_URL, PROVIDER_VIDEO_TOKEN, PROVIDER_VIDEO_T2V_MODEL, PROVIDER_VIDEO_I2V_MODEL); real video integration stays Blocked per AC-12.2
+--- SKIP: TestRealProviderVideo (0.00s)
+PASS
+ok  	model-relay/tests/realprovider	0.505s
+
+## 4) 根目录构建产物卫生
+ls: browser: No such file or directory
+untracked entries: 11

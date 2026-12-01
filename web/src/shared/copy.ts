@@ -1,10 +1,11 @@
-export type Page = 'overview' | 'models' | 'services' | 'playground' | 'keys' | 'tenants' | 'limits' | 'usage' | 'billing' | 'records';
+export type Page = 'overview' | 'models' | 'services' | 'playground' | 'videos' | 'keys' | 'tenants' | 'limits' | 'usage' | 'billing' | 'records';
 
 export const PAGES: Record<Page, { title: string; description: string }> = {
   overview: { title: '工作台', description: '真实调用、已确认费用与待确认风险。' },
   models: { title: '模型托管', description: '公共模型、路由候选、租户授权与能力边界。' },
   services: { title: '供应商与服务', description: '接入已有端点，核验当前配置；不部署GPU算力。' },
   playground: { title: '调用测试', description: '仅使用应用Key，普通与SSE调用均保留同一Request ID。' },
+  videos: { title: '视频任务', description: '发起文生视频或首帧图生视频；任务状态、预览与下载跨刷新保持。' },
   keys: { title: 'API Keys', description: '稳定应用身份、一次性秘密、诊断成员与共享额度。' },
   tenants: { title: '租户与成员', description: '真实邀请、人员角色、成员退出与租户暂停。' },
   limits: { title: '配额与预算', description: '次数、RPM、TPM、并发与费用独立生效；空值表示无限，0表示拒绝。' },
@@ -13,7 +14,7 @@ export const PAGES: Record<Page, { title: string; description: string }> = {
   records: { title: '调用日志', description: '同Request ID追踪多尝试、价格快照、拒绝和费用核对。' },
 };
 
-export const PAGE_ORDER: Page[] = ['overview', 'models', 'services', 'playground', 'keys', 'tenants', 'limits', 'usage', 'billing', 'records'];
+export const PAGE_ORDER: Page[] = ['overview', 'models', 'services', 'playground', 'videos', 'keys', 'tenants', 'limits', 'usage', 'billing', 'records'];
 
 export const COPY = {
   loading: '正在读取当前范围…',

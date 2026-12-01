@@ -464,11 +464,13 @@ func (server *Server) routeModels(writer http.ResponseWriter, request *http.Requ
 		failure(writer, 400, "invalid_routing_strategy", "")
 		return
 	}
-	if input.Kind != nil && *input.Kind != endpointChat && *input.Kind != endpointEmbeddings {
+	if input.Kind != nil && *input.Kind != endpointChat && *input.Kind != endpointEmbeddings && *input.Kind != endpointVideo {
 		failure(writer, 400, "invalid_model_kind", "")
 		return
 	}
-	if input.Kind != nil && server.Store.Schema < 5 {
+	// The video capability needs the schema 6 kind domain (the level is owned
+	// by video_policy.go); chat/embeddings keep their schema 5 gate.
+	if input.Kind != nil && (server.Store.Schema < 5 || (*input.Kind == endpointVideo && server.Store.Schema < videoKindSchema)) {
 		failure(writer, 400, "invalid_model_kind", "")
 		return
 	}

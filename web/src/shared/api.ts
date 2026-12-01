@@ -105,6 +105,33 @@ export class ApiClient {
     }
   }
 
+  // upload posts a business-neutral multipart payload (for example a video
+  // first-frame image). The CSRF header and epoch pinning follow request();
+  // the response body parses like any management JSON reply.
+  async upload(path: string, form: FormData, operation?: string): Promise<any> {
+    const epoch = this.epoch;
+    const user = this.scope.user();
+    const headers: Record<string, string> = { 'X-CSRF-Token': this.scope.csrf() };
+    if (operation) headers['Idempotency-Key'] = operation;
+    const response = await this.requestRaw(path, { method: 'POST', headers, body: form });
+    const text = await response.text();
+    let value: any = {};
+    if (text) {
+      try {
+        value = JSON.parse(text);
+      } catch {
+        value = {};
+      }
+    }
+    if (epoch !== this.epoch || user !== this.scope.user()) throw new StaleScopeError();
+    if (!response.ok) {
+      if (response.status === 401) this.scope.onUnauthorized();
+      if (response.status === 403) this.scope.onForbidden();
+      throw new ConsoleError(value?.error?.code ?? 'invalid_request', response.status);
+    }
+    return value;
+  }
+
   async download(path: string): Promise<Blob> {
     const epoch = this.epoch;
     const response = await this.requestRaw(path, { method: 'GET' });

@@ -1,0 +1,36 @@
+# 架构审查响应（执行 10）本地定向验证实录
+日期 2026-12-01T21:05:00Z；GOCACHE=workspace .gocache；沙箱禁本地 bind，全量组交固定回归
+
+## 1 gofmt（应为空）
+gofmt_exit=0
+
+## 2 go build ./...
+build_exit=0
+
+## 3 go vet（relay / cmd / tests/browser）
+vet_exit=0
+
+## 4 go test -race ./internal/relay -run TestVideo
+ok  	model-relay/internal/relay	16.515s
+
+## 5 go test -race ./internal/relay -run 'TestVideo|TestMigration|TestSchema|TestUpgrade'
+ok  	model-relay/internal/relay	17.220s
+
+## 6 go test ./cmd/model-relay -run '...Contract'（含新增 serve 接线契约）
+ok  	model-relay/cmd/model-relay	3.090s
+
+## 7 变异校验 1：删去 main.go 的 StopVideoWorker 收尾 → 新契约测试必须 FAIL
+FAIL
+FAIL	model-relay/cmd/model-relay	0.481s
+FAIL
+ok  	model-relay/cmd/model-relay	0.438s
+
+## 8 变异校验 2：cadence 忽略 interval 覆盖 → TestVideoWorkerLifecycle 必须 FAIL
+FAIL
+FAIL	model-relay/internal/relay	0.750s
+FAIL
+ok  	model-relay/internal/relay	0.806s
+
+## 9 变异后恢复核验
+ cmd/model-relay/main.go | 12 +++++++++---
+ 1 file changed, 9 insertions(+), 3 deletions(-)

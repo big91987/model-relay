@@ -214,13 +214,13 @@ func InitConsole(directory, keyFile string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return initSchemaAt(location, 5)
+	return initSchemaAt(location, 6)
 }
 
 // InitConsoleAt initializes an installation at an already resolved location.
 // Custom locations must point at a database file that does not exist yet.
 func InitConsoleAt(location Location) (string, error) {
-	return initSchemaAt(location, 5)
+	return initSchemaAt(location, 6)
 }
 
 func initSchemaAt(location Location, version int) (string, error) {
@@ -297,6 +297,17 @@ func initSchemaAt(location Location, version int) (string, error) {
 		cleanup()
 		return "", err
 	}
+	// Schema 6 rebuilds the models table; the rename inside the rebuild must
+	// not rewrite child REFERENCES clauses, so connection-level foreign keys
+	// stay off for the whole initialization transaction. The database is empty
+	// during creation, and foreign_key_check runs after the commit below.
+	if version >= 6 {
+		if _, err = db.Exec("PRAGMA foreign_keys=OFF"); err != nil {
+			db.Close()
+			cleanup()
+			return "", err
+		}
+	}
 	transaction, err := db.Begin()
 	if err != nil {
 		db.Close()
@@ -352,6 +363,20 @@ func initSchemaAt(location Location, version int) (string, error) {
 			return "", err
 		}
 	}
+	if version >= 6 {
+		if err = rebuildModelsForVideo(transaction); err != nil {
+			transaction.Rollback()
+			db.Close()
+			cleanup()
+			return "", err
+		}
+		if err = createVideoSchema(transaction); err != nil {
+			transaction.Rollback()
+			db.Close()
+			cleanup()
+			return "", err
+		}
+	}
 	if err = routingExtension(transaction, true); err != nil {
 		transaction.Rollback()
 		db.Close()
@@ -362,6 +387,29 @@ func initSchemaAt(location Location, version int) (string, error) {
 		db.Close()
 		cleanup()
 		return "", err
+	}
+	if version >= 6 {
+		// Restore the connection contract and prove the rebuild kept the
+		// foreign-key graph consistent before the database is published.
+		if _, err = db.Exec("PRAGMA foreign_keys=ON"); err != nil {
+			db.Close()
+			cleanup()
+			return "", err
+		}
+		rows, err := db.Query("PRAGMA foreign_key_check")
+		if err != nil {
+			db.Close()
+			cleanup()
+			return "", errors.New("database foreign key check failed")
+		}
+		violated := rows.Next()
+		err = rows.Err()
+		rows.Close()
+		if violated || err != nil {
+			db.Close()
+			cleanup()
+			return "", errors.New("database foreign key check failed")
+		}
 	}
 	var integrityResult string
 	if err = db.QueryRow("PRAGMA integrity_check").Scan(&integrityResult); err != nil || integrityResult != "ok" {
@@ -467,7 +515,7 @@ func openLocation(location Location, allowLegacy bool) (*Store, error) {
 	}
 	var version int
 	var sentinel []byte
-	if err = db.QueryRow("SELECT version,sentinel FROM meta").Scan(&version, &sentinel); err != nil || (version != 1 && version != 2 && version != 3 && version != 4 && version != 5) {
+	if err = db.QueryRow("SELECT version,sentinel FROM meta").Scan(&version, &sentinel); err != nil || (version != 1 && version != 2 && version != 3 && version != 4 && version != 5 && version != 6) {
 		store.Close()
 		return nil, errors.New("unsupported or invalid database version")
 	}
@@ -502,6 +550,12 @@ func openLocation(location Location, allowLegacy bool) (*Store, error) {
 	}
 	if version >= 3 {
 		if err = store.recoverConsole(); err != nil {
+			store.Close()
+			return nil, err
+		}
+	}
+	if version >= 6 {
+		if err = store.recoverVideoTasks(); err != nil {
 			store.Close()
 			return nil, err
 		}

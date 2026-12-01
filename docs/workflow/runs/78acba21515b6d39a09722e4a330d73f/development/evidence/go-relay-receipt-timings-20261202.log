@@ -1,0 +1,48 @@
+# go-relay 固定回归耗时摘录（研发执行 16 汇总，2026-12-02）
+# 来源：本工作区既有回执 test-results/verification/*/verify.log 与 state.json（原样读取，未改动）
+# go-relay 命令：go test -race -count=1 ./internal/relay -parallel=4；预算 600000ms（tests/change-rules.json 固定口径，未改动）
+
+== 回执 20261201T201559Z-2653280963（232 文件树） gate_exit=1
+COMMAND_START stage=go-relay: go test -race -count=1 ./internal/relay -parallel=4 started_utc=2026-12-01T20:19:04.494896Z budget_ms=599999
+COMMAND_END   stage=go-relay: go test -race -count=1 ./internal/relay -parallel=4 exit=0 cancelled=false execute_ms=521224
+GATE_END exit=1 failed_commands=2（该轮失败在 full-quick 的 browser-quick 与 go-tests-browser，与本组无关，已于执行 14 修复）
+
+== 回执 20261201T204237Z-1511147588（232 文件树） gate_exit=0
+COMMAND_START stage=go-relay: ... started_utc=2026-12-01T20:46:21.156505Z budget_ms=599999
+COMMAND_END   stage=go-relay: ... exit=0 cancelled=false execute_ms=504432
+GATE_END exit=0 cancelled=false failed_commands=0
+
+== 回执 20261201T210813Z-2539063931（232 文件树，working_tree_sha256=3a08aa1d…） gate_exit=0
+COMMAND_START stage=go-relay: ... started_utc=2026-12-01T21:11:40.165461Z budget_ms=599999
+COMMAND_END   stage=go-relay: ... exit=0 cancelled=false execute_ms=513096
+GATE_END exit=0 cancelled=false failed_commands=0
+
+== 回执 20261201T214243Z-1890428956（233 文件树，working_tree_sha256=608ef113…，当前候选） gate_exit=1
+COMMAND_START stage=go-relay: ... started_utc=2026-12-01T21:46:17.810362Z budget_ms=599999
+COMMAND_END   stage=go-relay: ... exit=-1 cancelled=true execute_ms=600005 group_check_ms=66
+GATE_END exit=1 failed_commands=1 FAILED: change selection commands failed: go-relay
+（go-relay 阶段无任何 FAIL 输出——预算取消，非测试失败）
+
+# 树差异：21:08 绿回执 232 文件（架构返工二轮之前，无 video_store.go）；
+# 21:42 取消回执 233 文件（含 video_store.go，即执行 14 交接的当前候选）。
+# 基线结论：go-relay 504–521s / 预算 600s，原始利用率 84–87%。
+# 宿主负载取样：2026-12-01T21:59Z（取消后 3 分钟，宿主 CST=UTC+8 的 05:59）
+#   uptime → load averages: 36.56 38.58 29.73（15min 均值恰好覆盖 go-relay 窗口 21:46–21:56Z）
+# 本地最小复现：GOCACHE=$TMPDIR 全量 -race -parallel=4 -v → 355.706s 正常收官，
+#   183 顶层用例 = 117 通过 + 51 失败（全部 127.0.0.1:0 bind EPERM 沙箱限制）+ 15 跳过（embeddings ActualHTTP 沙箱自跳 + clock worker），
+#   0 panic / 0 超时 / 0 goroutine dump → 无挂起。原始实录 go-relay-local-timing-20261202T0559Z.log。
+
+== 回执 20261201T221005Z-2267361643（233 文件树，working_tree_sha256=608ef113…，与上行同一候选零变更重跑） gate_exit=1
+（研发执行 18 追记，2026-12-02；command_revision 45）
+COMMAND_START stage=go-relay: go test -race -count=1 ./internal/relay -parallel=4 started_utc=2026-12-01T22:14:11.671054Z budget_ms=599999
+COMMAND_END   stage=go-relay: go test -race -count=1 ./internal/relay -parallel=4 exit=-1 cancelled=true execute_ms=600006 group_check_ms=87
+（verify.log 第 403–405 行 START/END 之间无任何输出；全日志 0 条 `--- FAIL` 断言，非测试失败）
+同轮其余组均绿：full-quick `make verify-quick-gates` exit=0 execute_ms=223699（三视口 console+video 旅程通过）；go-tests-browser exit=0 execute_ms=21406。
+GATE_END exit=1 cancelled=false failed_commands=1 FAILED: change selection commands failed: go-relay
+回执完整性：本地 verify.log 实算 sha256=23c2c12aca3764ccc27f9dda6d4e1491c3a22fe913902cbff50d6caefb3489cf，与 Connector 回执 log_sha256 一致；
+source_unchanged=true、candidate_unchanged=true，source_before/after working_tree_sha256 均为 608ef113…。
+宿主负载取样：2026-12-01T22:25Z（取消后 1 分钟）uptime → load averages: 30.29 28.93 26.40（15min 均值覆盖 go-relay 窗口 22:14–22:24Z）。
+
+# 连续两次取消对比：回执 214243Z（execute_ms=600005）与 221005Z（execute_ms=600006）为同一候选树（608ef113…），
+# 均在 600s 预算整点 cancelled=true 且无 FAIL 输出；两次负载取样（21:59Z：36.56/38.58/29.73；22:25Z：30.29/28.93/26.40）均为高负载窗口。
+# 结论：go-relay 预算（600s）vs 宿主负载匹配问题成立，按 implementation.md §10.5.3 约定交维护方裁定；研发侧不再第三次复跑固定门户。

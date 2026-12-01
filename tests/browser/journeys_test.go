@@ -200,6 +200,30 @@ func TestContinuousUpstreamRelayHTTP(test *testing.T) {
 	}
 }
 
+// TestVideoFixtureResetsBetweenWidths pins the per-width fixture reset: the
+// console journey serves every viewport in one process over one upstream, so
+// a leaked counter makes the second width's strict video_creates==1 read the
+// first width's calls (fixed regression 2026-12-01: 1440 read 5 after 1280
+// finished with 4). The all-width call site itself is exercised by
+// browser-quick (`go run ./tests/browser -quick`).
+func TestVideoFixtureResetsBetweenWidths(test *testing.T) {
+	videoCreates.Store(4)
+	videoOrder.Store(4)
+	turnMutex.Lock()
+	videoTasks["fixture-task-4"] = &videoTask{states: []string{"queued", "running", "succeeded"}, queryHits: 2}
+	turnMutex.Unlock()
+	resetVideoFixture()
+	if videoCreates.Load() != 0 || videoOrder.Load() != 0 {
+		test.Fatal("video fixture counters survived the viewport boundary")
+	}
+	turnMutex.Lock()
+	remaining := len(videoTasks)
+	turnMutex.Unlock()
+	if remaining != 0 {
+		test.Fatal("video fixture tasks survived the viewport boundary")
+	}
+}
+
 func TestSelfHostedControlledHTTPBoundary(test *testing.T) {
 	var dispatched atomic.Int64
 	server := httptest.NewServer(selfHostedUpstream(&dispatched))
