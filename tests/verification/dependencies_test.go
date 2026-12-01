@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-const lockedInstall = "npm ci --ignore-scripts --omit=optional --no-audit --no-fund --cache .cache/npm"
+const lockedInstall = "npm ci --ignore-scripts --no-audit --no-fund --cache .cache/npm"
 
 func TestCleanVerificationDependencyOrder(t *testing.T) {
 	makefile, err := os.ReadFile("../../Makefile")
@@ -49,6 +49,14 @@ func TestCleanVerificationDependencyOrder(t *testing.T) {
 			if install < 0 || consume < 0 || install > consume {
 				t.Fatalf("locked dependencies must precede %s in clean %s plan:\n%s", consumer, target, plan)
 			}
+			if strings.Contains(plan, "--omit=optional") {
+				t.Error("platform binaries are optionalDependencies and must not be omitted")
+			}
+			if target == "browser" {
+				if strings.Index(plan, "node web/scripts/console-build.mjs") < 0 || strings.Index(plan, "node web/scripts/console-build.mjs") > consume {
+					t.Error("browser journeys require the console build and embedded assets")
+				}
+			}
 			if target == "verify" {
 				if !strings.Contains(plan, "go test -race -count=1 -v ./... -parallel=4") {
 					t.Error("isolated fixture concurrency must be bounded without bypassing race or uncached tests")
@@ -57,6 +65,17 @@ func TestCleanVerificationDependencyOrder(t *testing.T) {
 					if !strings.Contains(plan, gate) {
 						t.Errorf("missing original gate: %s", gate)
 					}
+				}
+				for _, gate := range []string{"node web/scripts/console-build.mjs", "go run ./tests/errorcodes", "./node_modules/.bin/vitest run --config web/vite.config.ts"} {
+					if !strings.Contains(plan, gate) {
+						t.Errorf("missing console gate: %s", gate)
+					}
+				}
+				build := strings.Index(plan, "go build -trimpath -o bin/model-relay ./cmd/model-relay")
+				vet := strings.Index(plan, "go vet ./...")
+				console := strings.Index(plan, "node web/scripts/console-build.mjs")
+				if console < 0 || vet < 0 || build < 0 || console > vet || console > build {
+					t.Error("console build must precede vet and build so embedded assets exist")
 				}
 			}
 		})

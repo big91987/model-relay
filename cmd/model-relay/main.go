@@ -38,20 +38,44 @@ func run(args []string) error {
 	if flags.NArg() != 0 {
 		return errors.New("unexpected arguments")
 	}
+	dataDirExplicit := false
+	flags.Visit(func(current *flag.Flag) {
+		if current.Name == "data-dir" {
+			dataDirExplicit = true
+		}
+	})
+	// SQLITE_PATH is read once; a variable that is present but blank must fail
+	// instead of silently falling back to the default layout.
+	sqlitePath, sqlitePathSet := os.LookupEnv("SQLITE_PATH")
+	var configuredPath *string
+	if sqlitePathSet {
+		configuredPath = &sqlitePath
+	}
+	resolve := func() (relay.Location, error) {
+		return relay.ResolveConfiguredLocation(*directory, *keyFile, configuredPath, dataDirExplicit)
+	}
 	switch args[0] {
 	case "deployment-contract":
 		if len(args) != 1 {
 			return errors.New("deployment-contract accepts no flags")
 		}
-		return json.NewEncoder(os.Stdout).Encode(map[string]any{"contract_version": 1, "binary_version": buildVersion, "storage": map[string]any{"init_schema": 4, "serve_schemas": []int{4}, "upgrade_from": []int{1, 2, 3}, "explicit_upgrade": true, "backup_schemas": []int{1, 2, 3, 4}, "restore_schemas": []int{1, 2, 3, 4}}})
+		return json.NewEncoder(os.Stdout).Encode(map[string]any{"contract_version": 1, "binary_version": buildVersion, "storage": map[string]any{"sqlite_path": true, "init_schema": 4, "serve_schemas": []int{4}, "upgrade_from": []int{1, 2, 3}, "explicit_upgrade": true, "backup_schemas": []int{1, 2, 3, 4}, "restore_schemas": []int{1, 2, 3, 4}}})
 	case "upgrade":
-		result, err := relay.UpgradeConsole(*directory, *keyFile, *output)
+		location, err := resolve()
+		if err != nil {
+			return err
+		}
+		result, err := relay.UpgradeConsoleAt(location, *output)
 		if err != nil {
 			return err
 		}
 		return json.NewEncoder(os.Stdout).Encode(map[string]any{"binary_version": buildVersion, "result": result.Result, "from_schema": result.FromSchema, "schema": result.Schema})
 	case "init":
-		password, err := relay.InitConsole(*directory, *keyFile)
+		location, err := resolve()
+		if err != nil {
+			return err
+		}
+		password, err := relay.InitConsoleAt(location)
 		if err != nil {
 			return err
 		}
@@ -66,7 +90,11 @@ func run(args []string) error {
 			return errors.New("cannot read password input")
 		}
 		password := strings.TrimSuffix(strings.TrimSuffix(string(input), "\n"), "\r")
-		if err := relay.ResetAdminPassword(*directory, *keyFile, password); err != nil {
+		location, err := resolve()
+		if err != nil {
+			return err
+		}
+		if err := relay.ResetAdminPasswordAt(location, password); err != nil {
 			return err
 		}
 		fmt.Println("Password reset complete.")
@@ -75,12 +103,20 @@ func run(args []string) error {
 		if *output == "" {
 			return errors.New("--output required")
 		}
-		return relay.Backup(*directory, *output)
+		location, err := resolve()
+		if err != nil {
+			return err
+		}
+		return relay.BackupAt(location, *output)
 	case "restore":
 		if *input == "" {
 			return errors.New("--input required")
 		}
-		return relay.Restore(*input, *directory, *keyFile)
+		location, err := resolve()
+		if err != nil {
+			return err
+		}
+		return relay.RestoreAt(location, *input)
 	case "serve":
 		private := []string{}
 		if *privateAuthorities != "" {
@@ -100,7 +136,11 @@ func run(args []string) error {
 		if address == nil || !address.IsLoopback() {
 			return errors.New("v0.1 requires an explicit loopback address")
 		}
-		store, err := relay.Open(*directory, *keyFile)
+		location, err := resolve()
+		if err != nil {
+			return err
+		}
+		store, err := relay.OpenAt(location)
 		if err != nil {
 			return err
 		}
@@ -146,6 +186,7 @@ func run(args []string) error {
 	}
 }
 func main() {
+	syscall.Umask(0077)
 	if err := run(os.Args[1:]); err != nil {
 		fmt.Fprintln(os.Stderr, "Model Relay operation failed:", err)
 		os.Exit(1)

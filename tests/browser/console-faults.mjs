@@ -2,16 +2,6 @@ import assert from 'node:assert/strict';
 import {writeFile} from 'node:fs/promises';
 import {createHash} from 'node:crypto';
 
-export function previousEditorAsset(source) {
-  const start=source.indexOf('function edit('),end=source.indexOf('function secretDialog(');
-  assert.ok(start>=0&&end>start);
-  const editor=source.slice(start,end),catchStart=editor.indexOf('    catch(error) {'),catchEnd=editor.indexOf('    finally {');
-  assert.ok(catchStart>=0&&catchEnd>catchStart);
-  const historicalCatch="    catch(error) { if(epoch!==state.epoch) return; state.busy=false; clearSensitive(); if(error.name==='AbortError') return; const output=byId('editor-error'); output.textContent=error.status?`操作失败：${error.message}。非敏感草稿仍保留。`:'写入结果未知，请先安全读回；不要重复签发或计费。'; if(!error.status) { byId('editor-save').hidden=true; output.append(button('安全读回',async()=>{try{const result=await api('operations/'+encodeURIComponent(operation)); detail('操作已提交，秘密不可恢复',result); }catch{output.textContent='读回失败，结果仍未知。请保留操作标识并稍后重试读回。';}})); } }\n";
-  const previous=(editor.slice(0,catchStart)+historicalCatch+editor.slice(catchEnd)).replace('  let unknown=false;\n','').replace('if(state.busy||unknown)','if(state.busy)');
-  return source.slice(0,start)+previous+source.slice(end);
-}
-
 export async function consoleFaults(page,{origin,tenant,width,issued,requestID,nav,step=()=>{}}) {
   const facts={suite:'console-faults',width,provider:'controlled_http_not_supplier',cases:[],observations:[]};
   const phase=value=>{facts.phase=value;step(value);};
@@ -28,34 +18,6 @@ export async function consoleFaults(page,{origin,tenant,width,issued,requestID,n
     const response=await page.request.get(new URL(process.env.RELAY_CONSOLE_UPSTREAM).origin+'/test/facts',{headers:{Authorization:'Bearer controlled-console-upstream'}});
     assert.equal(response.status(),200);return (await response.json()).dispatches;
   };
-  async function historicalRed() {
-    phase('historical-readback-red');
-    let assetHash,mutations=0;
-    const assetRoute='**/admin/workspace.js',writeRoute='**/admin/api/'+keysPath,readRoute='**/admin/api/operations/*';
-    await page.route(assetRoute,async route=>{
-      const response=await route.fetch(),body=previousEditorAsset(await response.text());
-      assetHash=createHash('sha256').update(body).digest('hex');await route.fulfill({response,body});
-    });
-    await page.route(writeRoute,async route=>{
-      if(route.request().method()!=='POST')return route.continue();
-      mutations++;const response=await route.fetch();assert.equal(response.status(),201);await route.abort('failed');
-    });
-    await page.route(readRoute,route=>route.fulfill({status:503,contentType:'application/json',body:'{"error":{"code":"controlled_read_failure"}}'}));
-    try {
-      await page.reload();await page.locator('#workspace').waitFor({state:'visible'});await page.getByLabel('当前租户').selectOption(tenant);
-      await nav('API Keys');await page.getByRole('button',{name:'创建Key',exact:true}).click();
-      await page.getByLabel('名称',{exact:true}).fill('Historical readback '+width);await page.getByLabel('应用',{exact:true}).fill('isolated red regression');
-      await page.getByLabel('模型授权（可多选）').selectOption(['model-'+width]);
-      await page.getByRole('button',{name:'保存',exact:true}).click();await page.locator('#editor-error').filter({hasText:'写入结果未知'}).waitFor();
-      await page.getByRole('button',{name:'安全读回',exact:true}).click();await page.locator('#editor-error').filter({hasText:'读回失败，结果仍未知'}).waitFor();
-      assert.equal(await page.getByRole('button',{name:'安全读回',exact:true}).count(),0);assert.equal(mutations,1);
-      await screenshot('historical-readback-red');
-      facts.cases.push({case:'QA35-01-historical-red',evidence_kind:'isolated_reconstruction_of_previous_editor_not_current_asset',asset_sha256:assetHash,mutations,committed_status:201,read_status:503,retry_present:false,result:'expected_failure_reproduced'});
-    } finally {
-      await page.unroute(assetRoute);await page.unroute(writeRoute);await page.unroute(readRoute);
-      await page.reload();await page.locator('#workspace').waitFor({state:'visible'});await page.getByLabel('当前租户').selectOption(tenant);
-    }
-  }
   async function unknownWrite(kind) {
     phase(kind+'-open');
     await nav('API Keys');
@@ -143,7 +105,7 @@ export async function consoleFaults(page,{origin,tenant,width,issued,requestID,n
     } finally {release();await page.unroute(routePath);await page.unroute(operations);}
   }
   try {
-  await historicalRed();await unknownWrite('issuance');await unknownWrite('rotation');
+  await unknownWrite('issuance');await unknownWrite('rotation');
   for(const stream of [false,true]) {
     phase(stream?'double-sse':'double-normal');
     await nav('调用测试');

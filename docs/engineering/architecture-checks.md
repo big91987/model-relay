@@ -8,7 +8,7 @@
 
 默认只运行确定规则，不隐式调用外部模型。报告位于忽略的 `harness-output/architecture/`，每次独立保留，`latest-report` 文件用于固定归档入口。退出码 0 为声明规则通过，1 为违规或需复核，2 为检查未完成；未完成不当作通过。
 
-`architecture.json` 声明 `cmd`、`internal` 中的 Go 与 JavaScript 生产代码，测试从依赖规则排除。当前启动包依赖 `relay`，后端与控制台分别归属；`relay` 仍是集中业务包，控制台仍为原生 JavaScript。通过当前规则不代表已经符合目标职责划分，也不代表产品验收通过。
+`architecture.json` 声明 `cmd`、`internal` 中的 Go 与 `web/src` 中的 React/TypeScript 生产代码；`web/tests`、`*.test.ts(x)` 与 Go 测试从依赖规则排除。启动包依赖 `relay`；控制台分为 `console-shell`（app/main）、`console-shared`（shared，不得依赖其他前端模块）与 `console-features`（features，仅可依赖 shared），`console-build` 覆盖 Vite 配置与构建脚本。`internal/relay/web/dist` 是构建产物并被固定忽略。通过当前规则不代表已经符合目标职责划分，也不代表产品验收通过。
 
 ## 模型架构评审
 

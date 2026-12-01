@@ -105,18 +105,31 @@ func validateStorage(db *sql.DB, version int) error {
 }
 
 func Upgrade(directory, keyFile, output string) (UpgradeResult, error) {
-	return upgradeTo(directory, keyFile, output, 2)
+	location, err := ResolveLocation(directory, keyFile, "", false)
+	if err != nil {
+		return UpgradeResult{}, err
+	}
+	return upgradeToAt(location, output, 2)
 }
 
 func UpgradeConsole(directory, keyFile, output string) (UpgradeResult, error) {
-	return upgradeTo(directory, keyFile, output, 4)
+	location, err := ResolveLocation(directory, keyFile, "", false)
+	if err != nil {
+		return UpgradeResult{}, err
+	}
+	return upgradeToAt(location, output, 4)
 }
 
-func upgradeTo(directory, keyFile, output string, target int) (UpgradeResult, error) {
+// UpgradeConsoleAt upgrades an installation at an already resolved location.
+func UpgradeConsoleAt(location Location, output string) (UpgradeResult, error) {
+	return upgradeToAt(location, output, 4)
+}
+
+func upgradeToAt(location Location, output string, target int) (UpgradeResult, error) {
 	if output == "" {
 		return UpgradeResult{}, errors.New("--output required")
 	}
-	store, err := openInstallation(directory, keyFile, true)
+	store, err := openLocation(location, true)
 	if err != nil {
 		return UpgradeResult{}, errors.New("upgrade installation/key/lock validation failed")
 	}
@@ -132,7 +145,7 @@ func upgradeTo(directory, keyFile, output string, target int) (UpgradeResult, er
 		}
 		return UpgradeResult{Result: "already_current", FromSchema: store.Schema, Schema: store.Schema}, nil
 	}
-	if err = backupLocked(directory, output); err != nil {
+	if err = backupLockedAt(location, output); err != nil {
 		return UpgradeResult{}, errors.New("upgrade backup failed; no migration performed")
 	}
 	transaction, err := store.DB.Begin()

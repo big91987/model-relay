@@ -246,7 +246,11 @@ func TestModelFavoritesMigrationFromConsoleSchemas(t *testing.T) {
 				if version == 2 {
 					password, err = Init(directory, keyFile)
 				} else {
-					password, err = initSchema(directory, keyFile, 3)
+					location, err := ResolveLocation(directory, keyFile, "", false)
+					if err != nil {
+						t.Fatal("fixture location", err)
+					}
+					password, err = initSchemaAt(location, 3)
 				}
 				if err != nil {
 					t.Fatal("fixture init", err)

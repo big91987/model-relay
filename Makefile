@@ -4,7 +4,8 @@ export GOCACHE := $(CURDIR)/.cache/go-build
 export CGO_ENABLED := 1
 export GOTOOLCHAIN := local
 
-.PHONY: verify verify-gates verify-quick verify-quick-gates format-check vet test quick-go-test build browser browser-quick browser-recheck-gate frontend-test verification-deps health-history
+.PHONY: verify verify-gates verify-quick verify-quick-gates format-check vet test quick-go-test build browser browser-quick browser-recheck-gate frontend-test verification-deps health-history console-deps console-build console-test
+
 verify:
 	go run ./tests/verify
 
@@ -18,6 +19,7 @@ verify-gates:
 	$(MAKE) health-history
 	$(MAKE) format-check
 	go mod verify
+	$(MAKE) console-build
 	$(MAKE) vet
 	$(MAKE) frontend-test
 	$(MAKE) test
@@ -39,11 +41,25 @@ health-history:
 format-check:
 	@test -z "$$(gofmt -l cmd internal tests)" || { gofmt -l cmd internal tests; exit 1; }
 
-vet:
-	go vet ./...
+# The platform binaries for esbuild and Rollup are optionalDependencies; they
+# must be installed, while lifecycle scripts stay disabled.
+console-deps:
+	@[ -f .console-deps.stamp ] || { npm ci --ignore-scripts --no-audit --no-fund --cache .cache/npm && : > .console-deps.stamp; }
 
-test:
-	go test -race -count=1 -v ./... -parallel=4
+console-build: console-deps
+	@node web/scripts/console-build.mjs
+
+# The artifact contract test reads the embedded build output, so a standalone
+# `make console-test` must build it first.
+console-test: console-build
+	go run ./tests/errorcodes
+	./node_modules/.bin/tsc --noEmit -p web/tsconfig.json
+	./node_modules/.bin/vitest run --config web/vite.config.ts
+
+frontend-test: console-deps console-test
+	node --test tests/browser/*.test.mjs
+
+verification-deps: console-deps
 
 # Named smoke cases also run as part of the normal full suite.
 QUICK_RELAY_TESTS := TestHealthMethodsHTTP|TestHTTPManagementAndOrdinary|TestConsoleActualHTTPQuotaBillingAndSSE|TestMeteringWindowsActualHTTP|TestRoutingRealHTTPCommittedStreamNeverReplays
@@ -51,17 +67,17 @@ quick-go-test:
 	go test -race -count=1 -v ./internal/relay -run '^($(QUICK_RELAY_TESTS))$$'
 	go test -race -count=1 ./tests/verify
 
-verification-deps:
-	npm ci --ignore-scripts --omit=optional --no-audit --no-fund --cache .cache/npm
+vet: console-build
+	go vet ./...
 
-frontend-test: verification-deps
-	node --test tests/browser/*.test.mjs
+test: console-build
+	go test -race -count=1 -v ./... -parallel=4
 
-build:
+build: console-build
 	@mkdir -p bin
 	go build -trimpath -o bin/model-relay ./cmd/model-relay
 
-browser: verification-deps
+browser: build console-deps
 	go run ./tests/browser
 
 browser-quick: verification-deps

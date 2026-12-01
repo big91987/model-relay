@@ -278,16 +278,23 @@ func migrationJourney() error {
 	io.Copy(io.Discard, response.Body)
 	response.Body.Close()
 	status := response.StatusCode
-	command = exec.Command("node", "tests/browser/migration-after.mjs")
-	command.Env = append(os.Environ(), "RELAY_LEGACY_URL="+address, "RELAY_LEGACY_PASSWORD="+password)
-	command.Stdout = io.Discard
-	command.Stderr = io.Discard
-	if err = command.Run(); err != nil {
+	// The product console is a schema 3 feature. A schema 2 compatibility
+	// installation may serve the API and the migrated legacy credential, but
+	// it must not serve any console HTML; the new object journey runs after the
+	// explicit production upgrade in migration-console.mjs.
+	console, err := http.Get(address + "/admin/")
+	if err != nil {
 		stop()
-		return errors.New("upgraded UI new-object verification failed")
+		return err
 	}
+	io.Copy(io.Discard, console.Body)
+	console.Body.Close()
+	consoleStatus := console.StatusCode
 	if err = stop(); err != nil {
 		return err
+	}
+	if consoleStatus != 404 {
+		return fmt.Errorf("schema 2 installation served a console with status %d; schema<3 console must stay unavailable", consoleStatus)
 	}
 	if status != 200 || calls.Load() != 3 {
 		return errors.New("old credential did not survive real generation")

@@ -185,6 +185,37 @@ func consoleAccountingScenario(testContext *testing.T, actualHTTP bool) {
 	if status != 200 || bill["original_fee"] != "50" || len(bill["corrections"].([]any)) != 1 {
 		testContext.Fatal("original overwritten")
 	}
+	// The React console resolves a bill through two documented shapes: the
+	// list/close route is tenant-scoped (tenants/{tenant}/bills) while an
+	// existing bill is addressed by its id (bills/{id}, bills/{id}/corrections,
+	// bills/{id}/export). Replay the exact client shapes so a route change
+	// cannot silently 404 the billing page while the older tests stay green.
+	billID := closed["id"].(string)
+	status, periods := admin.call("GET", "tenants/"+tenantID+"/bills", nil, "")
+	if status != 200 {
+		testContext.Fatal("react bill list", status)
+	}
+	listed := ""
+	for _, item := range periods["items"].([]any) {
+		if row := item.(map[string]any); row["period"] == "2026-09" {
+			listed, _ = row["bill_id"].(string)
+		}
+	}
+	if listed != billID {
+		testContext.Fatal("react list/detail bill identity", listed, billID)
+	}
+	if status, scoped := admin.call("GET", "bills/"+billID+"?tenant="+tenantID, nil, ""); status != 200 || scoped["id"] != billID {
+		testContext.Fatal("react bill detail with tenant scope", status)
+	}
+	if status, csv := admin.raw("GET", "bills/"+billID+"/export?tenant="+tenantID); status != 200 || !strings.Contains(csv, "usage") || !strings.Contains(csv, firstID) {
+		testContext.Fatal("react bill export", status)
+	}
+	// Rebuilding the id route from the tenant list path does not 404; the
+	// tenant handler ignores the trailing id and answers with the list. That
+	// is exactly why the console keeps the two shapes on separate helpers.
+	if status, wrong := admin.call("GET", "tenants/"+tenantID+"/bills/"+billID, nil, ""); status != 200 || wrong["original_fee"] != nil {
+		testContext.Fatal("tenant list route must not answer bill detail", status)
+	}
 	status, _ = admin.call("PUT", "tenants/"+tenantID+"/limits", ResourceLimits{Calls: ptrInt64(1), Concurrency: ptrInt64(1), Hard: false, Revision: 1}, "")
 	if status != 200 {
 		testContext.Fatal("modify does not reset", status)

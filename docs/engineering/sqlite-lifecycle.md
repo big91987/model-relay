@@ -1,0 +1,89 @@
+# SQLite 独立运行入口与生命周期
+
+本文说明 `SQLITE_PATH` 与六条生命周期命令（`init`、`serve`、`upgrade`、`backup`、`restore`、`reset-password`）的实现契约。代码位于 `cmd/model-relay/main.go`、`internal/relay/location.go`、`internal/relay/store.go`、`internal/relay/upgrade.go`、`internal/relay/backup.go`。
+
+## 1. 坐标模型
+
+```go
+type Location struct {
+    Database string // 绝对路径，SQLite 数据库文件
+    KeyFile  string // 绝对路径，独立主密钥
+    DataDir  string // 默认布局为安装目录；自定义布局为数据库父目录
+    Custom   bool   // true 表示由 SQLITE_PATH 选择数据库文件
+}
+```
+
+- 命令层解析参数后用 `os.LookupEnv("SQLITE_PATH")` 读取一次环境，并记录 `--data-dir` 是否被显式传入（`flag.Visit`）。`relay` 包不读环境变量：`relay.ResolveConfiguredLocation` 接收可选值，便于单测与注入。
+- 默认布局（未设置 `SQLITE_PATH`）：`Database=<abs(--data-dir)>/relay.db`、`DataDir=<abs(--data-dir)>`、`KeyFile=<abs(--key-file)>`、`Custom=false`。
+- 自定义布局：`Database=<abs(SQLITE_PATH)>`（相对路径按当前工作目录；父目录解析符号链接后取真实路径）、`DataDir=父目录`、`KeyFile=<abs(--key-file)>`、`Custom=true`。
+- 任何文件系统副作用之前完成解析与冲突检查；`SQLITE_PATH` 与显式 `--data-dir` 同用立即失败。
+
+## 2. 路径校验与拒绝规则
+
+| 条件 | 结果 |
+|---|---|
+| `SQLITE_PATH` 设置且显式传 `--data-dir` | `--data-dir cannot be combined with SQLITE_PATH` |
+| `SQLITE_PATH` 设置但为空/全空白/含 NUL、CR、LF | `SQLITE_PATH must not be blank` 或 `invalid SQLITE_PATH` |
+| 父目录不存在或不是目录 | `SQLITE_PATH parent directory must exist` |
+| 父目录是符号链接 | 解析真实父目录后继续 |
+| 目标已存在且是普通文件 | `init`/`restore` 拒绝；`serve`/`upgrade`/`backup`/`reset-password` 接受 |
+| 目标是目录、符号链接、设备、FIFO 等 | `SQLITE_PATH must be a regular file path` |
+| 目标不存在 | `init`/`restore` 允许；其余命令报 `installation missing`，绝不自动创建 |
+| 密钥与数据库规范化后相同，或等于 `-wal`/`-shm`/`.lock` | `key must be separate` |
+| 密钥与数据库是同一 inode（硬链接，`os.SameFile`） | `key must be separate` |
+| 备份输出已存在 | 备份以 `O_CREATE\|O_EXCL` 打开，失败即拒绝，不覆盖 |
+
+网络文件系统上的 SQLite 与 `flock` 不受支持；必须使用本地磁盘。工具不做不可移植的自动探测。
+
+## 3. 权限
+
+- `main` 启动即 `syscall.Umask(0077)`；新建数据库、密钥、锁、备份为 0600，默认布局数据目录为 0700。
+- 打开安装后对已存在的数据库、密钥、`-wal`/`-shm`、锁执行收紧：权限宽于 0600 即 `chmod`，无法收紧则报错退出；默认布局数据目录收紧到 0700（`tightenInstallation`）。
+- 不把密钥、数据库、WAL、备份写入源码目录、仓库、日志或标准输出；`init` 只输出一次性管理员密码。
+
+## 4. 单实例锁
+
+- 每个数据库持有 `<database>.lock`（`flock(LOCK_EX|LOCK_NB)`）；不同数据库可并行。默认布局为兼容旧安装，同时持有 `<data-dir>/.lock` 与 `<data-dir>/relay.db.lock`；自定义布局只持有 `<database>.lock`。
+- `serve` 期间 `backup`/`upgrade`/`reset-password`/`restore` 因锁冲突失败。正常退出只释放 `flock`，锁文件保留为无害标记；失败清理只删除本次创建且未被他人持有的锁文件。
+
+## 5. 六命令行为
+
+| 命令 | 前置 | 成功结果 | 失败与清理 |
+|---|---|---|---|
+| `init` | 目标不存在；密钥不存在；默认布局数据目录为空 | 打印一次性管理员密码；数据库/密钥/锁 0600 | 只清理本次创建的临时文件、密钥、空数据目录与锁；不覆盖既有数据库或密钥 |
+| `serve` | 数据库为普通文件；密钥匹配；schema 3 | 监听 loopback，`/healthz` 报告实际 schema | 缺失/非普通文件/密钥不匹配/非 schema 3/锁冲突/监听失败均非零退出，安装保留 |
+| `upgrade` | 数据库存在；`--output` 为新文件 | schema 1/2→3，返回 `migrated` 或 `already_current` | 先备份；单事务迁移；失败回滚、源数据与备份保留 |
+| `backup` | 数据库存在；`--output` 新文件 | checkpoint(TRUNCATE) 后生成含 manifest 与 sha256 的 tar，0600 | 锁冲突/输出已存在/checkpoint 未完成即失败，删除本次输出 |
+| `restore` | 归档有效；目标不存在（默认布局要求空目录）；密钥匹配归档 | 校验条目、大小、checksum、schema 与管理员后原子发布 | 校验失败不发布；清理临时目录；绝不覆盖既有目标 |
+| `reset-password` | `--password-stdin`；数据库存在；密钥匹配 | 事务内替换管理员密码盐/哈希 | 输入为空/超长/锁冲突/密钥不匹配即失败，不回显密码 |
+
+`deployment-contract` 为只读命令，输出 `storage.sqlite_path: true` 并保持 `contract_version: 1`；它不创建任何文件。
+
+## 6. 初始化与恢复的原子发布
+
+- `init`：校验后取锁 → 0600 独占创建密钥 → 在同目录以 `journal_mode=DELETE` 创建 `<database>.init-<random>.tmp` 并写入完整 schema 3 → 提交后 `fsync` 数据库与目录 → `os.Link(temp, target)` 原子独占发布 → 删除临时文件。任一步失败回滚并清理本次产物。
+- `restore`：校验归档结构与 checksum → 解压到目标父目录内临时目录 → 用目标密钥打开临时库校验 schema 与管理员 → 自定义布局用同目录硬链接发布，默认布局用目录重命名发布。不支持原子独占发布的文件系统明确失败，不降级为覆盖写。
+- 进程被杀后临时文件可能残留，但目标要么不存在、要么是完整安装；下次运行不会把残留临时文件当作安装。
+
+## 7. 升级
+
+```text
+解析坐标 → 取锁 → 打开并校验当前 schema/material
+  → 已是最新：integrity_check 后返回 already_current（不写备份）
+  → 需要迁移：要求 --output 新文件 → 先 backup（archive + manifest + sha256）
+  → 单事务执行 schema 1→2→3 或 2→3 → 校验 material/console/routing/integrity
+  → 提交；失败回滚并保留源数据库与备份
+```
+
+`serve` 从不隐式升级；schema≠3 明确要求 `upgrade`。升级保留旧管理员、应用 Key、模型/路由、预算、日志、用量与账单。
+
+## 8. 重启守恒
+
+同一 `SQLITE_PATH` 停止后重启不会重新初始化、不重建 schema、不重签 Key、不清空日志/用量/账单；账号、租户、成员、邀请、Key（含轮换代际）、模型/路由、预算、限额、日志、账单与更正全部可读回。测试用真实进程：创建事实 → 停止 → 同路径重启 → 通过 API/页面读回，不用直接改数据库制造通过。
+
+## 9. 测试矩阵
+
+- 路径单测（`internal/relay/location_test.go`）：默认/自定义坐标、空白与空值、父目录缺失、目录/符号链接/硬链接目标、密钥分离、`SQLITE_PATH` 与 `--data-dir` 冲突、打开时收紧权限。
+- 真实 CLI 进程测试（`cmd/model-relay/main_test.go`）：自定义 `init` 权限与不覆盖、冲突/空值拒绝、备份、恢复不覆盖、`upgrade` 已最新、`reset-password`、`serve` 不自动初始化、`deployment-contract` 字段。
+- 内存生命周期测试（`internal/relay/location_test.go` 的 `TestSQLitePathLifecycle`、`TestLockIsBoundToTheDatabaseFile`）：备份→恢复→读回管理员、同库第二实例拒绝、不同库并行。
+- 完整门禁由 `make verify` 统一执行；定向单测或构建成功不等于生命周期契约通过。真实供应商与出口代理不在本矩阵。

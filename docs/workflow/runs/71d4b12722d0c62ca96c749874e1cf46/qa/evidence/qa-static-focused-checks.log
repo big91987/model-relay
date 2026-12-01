@@ -1,0 +1,45 @@
+QA 独立静态与聚焦检查日志（本 QA 会话在当前工作树执行，GOCACHE=工作区 .cache/go-build）
+执行时间：2026-12-01 14:03–14:11（本地）。全部为非监听检查；无凭据、无真实上游。
+
+[1] 版本一致性
+- 分支 workflow/71d4b12722d0c62ca96c749874e1cf46，HEAD=f5e082d517ffa0e4e82dd6d6ee27d56e6e26becf + 未提交候选工作树（与 git status 快照一致，QA 会话未改动产品文件）
+- internal/relay/web/dist/asset-manifest.json source_sha256=2a99414c8d3b7fc51e937b7896c9fc4a8e522d5c8b7cc5162f5e29bcf35d63d5
+  与固定回归回执（20261201T055953Z-3806917026）"console build up to date (2a99414c8d3b)" 一致
+- find cmd internal tests web/src web/tests web/scripts -newermt "2026-12-01 14:03" → 空（固定回执 14:02:42 之后无产品文件改动）
+- 固定回执 state.json：source_before == source_after（files=217, working_tree_sha256=8a11417611b6d897cce3c5447c7cc3d9d2549bab2192104811f9aafe0235cd0a），source_unchanged=true，candidate_unchanged=true
+- 架构审查回执（architecture-disposition.json）：mode=incremental，base=f5e082d，changed_paths=47，candidate_snapshot=d5501dfc…，findings=0，blockers=0，static_regressions=0，model_called=true（deepseek-flash，47 路径全审）
+
+[2] gofmt / go vet
+$ gofmt -l cmd internal tests web → （无输出，干净）
+$ go vet ./internal/relay/... ./cmd/... → 退出码 0（无输出）
+
+[3] 聚焦非监听 Go 测试（-count=1）
+$ go test ./internal/relay -run '^(TestConsoleAssetsMatchSources|TestConsoleIndexCSP|TestConsoleServesOnlyReactAssets|TestConsoleUnavailableBeforeSchemaThree|TestModelFavorites|TestUpgradeConsole|TestResolveLocation|TestOpenConsole|TestBackup|TestRestore|TestInitConsole|TestMigration)'
+→ ok  model-relay/internal/relay  1.977s
+$ go test ./cmd/model-relay -run '^(TestDeploymentContractAndIdempotentUpgradeCLI|TestServeRejectsLegacySchema|TestSQLitePath)'
+→ ok  model-relay/cmd/model-relay  3.283s
+$ go test ./tests/browser -run '^(TestMigration|TestConsoleUI|TestJourney|TestProgress)'
+→ ok  model-relay/tests/browser  4.810s
+
+[4] 架构检查（独立复跑）
+$ make architecture-check
+→ {"status":"conformant","snapshot":"d5501dfcd6ec7e5091aa04b45892f6bd81521bccb318ec147ea833b1216fe942",...}
+与审查回执 candidate_snapshot、研发 implementation.md §10 快照一致
+
+[5] 关键契约静态核对
+- internal/relay/upgrade.go:120,125 upgradeToAt(...,4)（upgrade 目标为 schema 4）；:215 "favorites migration failed; source retained"
+- internal/relay/server.go:163 Schema<3 → 404（/admin 入口），>=3 → serveConsoleWeb
+- cmd/model-relay/main.go:54-55 ResolveConfiguredLocation；:64,74,93,106,115,139 六命令（upgrade/init/reset-password/backup/restore/serve）全部经 resolve() 接入 SQLITE_PATH
+- cmd/model-relay/main.go:62 deployment-contract 含 sqlite_path:true、init_schema:4、serve_schemas:[4]、upgrade_from:[1,2,3]、backup/restore_schemas:[1,2,3,4]；:148 serve 拒绝 Schema!=4
+- internal/relay/console_api.go:65 scopedRole；:93 developer+tenant 限额拒绝；:129 PUT 需 administrator（服务端角色复核保留）
+- .gitignore:34-35 排除 internal/relay/web/dist/ 与 web/dist/；git ls-files internal/relay/web → 空（dist 不提交 ✓）
+- internal/relay/web/ 目录仅含 dist/（workspace.css 遗留已删除）；产品源无 workspace.* 引用（仅 console_assets_test.go 断言旧资产 404）
+
+[6] 缺陷 D-QA-1 取证（列表页搜索缺失）
+- git show f5e082d:internal/relay/web/workspace.js:83 —— 原生 table() 默认 filtered=false 且 values 非空时渲染「搜索当前列表」输入（客户端过滤当前列表，清空恢复）；13 处页面级 table(...) 调用（工作台×3/模型/供应商/租户×3/keys/usage/bills×2/records，平衡括号解析确认）均未传 filtered → 全部页面启用搜索
+- web/src/shared/ui.tsx:95-135 —— React DataTable 相同语义，但 filtered=true 时跳过搜索输入
+- web/src/features/{keys:26,tenants:35,99,131,records:30,services:24,overview:67,82,usage:19,billing:33,56}.tsx —— 全部显式传 filtered（禁用搜索）；仅 models.tsx 已移除该 prop（研发为收藏旅程修复）
+- git show f5e082d:tests/browser/workspace.test.mjs:407 —— 旧断言 "workspace local list search spans fetched groups and recovers after clearing" 为页面级行为断言
+- web/tests/table.test.tsx —— 替代断言为组件级（DataTable 直接渲染），页面级不渲染搜索时行为不成立
+- 截图对照：development/evidence/before-console-1440.png / before-console-390.png（main 原生，Keys 页有「搜索当前列表」）vs development/evidence/after-console-1440.png / after-console-390.png 与 qa/evidence/qa-console-{1440,390}.png（React，Keys 页无搜索框）
+- tests/browser/console.mjs:312 仅为模型页收藏过滤断言搜索（两版一致，无主干旅程断言被删除）

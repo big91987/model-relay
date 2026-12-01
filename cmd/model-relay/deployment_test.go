@@ -27,15 +27,16 @@ func TestDeploymentContractAndIdempotentUpgradeCLI(t *testing.T) {
 		Version int    `json:"contract_version"`
 		Binary  string `json:"binary_version"`
 		Storage struct {
-			Init     int   `json:"init_schema"`
-			Serve    []int `json:"serve_schemas"`
-			Upgrade  []int `json:"upgrade_from"`
-			Explicit bool  `json:"explicit_upgrade"`
-			Backup   []int `json:"backup_schemas"`
-			Restore  []int `json:"restore_schemas"`
+			SQLitePath bool  `json:"sqlite_path"`
+			Init       int   `json:"init_schema"`
+			Serve      []int `json:"serve_schemas"`
+			Upgrade    []int `json:"upgrade_from"`
+			Explicit   bool  `json:"explicit_upgrade"`
+			Backup     []int `json:"backup_schemas"`
+			Restore    []int `json:"restore_schemas"`
 		}
 	}
-	if json.Unmarshal(output, &contract) != nil || contract.Version != 1 || contract.Binary != "dev" || contract.Storage.Init != 4 || len(contract.Storage.Serve) != 1 || contract.Storage.Serve[0] != 4 || !contract.Storage.Explicit || len(contract.Storage.Upgrade) != 3 || contract.Storage.Upgrade[0] != 1 || contract.Storage.Upgrade[1] != 2 || contract.Storage.Upgrade[2] != 3 || len(contract.Storage.Backup) != 4 || len(contract.Storage.Restore) != 4 {
+	if json.Unmarshal(output, &contract) != nil || contract.Version != 1 || contract.Binary != "dev" || !contract.Storage.SQLitePath || contract.Storage.Init != 4 || len(contract.Storage.Serve) != 1 || contract.Storage.Serve[0] != 4 || !contract.Storage.Explicit || len(contract.Storage.Upgrade) != 3 || contract.Storage.Upgrade[0] != 1 || contract.Storage.Upgrade[1] != 2 || contract.Storage.Upgrade[2] != 3 || len(contract.Storage.Backup) != 4 || len(contract.Storage.Restore) != 4 {
 		t.Fatal("contract mismatch")
 	}
 	entries, _ := os.ReadDir(workspace)

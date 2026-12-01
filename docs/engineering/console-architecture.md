@@ -1,0 +1,66 @@
+# 控制台架构（React + Go 嵌入）
+
+本文说明本仓生产控制台的构建方式、运行时边界与前端模块职责。它是 `architecture.json` 的 `console-shell` / `console-shared` / `console-features` / `console-build` 模块声明的配套说明，也是 `internal/relay/web.go` 资产服务与 `web/` 源码的事实来源。
+
+## 1. 唯一产品入口
+
+- Go 二进制通过 `//go:embed all:web/dist` 嵌入 React 构建产物（`internal/relay/web.go`），运行时不需要 Node。
+- `/`、`/admin`、`/admin/`、`/admin/accept` 返回同一 React 外壳 `index.html`；`/admin/assets/<hash>` 返回清单中的静态资产；其余 `/admin/*` 一律 404。没有 SPA 服务端回退，hash 路由不需要 rewrite。
+- schema 1/2 安装不提供任何控制台 HTML（404）。生产 `serve` 本就要求 schema 3，兼容安装只保留 API 与旧凭据能力。
+- 旧原生控制台 `internal/relay/web/{index.html,app.js,style.css,workspace.html,workspace.js}` 已删除，不存在第二演示入口。
+
+## 2. 构建与源码摘要
+
+```text
+make console-deps     npm ci --ignore-scripts（保留 optional 平台二进制）
+make console-build    console-deps → node web/scripts/console-build.mjs
+                      → 计算 web 源码摘要并与 .cache/console-build.json 比较
+                      → 变化时执行 vite build → asset-manifest.mjs 写 asset-manifest.json
+make console-test     tests/errorcodes → tsc --noEmit → vitest run
+```
+
+- `web/vite.config.ts`：`root=web`、`base=/admin/`、`outDir=../internal/relay/web/dist`、`emptyOutDir=true`、`assetsInlineLimit=0`、`sourcemap=false`。
+- 摘要覆盖 `web/src/**`（排除 `*.test.*`）、`web/index.html`、`web/tsconfig.json`、`web/vite.config.ts`、`web/scripts/*`、根 `package.json` 与 `package-lock.json`，实现于 `web/scripts/source-digest.mjs`。
+- `internal/relay/console_assets_test.go` 用同一算法重算摘要；源码改动但未重建时 `go test` 失败（`embedded console assets are stale`）。`dist` 缺失时 Go 编译失败，不提交占位产物、不回退旧页面。
+- `dist`、`web/dist`、`.console-deps.stamp` 在 `.gitignore` 中；产品运行不需要 Node，构建宿主需要 Node 22.12+、npm 与 Playwright Chromium（仅测试）。
+
+## 3. 模块职责
+
+| 模块 | 路径 | 允许依赖 | 职责 |
+|---|---|---|---|
+| `console-shell` | `web/src/app/**`、`web/src/main.tsx` | `console-shared`、`console-features` | 会话、租户、hash 路由、页面组装、全局失效与对话框栈 |
+| `console-shared` | `web/src/shared/**` | 无 | 业务中立传输（`api.ts`）、路由、格式化、错误分类、通用 UI |
+| `console-features` | `web/src/features/**` | `console-shared` | 十页业务 UI、页面内状态、业务 API 调用与清理 |
+| `console-build` | `web/vite.config.ts`、`web/scripts/**` | 无 | 构建、资产清单、源码摘要 |
+
+任何页面不得直接 `fetch`，统一走 `ApiClient`；`shared` 不得引用 `app`/`features`；`app` 只做组装。
+
+## 4. 路由、会话与失效链
+
+- 路由为 `#/<page>?tenant=<id>`，十个稳定页面 id：`overview`、`models`、`services`、`playground`、`keys`、`tenants`、`limits`、`usage`、`billing`、`records`。
+- `hashchange` 是唯一路由事件源；未知 hash 用 `history.replaceState` 回 `#/overview`；刷新与前进/后退原生可用。
+- 调用测试页 `#/playground` 在整页加载后回退 `overview`，因为应用 Key 只存在于当前会话输入；会话内切页仍可进入。
+- 邀请令牌只在启动时从 `/admin/accept#<token>` 读取一次，随后 `replaceState('/admin')` 去掉，不进入查询、日志或存储。
+- 租户切换的统一失效：epoch 递增 → 中止在途请求与导出 → 关闭对话框 → 清空敏感输入、筛选与分页 → 重新读取租户与页面。迟到响应由 epoch + 当前用户 + `AbortController` 丢弃。
+
+## 5. 账单双路径
+
+- 列表与结账：`GET/POST /admin/api/tenants/{tenant}/bills`（当前租户）。
+- 详情、更正、导出：`GET /admin/api/bills/{bill_id}`、`POST /admin/api/bills/{bill_id}/corrections`、`GET /admin/api/bills/{bill_id}/export`；服务端从账单行解析租户并复核角色。
+- 前端只用 `web/src/features/billing.tsx` 的 `billPath(billID, suffix)` 生成账单 ID 路径，禁止用 `tenantPath` 拼 ID；切换租户关闭详情并中止导出。
+
+## 6. 对话框、秘密与读回
+
+- 原生 `<dialog>`：焦点进入首个字段，忙时拒绝 Escape，关闭后回到触发点；`web/src/shared/modal-scroll.ts` 维护滚动锁栈与精确滚动位置恢复。
+- 写操作同步防双提交，每次提交生成 `Idempotency-Key`；成功后关闭并读回当前范围，读回失败提示“不要重复写入”；结果未知时保留操作标识并走 `operations/{id}` 安全读回，不自动重试写。
+- 一次性 API Key / 邀请链接只在秘密对话框显示，关闭、切租户、退出、刷新或 `pagehide` 后不可恢复；密码与秘密不写入 URL、`localStorage`、`sessionStorage`、日志或通知。
+
+## 7. 服务端边界
+
+管理 API 与 schema 3 不变，React 复用既有接口；身份、租户与角色仍由服务端校验，客户端只呈现。React 侧新增能力受现有 API 约束，不在客户端伪造授权或数据。
+
+## 8. 验证
+
+- `make verify` 的 `verify-gates` 在 `architecture-check`、`format-check`、`go mod verify` 之后执行 `console-build`，再由 `frontend-test`（`tests/errorcodes` + `tsc` + `vitest` + `node --test`）、`vet`、`test`、`build`、`browser` 依次验证。
+- `make browser` 启动真实 Go 服务，用受控 loopback 测试上游完成 1280/390/1440 三视口旅程；受控夹具只证明协议处理，不构成真实供应商证据。
+- `browser.check` 等静态原型工具不作为后端接口或产品验收证据。

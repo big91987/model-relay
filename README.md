@@ -45,13 +45,28 @@ bin/model-relay reset-password --data-dir <data-directory> --key-file <key-file>
 
 ## 安装与运行
 
-构建前提：Go 1.25.6 或兼容的 1.25+ 工具链、C 编译器及 `CGO_ENABLED=1`。SQLite driver 包含 SQLite 引擎，不需要另起数据库；本版不支持无 C 工具链的纯 Go 交叉编译。Go 依赖由 `go.mod` / `go.sum` 锁定，页面资源嵌入二进制，运行无需 Node。
+构建前提：Go 1.25.6 或兼容的 1.25+ 工具链、C 编译器及 `CGO_ENABLED=1`；构建 React 控制台另需 Node 22.12+ 与 npm（仅构建/测试依赖，运行时不需要 Node）。SQLite driver 包含 SQLite 引擎，不需要另起数据库；本版不支持无 C 工具链的纯 Go 交叉编译。Go 依赖由 `go.mod` / `go.sum` 锁定，React 产物的源码摘要写入 `asset-manifest.json` 并由 Go 测试校验，过期或缺失资产会使构建/测试失败。`make build` 会先执行锁定安装与 Vite 构建；直接 `go build` 不是受支持发布路径。
 
 ```sh
 make build
 bin/model-relay init --data-dir ../relay-data --key-file ../relay.key
 bin/model-relay serve --data-dir ../relay-data --key-file ../relay.key --listen 127.0.0.1:5544
 ```
+
+独立数据库（`SQLITE_PATH` 设置后，`init/serve/upgrade/backup/restore/reset-password` 对同一文件生效；相对路径按进程当前工作目录解析）：
+
+```sh
+mkdir -p ../relay-store
+SQLITE_PATH=../relay-store/relay.db bin/model-relay init --key-file ../relay-store/relay.key
+SQLITE_PATH=../relay-store/relay.db bin/model-relay serve --key-file ../relay-store/relay.key --listen 127.0.0.1:5544
+# 停止服务后
+SQLITE_PATH=../relay-store/relay.db bin/model-relay backup --output ../relay-store/backup-$(date +%Y%m%d%H%M%S).tar
+SQLITE_PATH=../relay-store/relay.db bin/model-relay upgrade --key-file ../relay-store/relay.key --output ../relay-store/pre-upgrade.tar
+SQLITE_PATH=../relay-store/restored.db bin/model-relay restore --input ../relay-store/backup.tar --key-file ../relay-store/relay.key
+SQLITE_PATH=../relay-store/relay.db bin/model-relay reset-password --key-file ../relay-store/relay.key --password-stdin < ../relay-store/password.txt
+```
+
+设置 `SQLITE_PATH` 时不要同时传 `--data-dir`（显式混用会直接报错）；父目录必须已存在，目标必须是普通文件路径，`init`/`restore` 只接受不存在的新目标。单实例锁绑定实际数据库文件（`<db>.lock`；默认布局同时兼容 `<data-dir>/.lock`），因此不同工作目录打开同一文件也会被拒绝。不要把数据库放在网络文件系统，也不要对其创建硬链接；文件系统不支持原子硬链接发布时初始化/恢复会明确失败而不是覆盖。数据库、WAL/SHM、锁、密钥与备份均为 0600；自定义父目录不应为组/其他用户可写。
 
 `init` 创建随机管理员密码，仅向当前终端展示一次：立即安全保管，不重定向到仓库日志。独立主密钥文件也是恢复必需材料。非空安装/已存在的 key-file 拒绝覆盖；启动不自动初始化。不要让数据目录或 key-file 指向已有文件/链接，不使用共享可写目录。数据库与密钥为 0600，数据目录 0700。用户负责同机权限、磁盘容量及备份材料保管。
 
@@ -65,7 +80,7 @@ bin/model-relay serve --data-dir ../relay-data --key-file ../relay.key --listen 
 6. “调用测试”显式使用已持有Key，普通/SSE输出、取消与同Request ID诊断；取消只停止本地接收，不能宣称上游免收费。页面离开/退出清敏感，不自动重发；“调用日志”支持模型/Key/状态/时间/ID筛选、分页、精确详情与导出。
 7. 平台管理员按可追溯依据核对未知用量/历史价格；所有dispatch的已知用量均计成本与租户费。仅已结束且无未决的周期可结账；已关闭金额不可覆写，更正追加原因、操作者与开放调整周期。外部支付仍未接通。
 
-正式schema3是十页A工作台，真实身份范围由服务端决定。概览趋势/租户费用/风险来自持久事实；缺数据为未知/空，错误不冒充0。运行版本独立读取`/healthz.version`及`storage_schema`。schema2六页仅留作兼容回归，不是本期交付UI。
+正式schema3是React十页工作台，真实身份范围由服务端决定；hash路由（`#/overview` 等）支持刷新与前进/后退，未知路径回到概览。概览趋势/租户费用/风险来自持久事实；缺数据为未知/空，错误不冒充0。运行版本在页脚独立读取`/healthz.version`及`storage_schema`。schema1/2只经显式`upgrade`升级，不提供服务UI，也不是本期交付入口。
 
 应用端调用示例（环境变量仅供调用者自行填入，测试不读取用户密钥）：
 
@@ -121,7 +136,7 @@ bin/model-relay upgrade --data-dir <data-directory> --key-file <key-file> --outp
 
 产品范围、AC映射与历史执行结果见[历史验证记录](docs/workflow/runs/4cd62ced6a4f98f50e3cca6f7596eb06/validation/report.md)，不代替新候选验收。本次干净安装修复与宿主待验状态见[Issue28研发检查](docs/workflow/runs/3e7496815b9922704072482cf44e73e2/verification/development-check.md)。原生沙箱已实测不能监听；完整`make verify`仍交宿主固定项目Connector，不将定向单测/构建当全量通过。门禁包含真实HTTP/SSE、人员范围、独立资源/费用、多尝试核对、schema1/2→3与崩溃重启、1280/1440/390实际Go UI；原可信历史/浏览器门禁保留。
 
-前提：上述 Go/C 工具链，以及 Node 18+、npm、Playwright Chromium（仅测试依赖）。首次准备浏览器可使用以下命令；已提供匹配 Chromium 的干净 clone/worktree 直接执行 `make verify` 即可，无需预装 `node_modules`。`make frontend-test` 和 `make browser` 都先通过共享 `verification-deps` 执行锁定的 `npm ci --ignore-scripts --omit=optional --no-audit --no-fund --cache .cache/npm`，安装失败即停止，不使用全局模块或 `NODE_PATH`。完整入口分别进入这两个独立目标时会重新校验安装；npm 缓存只加速下载，不替代 lockfile。Chromium 二进制和其系统库仍是宿主前置条件，不能将缺失浏览器算作通过。
+前提：上述 Go/C 工具链，以及 Node 22.12+、npm、Playwright Chromium（仅测试依赖）。首次准备浏览器可使用以下命令；已提供匹配 Chromium 的干净 clone/worktree 直接执行 `make verify` 即可，无需预装 `node_modules`。`make console-deps`（由 `console-build`/`frontend-test`/`browser` 依赖）执行锁定的 `npm ci --ignore-scripts --no-audit --no-fund --cache .cache/npm`：不能省略 optionalDependencies，因为 esbuild/Rollup 的平台二进制由它们提供；生命周期脚本仍禁用。安装失败即停止，不使用全局模块或 `NODE_PATH`。npm 缓存只加速下载，不替代 lockfile。Chromium 二进制和其系统库仍是宿主前置条件，不能将缺失浏览器算作通过。
 
 ```sh
 make verification-deps
@@ -132,6 +147,8 @@ make verify
 开发中可运行 `make verify-quick`。快速套件保留冷候选隔离、格式、依赖校验、vet、构建、前端断言，以及 Makefile 中列出的关键 HTTP/race 用例和真实 Go 控制台三视口旅程。用例由项目维护，`QUICK_RELAY_TESTS` 是 Go 用例名单，浏览器快速入口复用 console 旅程。回执记录实际执行的套件和证据。快速结果只覆盖该套件，发布和需要完整回归的验证继续运行 `make verify`。
 
 固定 `make verify` 顺序执行工作树代码摘要/HEAD、旧版健康方法真实 HTTP 红灯重建与精确分类、格式、module 校验、vet、前端异步状态回归、race 单元与真实 HTTP/CLI 测试、构建、实际 Go 服务浏览器旅程（1280/390px，包含延迟配置加载屏障）。`make frontend-test` 可单独运行实际 app.js 的隔离状态测试，不代替真实浏览器验收。任何失败都会非零退出，HTTP 或浏览器不可用不算通过。浏览器依赖锁在 package-lock 中，不用于产品后端；受控上游只在测试程序内以指定 authority 放行，正式 CLI 没有测试开关、没有默认假供应商。测试拥有临时数据及随机端口，不使用用户安装或付费凭据。
+
+固定 `make verify` 顺序执行工作树代码摘要/HEAD、旧版健康方法真实 HTTP 红灯重建与精确分类、格式、module 校验、架构检查、React 控制台构建（源码摘要未变则跳过）、vet、前端错误码覆盖/TypeScript/Vitest/Node 测试、race 单元与真实 HTTP/CLI 测试、构建、实际 Go 服务浏览器旅程。React 旅程对 1280/1440/390 各自用真实 `init/serve` 与独立 `SQLITE_PATH` 安装执行首次配置、接入、调用、日志、轮换、限额与重启读回；受控上游只标注为受控测试。`make frontend-test` 可单独运行组件与契约测试，不代替真实浏览器验收。任何失败都会非零退出，HTTP 或浏览器不可用不算通过。浏览器依赖锁在 package-lock 中，不用于产品后端；正式 CLI 没有测试开关、没有默认假供应商。测试拥有临时数据及随机端口，不使用用户安装或付费凭据。
 
 固定 `make verify` 调用项目 Go 执行器 `tests/verify`，按 Git tracked/unignored inventory 复制当前候选到新临时目录（不复制 ignored 的依赖、cache或运行数据），复用原仓库只读历史并核对源码摘要，再执行保留全部原顺序的内部 `make verify-gates`。清除 NODE_PATH/NODE_OPTIONS、继承的 npm 配置变量和 Make 控制参数；npm 用户/全局配置分别指向副本内两个空文件，不共用 `/dev/null`（npm 会拒绝同文件重复加载）。副本内 npm cache与Go build cache从空开始。原工作区已有node_modules保持不动，不作为冷安装证明；`verify-gates` 不是独立验收替代入口。工具版本前置失败时，原始 stdout/stderr 也进入脱敏日志供归因。
 

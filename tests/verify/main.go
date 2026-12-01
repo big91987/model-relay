@@ -195,7 +195,16 @@ func runVerificationGate(ctx context.Context, timeout time.Duration, gate, entry
 	if err != nil {
 		return fmt.Errorf("source inventory: %w", err)
 	}
-	if err = copyFiles(source, temporary, bytes.Split(files, []byte{0})); err != nil {
+	names, omitted, err := workingTreeFiles(source, bytes.Split(files, []byte{0}))
+	if err != nil {
+		return err
+	}
+	for _, name := range omitted {
+		if _, err = fmt.Fprintf(redaction, "SOURCE_OMIT missing_working_tree_path=%s\n", name); err != nil {
+			return err
+		}
+	}
+	if err = copyFiles(source, temporary, names); err != nil {
 		return err
 	}
 	gitDir, err := captureCommand(ctx, "git-directory", exec.Command("git", "rev-parse", "--absolute-git-dir"), redaction, &state)
@@ -292,7 +301,7 @@ func runVerificationGate(ctx context.Context, timeout time.Duration, gate, entry
 	return result
 }
 
-const dependencyProbe = `const path=require('node:path'); const fs=require('node:fs'); const lock=JSON.parse(fs.readFileSync('package-lock.json')); for(const name of ['playwright','playwright-core']) { const resolved=require.resolve(name+'/package.json'); if(!resolved.startsWith(path.join(process.cwd(),'node_modules')+path.sep)) throw Error('nonlocal dependency'); const version=require(resolved).version; if(version!==lock.packages['node_modules/'+name].version) throw Error('lock mismatch'); console.log(name+'='+version+'; resolution=candidate/node_modules'); } const browser=require('node:child_process').spawnSync(require('playwright').chromium.executablePath(),['--version'],{encoding:'utf8'}); if(browser.status!==0) { process.stdout.write(browser.stdout||''); process.stderr.write(browser.stderr||''); console.error('CHROMIUM_PROBE exit='+browser.status+' signal='+browser.signal+' error='+(browser.error?.code||'none')); throw Error('Chromium version unavailable'); } console.log('chromium='+browser.stdout.trim());`
+const dependencyProbe = `const path=require('node:path'); const fs=require('node:fs'); const lock=JSON.parse(fs.readFileSync('package-lock.json')); const names=['playwright','playwright-core','react','react-dom','vite','typescript']; for(const name of names) { const resolved=require.resolve(name+'/package.json'); if(!resolved.startsWith(path.join(process.cwd(),'node_modules')+path.sep)) throw Error('nonlocal dependency '+name); const version=require(resolved).version; if(version!==lock.packages['node_modules/'+name].version) throw Error('lock mismatch '+name); console.log(name+'='+version+'; resolution=candidate/node_modules'); } const esbuild=require('esbuild'); if(esbuild.version!==lock.packages['node_modules/esbuild'].version) throw Error('lock mismatch esbuild'); esbuild.transformSync('const value=1'); const rollup=require('rollup'); const rollupAst=require('rollup/parseAst'); if(rollup.VERSION!==lock.packages['node_modules/rollup'].version) throw Error('lock mismatch rollup'); if(rollupAst.parseAst('const value=1').type!=='Program') throw Error('rollup parse failed'); require('node:child_process').execFileSync(process.execPath,[path.join(process.cwd(),'node_modules','vite','bin','vite.js'),'--version'],{encoding:'utf8'}); console.log('esbuild='+esbuild.version+'; rollup='+rollup.VERSION+'; platform binaries=candidate/node_modules'); const browser=require('node:child_process').spawnSync(require('playwright').chromium.executablePath(),['--version'],{encoding:'utf8'}); if(browser.status!==0) { process.stdout.write(browser.stdout||''); process.stderr.write(browser.stderr||''); console.error('CHROMIUM_PROBE exit='+browser.status+' signal='+browser.signal+' error='+(browser.error?.code||'none')); throw Error('Chromium version unavailable'); } console.log('chromium='+browser.stdout.trim());`
 
 func exists(path string) bool { _, err := os.Lstat(path); return err == nil }
 
@@ -345,6 +354,42 @@ func prepareNPMConfig(directory string) error {
 		}
 	}
 	return nil
+}
+
+// workingTreeFiles keeps the git inventory entries that exist in the working
+// tree. The index and the working tree legitimately disagree while a change is
+// still uncommitted: a tracked file that has been removed is listed by
+// `git ls-files --cached` but has no content to copy. The candidate mirrors the
+// working tree, so those paths are omitted (and reported) instead of failing
+// the whole run. Untracked additions stay included; unsafe inventory entries
+// are rejected and all other layout problems stay fail-fast in copyFiles.
+func workingTreeFiles(root string, files [][]byte) ([][]byte, []string, error) {
+	sourceRoot, err := openCopyRoot(root)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer sourceRoot.Close()
+	names := make([][]byte, 0, len(files))
+	var omitted []string
+	for _, raw := range files {
+		name := string(raw)
+		if name == "" {
+			continue
+		}
+		if filepath.IsAbs(name) || filepath.Clean(name) != name || strings.HasPrefix(name, ".."+string(os.PathSeparator)) || name == ".." || name == "." {
+			return nil, nil, errors.New("unsafe inventory path")
+		}
+		if _, err := sourceRoot.Lstat(name); err != nil {
+			if errors.Is(err, fs.ErrNotExist) {
+				omitted = append(omitted, name)
+				continue
+			}
+			// Non-missing errors are left for copyFiles: it owns the boundary
+			// diagnostics (symlinked parents, non-regular files, escapes).
+		}
+		names = append(names, raw)
+	}
+	return names, omitted, nil
 }
 
 func copyFiles(source, target string, files [][]byte) error {
