@@ -1,0 +1,59 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { ApiClient } from '../src/shared/api';
+
+function client(overrides: Partial<{ epoch: () => number; user: () => string | undefined; unauthorized: () => void }> = {}) {
+  const state = { epoch: 0, user: 'user-1', unauthorized: 0 };
+  const api = new ApiClient({
+    epoch: overrides.epoch ?? (() => state.epoch),
+    user: overrides.user ?? (() => state.user),
+    csrf: () => 'csrf-token',
+    onUnauthorized: () => {
+      state.unauthorized++;
+      overrides.unauthorized?.();
+    },
+    onForbidden: () => {},
+  });
+  return { api, state };
+}
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+describe('ApiClient', () => {
+  it('sends CSRF, idempotency and same-origin credentials', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response('{"ok":true}', { status: 200 }));
+    vi.stubGlobal('fetch', fetchMock);
+    const { api } = client();
+    await api.request('tenants', 'POST', { name: 'x' }, 'operation-1');
+    const [path, init] = fetchMock.mock.calls[0];
+    expect(path).toBe('/admin/api/tenants');
+    expect(init.credentials).toBe('same-origin');
+    expect(init.headers['X-CSRF-Token']).toBe('csrf-token');
+    expect(init.headers['Idempotency-Key']).toBe('operation-1');
+  });
+
+  it('maps server error codes and signs out on 401', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('{"error":{"code":"unauthorized"}}', { status: 401 })));
+    const { api, state } = client();
+    await expect(api.request('session')).rejects.toMatchObject({ code: 'unauthorized', status: 401, message: '未登录或会话已失效' });
+    expect(state.unauthorized).toBe(1);
+  });
+
+  it('does not sign out when a login attempt itself is rejected', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('{"error":{"code":"unauthorized"}}', { status: 401 })));
+    const { api, state } = client();
+    await expect(api.request('login', 'POST', {})).rejects.toBeTruthy();
+    expect(state.unauthorized).toBe(0);
+  });
+
+  it('discards a late response after the scope epoch changed', async () => {
+    let release: (value: Response) => void = () => {};
+    vi.stubGlobal('fetch', vi.fn().mockImplementation(() => new Promise<Response>(resolve => { release = resolve; })));
+    const { api, state } = client();
+    const pending = api.request('session');
+    state.epoch++;
+    release(new Response('{"csrf":"old"}', { status: 200 }));
+    await expect(pending).rejects.toMatchObject({ name: 'StaleScopeError' });
+  });
+});

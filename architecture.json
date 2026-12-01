@@ -1,19 +1,26 @@
 {
   "source_roots": [
     "cmd",
-    "internal"
+    "internal",
+    "web"
   ],
   "languages": [
     "go",
     "typescript"
   ],
   "exclude": [
-    "**/*_test.go"
+    "**/*_test.go",
+    "web/tests/**",
+    "web/**/*.test.ts",
+    "web/**/*.test.tsx",
+    "web/**/*.test.mjs"
   ],
   "documents": [
     "AGENTS.md",
     "docs/roadmap.md",
-    "docs/engineering/architecture-checks.md"
+    "docs/engineering/architecture-checks.md",
+    "docs/engineering/console-architecture.md",
+    "docs/engineering/sqlite-lifecycle.md"
   ],
   "modules": [
     {
@@ -33,9 +40,37 @@
       "allow": []
     },
     {
-      "name": "console",
+      "name": "console-shell",
       "paths": [
-        "internal/relay/web/**"
+        "web/src/app/**",
+        "web/src/main.tsx"
+      ],
+      "allow": [
+        "console-shared",
+        "console-features"
+      ]
+    },
+    {
+      "name": "console-shared",
+      "paths": [
+        "web/src/shared/**"
+      ],
+      "allow": []
+    },
+    {
+      "name": "console-features",
+      "paths": [
+        "web/src/features/**"
+      ],
+      "allow": [
+        "console-shared"
+      ]
+    },
+    {
+      "name": "console-build",
+      "paths": [
+        "web/vite.config.ts",
+        "web/scripts/**"
       ],
       "allow": []
     }
@@ -55,7 +90,7 @@
     },
     {
       "name": "frontend_features",
-      "requirement": "Features own business UI, interaction state, business API and cleanup; shared transport is business-neutral, public entry points constrain dependencies. Apply these responsibilities to vanilla JS too; absence of Vue alone is not a defect."
+      "requirement": "Features own business UI, interaction state, business API and cleanup; shared transport is business-neutral, public entry points constrain dependencies. Apply these responsibilities to the React console: features may only import shared, shared must not import app or features, and the shell composes routes."
     }
   ]
 }

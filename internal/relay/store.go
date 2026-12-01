@@ -22,7 +22,7 @@ type Store struct {
 	DB            *sql.DB
 	Key           []byte
 	Schema        int
-	lock          *os.File
+	locks         []*os.File
 	clock         func() time.Time
 	clockMu       sync.RWMutex
 	effectiveTime time.Time
@@ -46,7 +46,11 @@ func (store *Store) wallTime() time.Time {
 }
 
 func lockDirectory(directory string) (*os.File, error) {
-	file, err := os.OpenFile(filepath.Join(directory, ".lock"), os.O_CREATE|os.O_RDWR, 0600)
+	return lockFile(filepath.Join(directory, ".lock"))
+}
+
+func lockFile(path string) (*os.File, error) {
+	file, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0600)
 	if err != nil {
 		return nil, err
 	}
@@ -56,12 +60,99 @@ func lockDirectory(directory string) (*os.File, error) {
 	}
 	return file, nil
 }
+
+// installationLocks holds every lock guarding one installation. The boolean
+// per path records whether this operation created the lock file, so failed
+// initialization can restore an empty data directory without touching locks
+// owned by another running instance.
+type installationLocks struct {
+	files   []*os.File
+	created []string
+}
+
+func acquireInstallationLocks(location Location) (*installationLocks, error) {
+	locks := &installationLocks{}
+	var paths []string
+	if location.Custom {
+		paths = []string{location.Database + ".lock"}
+	} else {
+		paths = []string{filepath.Join(location.DataDir, ".lock"), location.Database + ".lock"}
+	}
+	for _, path := range paths {
+		_, statErr := os.Stat(path)
+		existed := statErr == nil
+		file, err := lockFile(path)
+		if err != nil {
+			locks.close()
+			locks.removeCreated()
+			return nil, err
+		}
+		locks.files = append(locks.files, file)
+		if !existed {
+			locks.created = append(locks.created, path)
+		}
+	}
+	return locks, nil
+}
+
+func (locks *installationLocks) close() {
+	for _, file := range locks.files {
+		file.Close()
+	}
+	locks.files = nil
+}
+
+func (locks *installationLocks) removeCreated() {
+	for _, path := range locks.created {
+		os.Remove(path)
+	}
+	locks.created = nil
+}
+
+// tightenInstallation enforces private permissions on an opened installation.
+// New files are created 0600/0700, but an installation may predate that rule or
+// inherit wider permissions from its filesystem; widening is never continued.
+func tightenInstallation(location Location) error {
+	paths := []string{location.Database, location.KeyFile, location.Database + "-wal", location.Database + "-shm", location.Database + ".lock"}
+	if !location.Custom {
+		paths = append(paths, filepath.Join(location.DataDir, ".lock"))
+	}
+	for _, path := range paths {
+		info, err := os.Stat(path)
+		if err != nil {
+			if os.IsNotExist(err) {
+				continue
+			}
+			return errors.New("installation permissions cannot be inspected")
+		}
+		if info.Mode().Perm()&0077 == 0 {
+			continue
+		}
+		if err := os.Chmod(path, 0600); err != nil {
+			return errors.New("installation permissions cannot be tightened")
+		}
+	}
+	if location.Custom {
+		return nil
+	}
+	if info, err := os.Stat(location.DataDir); err == nil && info.IsDir() && info.Mode().Perm()&0077 != 0 {
+		if err := os.Chmod(location.DataDir, 0700); err != nil {
+			return errors.New("installation permissions cannot be tightened")
+		}
+	}
+	return nil
+}
+
 func database(directory string) (*sql.DB, error) {
 	filename, err := filepath.Abs(filepath.Join(directory, "relay.db"))
 	if err != nil {
 		return nil, err
 	}
-	destination := url.URL{Scheme: "file", Path: filepath.ToSlash(filename), RawQuery: "_busy_timeout=2000&_foreign_keys=on&_journal_mode=WAL&_synchronous=FULL"}
+	return openDatabase(filename, "WAL")
+}
+
+func openDatabase(filename, journalMode string) (*sql.DB, error) {
+	destination := url.URL{Scheme: "file", Path: filepath.ToSlash(filename), RawQuery: "_busy_timeout=2000&_foreign_keys=on&_journal_mode=" + journalMode + "&_synchronous=FULL"}
 	db, err := sql.Open("sqlite3", destination.String())
 	if err != nil {
 		return nil, err
@@ -104,74 +195,140 @@ CREATE TABLE app_keys(id TEXT PRIMARY KEY, name TEXT NOT NULL, digest BLOB UNIQU
 CREATE TABLE requests(id TEXT PRIMARY KEY, time TEXT NOT NULL, key_id TEXT, alias TEXT, model TEXT, stream INTEGER NOT NULL, revision INTEGER, state TEXT NOT NULL, error_code TEXT NOT NULL, upstream_status INTEGER, duration_ms INTEGER, prompt_tokens INTEGER, completion_tokens INTEGER, total_tokens INTEGER);` + configurationSchema + requestUpgrade + evidenceSchema
 
 func Init(directory, keyFile string) (string, error) {
-	return initSchema(directory, keyFile, 2)
+	location, err := ResolveLocation(directory, keyFile, "", false)
+	if err != nil {
+		return "", err
+	}
+	return initSchemaAt(location, 2)
 }
 
 func InitConsole(directory, keyFile string) (string, error) {
-	return initSchema(directory, keyFile, 4)
-}
-
-func initSchema(directory, keyFile string, version int) (string, error) {
-	if filepath.Clean(keyFile) == filepath.Join(filepath.Clean(directory), "relay.db") {
-		return "", errors.New("key must be separate")
-	}
-	if err := os.MkdirAll(directory, 0700); err != nil {
-		return "", err
-	}
-	entries, err := os.ReadDir(directory)
-	if err != nil || len(entries) != 0 {
-		return "", errors.New("data directory must be empty")
-	}
-	if err = os.Chmod(directory, 0700); err != nil {
-		return "", err
-	}
-	lock, err := lockDirectory(directory)
+	location, err := ResolveLocation(directory, keyFile, "", false)
 	if err != nil {
 		return "", err
 	}
-	defer lock.Close()
+	return initSchemaAt(location, 4)
+}
+
+// InitConsoleAt initializes an installation at an already resolved location.
+// Custom locations must point at a database file that does not exist yet.
+func InitConsoleAt(location Location) (string, error) {
+	return initSchemaAt(location, 4)
+}
+
+func initSchemaAt(location Location, version int) (string, error) {
+	if err := validateSeparate(location.KeyFile, location.Database); err != nil {
+		return "", err
+	}
+	if location.Custom {
+		if _, err := os.Lstat(location.Database); err == nil {
+			return "", errors.New("SQLITE_PATH target must not exist")
+		} else if !os.IsNotExist(err) {
+			return "", errors.New("SQLITE_PATH target must not exist")
+		}
+	} else {
+		if err := os.MkdirAll(location.DataDir, 0700); err != nil {
+			return "", err
+		}
+		entries, err := os.ReadDir(location.DataDir)
+		if err != nil || len(entries) != 0 {
+			return "", errors.New("data directory must be empty")
+		}
+		if err = os.Chmod(location.DataDir, 0700); err != nil {
+			return "", err
+		}
+	}
+	locks, err := acquireInstallationLocks(location)
+	if err != nil {
+		return "", err
+	}
+	defer locks.close()
+	temporary := ""
+	createdKey := false
+	linked := false
+	cleanup := func() {
+		if linked {
+			os.Remove(location.Database)
+			linked = false
+		}
+		if temporary != "" {
+			os.Remove(temporary)
+		}
+		if createdKey {
+			os.Remove(location.KeyFile)
+			createdKey = false
+		}
+		locks.close()
+		locks.removeCreated()
+	}
 	key := make([]byte, 32)
 	secret := randomSecret(32)
 	copy(key, digest(secret))
-	keyHandle, err := os.OpenFile(keyFile, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	keyHandle, err := os.OpenFile(location.KeyFile, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
 	if err != nil {
+		cleanup()
 		return "", errors.New("key file must be new")
 	}
+	createdKey = true
 	if _, err = keyHandle.Write(key); err != nil {
 		keyHandle.Close()
+		cleanup()
+		return "", err
+	}
+	if err = keyHandle.Sync(); err != nil {
+		keyHandle.Close()
+		cleanup()
 		return "", err
 	}
 	if err = keyHandle.Close(); err != nil {
+		cleanup()
 		return "", err
 	}
-	db, err := database(directory)
+	temporary = location.Database + ".init-" + randomSecret(9) + ".tmp"
+	db, err := openDatabase(temporary, "DELETE")
 	if err != nil {
+		cleanup()
 		return "", err
 	}
-	defer db.Close()
 	transaction, err := db.Begin()
 	if err != nil {
+		db.Close()
+		cleanup()
 		return "", err
 	}
-	defer transaction.Rollback()
 	if _, err = transaction.Exec(schema); err != nil {
+		transaction.Rollback()
+		db.Close()
+		cleanup()
 		return "", err
 	}
 	sentinel, err := seal(key, "model-relay-v1", "installation")
 	if err != nil {
+		transaction.Rollback()
+		db.Close()
+		cleanup()
 		return "", err
 	}
 	password := randomSecret(32)
 	salt := digest(randomSecret(16))[:16]
 	hash := argon2.IDKey([]byte(password), salt, 3, 64*1024, 1, 32)
 	if _, err = transaction.Exec("INSERT INTO meta(version,sentinel) VALUES(?,?); INSERT INTO admin VALUES(?,?)", version, sentinel, salt, hash); err != nil {
+		transaction.Rollback()
+		db.Close()
+		cleanup()
 		return "", err
 	}
 	if version >= 3 {
 		if err = createConsole(transaction); err != nil {
+			transaction.Rollback()
+			db.Close()
+			cleanup()
 			return "", err
 		}
 		if _, err := transaction.Exec("DELETE FROM resource_limits WHERE owner_type='tenant' AND owner_id='legacy'; DELETE FROM memberships WHERE tenant_id='legacy'; DELETE FROM tenants WHERE id='legacy'"); err != nil {
+			transaction.Rollback()
+			db.Close()
+			cleanup()
 			return "", err
 		}
 	}
@@ -181,38 +338,118 @@ func initSchema(directory, keyFile string, version int) (string, error) {
 		}
 	}
 	if err = routingExtension(transaction, true); err != nil {
+		transaction.Rollback()
+		db.Close()
+		cleanup()
 		return "", err
 	}
 	if err = transaction.Commit(); err != nil {
+		db.Close()
+		cleanup()
 		return "", err
 	}
-	if err = os.Chmod(filepath.Join(directory, "relay.db"), 0600); err != nil {
+	var integrityResult string
+	if err = db.QueryRow("PRAGMA integrity_check").Scan(&integrityResult); err != nil || integrityResult != "ok" {
+		db.Close()
+		cleanup()
+		return "", errors.New("database integrity check failed")
+	}
+	if err = db.Close(); err != nil {
+		cleanup()
 		return "", err
 	}
+	if err = os.Chmod(temporary, 0600); err != nil {
+		cleanup()
+		return "", err
+	}
+	if err = os.Link(temporary, location.Database); err != nil {
+		cleanup()
+		if os.IsExist(err) {
+			if location.Custom {
+				return "", errors.New("SQLITE_PATH target must not exist")
+			}
+			return "", errors.New("data directory must be empty")
+		}
+		if unsupportedPublish(errorCause(err)) {
+			return "", errors.New("filesystem does not support atomic exclusive publish")
+		}
+		return "", err
+	}
+	linked = true
+	os.Remove(temporary)
+	temporary = ""
+	syncDirectory(filepath.Dir(location.Database))
+	linked = false
 	return password, nil
 }
+
+func errorCause(err error) error {
+	if cause, ok := err.(*os.LinkError); ok && cause.Err != nil {
+		return cause.Err
+	}
+	return err
+}
+
+func unsupportedPublish(err error) bool {
+	return errors.Is(err, syscall.EPERM) || errors.Is(err, syscall.EOPNOTSUPP) || errors.Is(err, syscall.ENOTSUP) || errors.Is(err, syscall.EXDEV)
+}
+
+func syncDirectory(directory string) {
+	handle, err := os.Open(directory)
+	if err != nil {
+		return
+	}
+	_ = handle.Sync()
+	handle.Close()
+}
+
 func Open(directory, keyFile string) (*Store, error) {
-	return openInstallation(directory, keyFile, false)
+	location, err := ResolveLocation(directory, keyFile, "", false)
+	if err != nil {
+		return nil, err
+	}
+	return openLocation(location, false)
+}
+
+// OpenAt opens an installation at an already resolved location.
+func OpenAt(location Location) (*Store, error) {
+	return openLocation(location, false)
 }
 
 func openInstallation(directory, keyFile string, allowLegacy bool) (*Store, error) {
-	if _, err := os.Stat(filepath.Join(directory, "relay.db")); err != nil {
+	location, err := ResolveLocation(directory, keyFile, "", false)
+	if err != nil {
+		return nil, err
+	}
+	return openLocation(location, allowLegacy)
+}
+
+func openLocation(location Location, allowLegacy bool) (*Store, error) {
+	if err := validateSeparate(location.KeyFile, location.Database); err != nil {
+		return nil, err
+	}
+	info, err := os.Lstat(location.Database)
+	if err != nil || !info.Mode().IsRegular() {
 		return nil, errors.New("installation missing")
 	}
-	key, err := os.ReadFile(keyFile)
+	key, err := os.ReadFile(location.KeyFile)
 	if err != nil || len(key) != 32 {
 		return nil, errors.New("key file invalid")
 	}
-	lock, err := lockDirectory(directory)
+	locks, err := acquireInstallationLocks(location)
 	if err != nil {
 		return nil, err
 	}
-	db, err := database(directory)
+	db, err := openDatabase(location.Database, "WAL")
 	if err != nil {
-		lock.Close()
+		locks.close()
 		return nil, err
 	}
-	store := &Store{DB: db, Key: key, lock: lock}
+	store := &Store{DB: db, Key: key, locks: locks.files}
+	if err = tightenInstallation(location); err != nil {
+		store.Close()
+		return nil, err
+	}
 	var version int
 	var sentinel []byte
 	if err = db.QueryRow("SELECT version,sentinel FROM meta").Scan(&version, &sentinel); err != nil || (version != 1 && version != 2 && version != 3 && version != 4) {
@@ -258,20 +495,32 @@ func openInstallation(directory, keyFile string, allowLegacy bool) (*Store, erro
 }
 func (store *Store) Close() error {
 	err := store.DB.Close()
-	lockErr := store.lock.Close()
-	if err != nil {
-		return err
+	for _, lock := range store.locks {
+		if lockErr := lock.Close(); lockErr != nil && err == nil {
+			err = lockErr
+		}
 	}
-	return lockErr
+	store.locks = nil
+	return err
 }
 
 // ResetAdminPassword requires the stopped installation's exclusive lock and
 // encryption key. Restarting the service also discards existing login sessions.
 func ResetAdminPassword(directory, keyFile, password string) error {
+	location, err := ResolveLocation(directory, keyFile, "", false)
+	if err != nil {
+		return err
+	}
+	return ResetAdminPasswordAt(location, password)
+}
+
+// ResetAdminPasswordAt resets the administrator password at an already
+// resolved installation location.
+func ResetAdminPasswordAt(location Location, password string) error {
 	if len(password) > 1024 || strings.TrimSpace(password) == "" || strings.ContainsAny(password, "\r\n\x00") || !utf8.ValidString(password) {
 		return errors.New("password must be one nonempty UTF-8 line of at most 1024 bytes")
 	}
-	store, err := Open(directory, keyFile)
+	store, err := openLocation(location, false)
 	if err != nil {
 		return err
 	}

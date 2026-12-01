@@ -1,7 +1,7 @@
 # Locked verification dependencies
 
 ## Scope and signatures
-The product is Go; npm dependencies are testing only. `make verification-deps` runs `npm ci --ignore-scripts --omit=optional --no-audit --no-fund --cache .cache/npm`. Both `make frontend-test` and `make browser` depend on this phony target. `make verify` invokes the Go runner in `tests/verify`, which snapshots the candidate into a new private directory and executes the original ordered gates under internal `make verify-gates`.
+The product is Go; npm dependencies are testing only. `make console-deps` runs `npm ci --ignore-scripts --no-audit --no-fund --cache .cache/npm`. Do not add `--omit=optional`: esbuild and Rollup platform binaries are optionalDependencies required by Vite. `console-build`, `frontend-test` and `browser` depend on this target; `console-build` skips Vite when the source digest is unchanged. `make verify` invokes the Go runner in `tests/verify`, which snapshots the candidate into a new private directory and executes the original ordered gates under internal `make verify-gates`.
 
 ## Contract and error matrix
 `package.json` and `package-lock.json` pin Playwright 1.59.1, including playwright-core 1.59.1. No version change is required for the clean-install repair. The route-cleanup test loads Playwright's locked server implementation at module import time; it cannot run before npm preparation. Installation failure stops the consumer and returns nonzero. Missing Chromium/system libraries or unavailable HTTP listeners remain failures, never skips. No `NODE_PATH`, global package, manually seeded node_modules or platform-controller workaround is permitted.

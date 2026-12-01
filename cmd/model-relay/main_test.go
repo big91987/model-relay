@@ -350,3 +350,99 @@ func TestCLIInstallationCommands(t *testing.T) {
 	}
 	stop(command)
 }
+
+func TestCLIServeRejectsLegacySchema(t *testing.T) {
+	root := t.TempDir()
+	binary := filepath.Join(root, "model-relay")
+	build := exec.Command("go", "build", "-o", binary, ".")
+	if output, err := build.CombinedOutput(); err != nil {
+		t.Fatalf("CLI build failed: %v %s", err, output)
+	}
+	directory := filepath.Join(root, "data")
+	keyFile := filepath.Join(root, "material")
+	if _, err := relay.Init(directory, keyFile); err != nil {
+		t.Fatal("schema 2 init failed")
+	}
+	command := exec.Command(binary, "serve", "--data-dir", directory, "--key-file", keyFile, "--listen", "127.0.0.1:0")
+	output, err := command.CombinedOutput()
+	if err == nil || !bytes.Contains(output, []byte("explicit upgrade")) {
+		t.Fatalf("serve must reject schema 2 without an explicit upgrade: %v %s", err, output)
+	}
+	if _, err := os.Stat(filepath.Join(directory, "relay.db")); err != nil {
+		t.Fatal("rejected serve must retain the legacy installation")
+	}
+}
+
+func TestCLISQLitePathLifecycle(t *testing.T) {
+	root := t.TempDir()
+	binary := filepath.Join(root, "model-relay")
+	build := exec.Command("go", "build", "-o", binary, ".")
+	if output, err := build.CombinedOutput(); err != nil {
+		t.Fatalf("CLI build failed: %v %s", err, output)
+	}
+	store := filepath.Join(root, "store")
+	if err := os.Mkdir(store, 0700); err != nil {
+		t.Fatal(err)
+	}
+	database := filepath.Join(store, "relay.db")
+	keyFile := filepath.Join(store, "relay.key")
+	execute := func(environment []string, args ...string) ([]byte, error) {
+		command := exec.Command(binary, args...)
+		command.Env = append(os.Environ(), environment...)
+		return command.CombinedOutput()
+	}
+	custom := []string{"SQLITE_PATH=" + database}
+	output, err := execute(custom, "init", "--key-file", keyFile)
+	if err != nil || !bytes.HasPrefix(output, []byte("Administrator password (shown once): ")) {
+		t.Fatalf("custom SQLITE_PATH init failed: %v %s", err, output)
+	}
+	password := strings.TrimSpace(strings.TrimPrefix(string(output), "Administrator password (shown once): "))
+	if info, err := os.Stat(database); err != nil || info.Mode().Perm() != 0600 {
+		t.Fatal("custom database must be created with 0600")
+	}
+	if output, err = execute(custom, "init", "--data-dir", filepath.Join(root, "data"), "--key-file", keyFile); err == nil || !strings.Contains(string(output), "--data-dir cannot be combined with SQLITE_PATH") {
+		t.Fatalf("explicit --data-dir must conflict with SQLITE_PATH: %v %s", err, output)
+	}
+	if output, err = execute([]string{"SQLITE_PATH=   "}, "init", "--key-file", filepath.Join(root, "blank.key")); err == nil || !strings.Contains(string(output), "SQLITE_PATH must not be blank") {
+		t.Fatalf("blank SQLITE_PATH must be rejected: %v %s", err, output)
+	}
+	if output, err = execute([]string{"SQLITE_PATH="}, "init", "--key-file", filepath.Join(root, "empty.key")); err == nil || !strings.Contains(string(output), "SQLITE_PATH must not be blank") {
+		t.Fatalf("present but empty SQLITE_PATH must be rejected: %v %s", err, output)
+	}
+	archive := filepath.Join(store, "backup.tar")
+	if output, err = execute(custom, "backup", "--output", archive); err != nil {
+		t.Fatalf("custom backup failed: %v %s", err, output)
+	}
+	restoredDatabase := filepath.Join(store, "restored.db")
+	restored := []string{"SQLITE_PATH=" + restoredDatabase}
+	if output, err = execute(restored, "restore", "--input", archive, "--key-file", keyFile); err != nil {
+		t.Fatalf("custom restore failed: %v %s", err, output)
+	}
+	if output, err = execute(restored, "restore", "--input", archive, "--key-file", keyFile); err == nil {
+		t.Fatal("custom restore overwrote an existing target")
+	}
+	result := exec.Command(binary, "upgrade", "--key-file", keyFile, "--output", filepath.Join(store, "upgrade.tar"))
+	result.Env = append(os.Environ(), restored...)
+	if output, err = result.CombinedOutput(); err != nil || !bytes.Contains(output, []byte("already_current")) {
+		t.Fatalf("custom upgrade must report already_current: %v %s", err, output)
+	}
+	reset := exec.Command(binary, "reset-password", "--key-file", keyFile, "--password-stdin")
+	reset.Env = append(os.Environ(), restored...)
+	reset.Stdin = strings.NewReader("custom-reset-password\n")
+	if output, err = reset.CombinedOutput(); err != nil {
+		t.Fatalf("custom password reset failed: %v %s", err, output)
+	}
+	missingDatabase := filepath.Join(store, "missing.db")
+	if output, err = execute([]string{"SQLITE_PATH=" + missingDatabase}, "serve", "--key-file", keyFile); err == nil || !strings.Contains(string(output), "installation missing") {
+		t.Fatalf("serve must not auto-initialize: %v %s", err, output)
+	}
+	if output, err = execute(custom, "backup", "--output", archive); err == nil {
+		t.Fatal("backup must not overwrite an existing archive")
+	}
+	locationResult := exec.Command(binary, "deployment-contract")
+	locationResult.Env = append(os.Environ(), custom...)
+	if output, err = locationResult.CombinedOutput(); err != nil || !bytes.Contains(output, []byte(`"contract_version":1`)) || !bytes.Contains(output, []byte(`"sqlite_path":true`)) {
+		t.Fatalf("deployment contract changed: %v %s", err, output)
+	}
+	_ = password
+}

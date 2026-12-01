@@ -1,0 +1,101 @@
+QA 执行 28 独立复核日志（脱敏纯文本，无凭据）
+Run 71d4b12722d0c62ca96c749874e1cf46；日期 2026-12-01；本地时间 15:55-16:05 (+0800)
+
+== 1. 版本锁定（QA 实测） ==
+$ git rev-parse HEAD
+f5e082d517ffa0e4e82dd6d6ee27d56e6e26becf            # 基线 main，候选为未提交工作树（124 路径）
+$ git status --short | wc -l
+128
+$ date; find cmd internal tests web/src web/tests Makefile go.mod architecture.json -newermt "2026-12-01 14:23" -type f | grep -v node_modules
+2026-12-01 16:01 +0800; 输出为空
+# => 固定回归执行 19 结束（06:22:24Z=14:22 本地）之后无任何产品文件改动
+
+修复轮（development 执行 18）实际改动面（mtime 13:46-14:16，全部为前端）：
+  13:46 web/src/shared/context.ts, web/src/shared/paths.ts
+  13:47 web/src/app/App.tsx
+  14:15 web/src/features/{billing,keys,overview,records,services,tenants,usage}.tsx, web/src/shared/ui.tsx
+  14:16 internal/relay/web/dist/assets/*（重建）, tests/browser/console.mjs
+Go 源码最后改动 11:50（internal/relay/upgrade.go）；修复轮零 Go 改动。
+$ git ls-files internal/relay/web/dist | wc -l
+0                                                    # dist 未提交
+internal/relay/web/dist/asset-manifest.json source_sha256 = 7b8bb8df059f79b2287028710e52a9761baf51ea8daaee68c08d3b1c97380d06
+  与执行 19 回执 verify.log "console build up to date (7b8bb8df059f)" 一致
+
+== 2. 同版回执链核对 ==
+[tests 执行 25（本轮固定回归，mode=reused）]
+  {"fixed_test_input":"a48010735992c7cffd992594ae48e9ad899bd8eec65be5d3b2ea143dd1548c80",
+   "mode":"reused","original_seq":19,"test_scope":"incremental","base_commit":"f5e082d517ffa0e4e82dd6d6ee27d56e6e26becf"}
+[code_review 执行 27（revision 40）]
+  candidate=cd8be139a14394330eebedc5ca5c97654f0af1c8 base=f5e082d… source_unchanged=true
+  architecture_model_status=no_findings baseline_findings=0 regressions=0 advisories=0 unresolved=0
+  changed_paths=47 model_batches 1/1 tool_exit_codes.archcheck=0 exit_code=0
+[原始回归执行 19 回执 test-results/verification/20261201T061942Z-3193208147]
+  command="go run ./tests/verify -quick"（隔离候选，git 历史只读）
+  gate_exit=0 exit_code=0 source_unchanged=true
+  source_before==source_after：files=217 working_tree_sha256=cb7c7028c6a2c06480d0d710c13eb8ad863f79c14c3c905e3d5ff959133bebf5
+  versions: go1.27.4 darwin/arm64 / node v26.13.0 / npm 11.20.0
+  依赖（candidate/node_modules 解析）：playwright 1.59.1 react 19.3.1 react-dom 19.3.1 vite 7.3.8 typescript 5.9.3
+    esbuild 0.28.2 rollup 4.68.8 chromium "Google Chrome for Testing 147.0.7727.15"
+  node --test：tests 70 pass 70 fail 0 skipped 0
+  vitest：46 passed / 15 passed（文件）
+  browser-quick（in-process-production-handler，policy=controlled-loopback）：
+    BROWSER_CONSOLE width=1280 result=passed provider=controlled_http_not_supplier
+    BROWSER_CONSOLE width=1440 result=passed provider=controlled_http_not_supplier
+    BROWSER_CONSOLE width=390  result=passed provider=controlled_http_not_supplier
+    console-real-go-ui coverage="ten-pages + keys list search filter and clear recovery + scoped
+      issuance/call/ledger/limit rejection + dialog keyboard + secret cleanup"（三视口同串）
+    console-editor-interruption 三视口 passed（controlled_get_hold=true, canceled_editor_posts=0）
+    console-faults 三视口 passed（issuance-lost-response: reads=[503,404,200] committed=201
+      secret_replayed=false; rotation-lost-response: stacked_transition_status=409; double-normal /
+      double-sse: 单次 upstream dispatch, tokens 3/4）
+
+== 3. D-QA-1 修复代码核对（QA 静态审查） ==
+$ grep -rn "<DataTable[^>]*filtered" web/src/features/ web/src/shared/ui.tsx（非测试）
+  仅 web/src/shared/ui.tsx:111：<DataTable columns={columns} values={visible} filtered />
+  （DataTable 搜索分支的内部递归，即搜索实现本身，符合 implementation.md §11 声明）
+$ grep -n "<DataTable" web/src/features/*.tsx
+  keys 1 / tenants 3 / records 1 / models 1 / services 1 / overview 2 / usage 1 / billing 2 = 12 处，全部无 filtered
+web/src/shared/ui.tsx:93-111：filtered=false 默认渲染「搜索当前列表」输入（aria-label 同名），
+  输入即对当前列表过滤并重置分组；空列表渲染「当前范围暂无数据」。
+web/tests/table.test.tsx：仅搜当前列表 / 跨组「第1组 · 共30项」+ 下一组可达 row-29 / 空态，3 用例。
+tests/browser/console.mjs:271 stage=key-search-${width}：
+  fill('没有此Key') → 空态且 tbody 0 行；fill('Application '+width) → 恰 1 行且含 Controlled browser；
+  fill('') → 原行恢复。（真实浏览器断言，覆盖 D-QA-1 回归要求「原层关闭」）
+
+== 4. QA 独立浏览器旅程（项目浏览器测试，本会话亲自执行） ==
+[scope=1440] exit_code=0 08:02:44Z-08:02:53Z
+  console-editor-interruption passed；console-faults 4 cases passed；console-real-go-ui passed
+  coverage 含 "keys list search filter and clear recovery"；provider=controlled_http_not_supplier
+[scope=390] exit_code=0 08:02:56Z-08:03:05Z
+  同上全部 passed，coverage 同串
+截图留存：qa/evidence/qa-exec28-console-1440.png、qa-exec28-console-390.png
+  —— Keys 页可见「搜索当前列表」输入框（1440 侧栏十页布局 / 390 菜单+租户选择器布局）
+
+== 5. 研发前后截图核对（QA 逐张查看） ==
+  before-console-{1440,390}.png（11:17，main 原生工作台）：Keys 页含「搜索当前列表」
+  after-console-{1440,390}.png（11:54/11:56，修复前 React 候选）：同场景无搜索输入（缺陷态，与执行 17 记录一致）
+  fixed-console-{1440,390}.png（14:18，执行 19 回执内，修复后候选）：同场景搜索框恢复，
+    通知条/租户/页脚与 after 一致（场景可比对）
+红→绿链：after（无搜索）→ fixed（有搜索）→ QA 独立截图（有搜索，亲自运行）
+
+== 6. 架构处置复核（§12/§13） ==
+harness-output/architecture-disposition.json：
+  mode=incremental base_snapshot=e01e4419… candidate_snapshot=c5f57c87b7a0ed135d8f3f0d914e24c189bc9b5abbb77dc46cce353359d3a97d
+  changed_paths=47 findings=[] static_regressions=0 model_called=true
+$ make architecture-check（QA 独立复跑，16:0x）
+  {"status":"conformant","snapshot":"c5f57c87b7a0ed135d8f3f0d914e24c189bc9b5abbb77dc46cce353359d3a97d",...}
+  => 当前工作树架构快照与被审候选逐字一致；执行 24「零产品代码改动」主张成立
+implementation.md §12（执行 20→21）/ §13（执行 23→24）处置表在档；
+  执行 23 两条 findings（frontend_features allow-list、state_ownership 单一 ConsoleContextValue）
+  均判定「非本次引入或加重，保留」，证据行：features→app/main 0 条、shared→app/features 0 条、
+  App.tsx 组合 10 feature、logout 占位被真实 POST /admin/api/logout 覆盖（App.tsx:391→398-413）、
+  features 0 处消费 context.logout；执行 27 复审 no_findings/baseline_findings=0。
+
+== 7. 边界与未验（如实记录） ==
+- 沙箱禁本地端口监听：QA 未在原生环境重跑监听类 Go 测试；AC2/AC4 的 Go race 证据取自执行 19 回执
+  （隔离候选实测），浏览器旅程由 QA 用项目浏览器工具独立执行补足。
+- 全量 make verify 未执行（执行 5 用户修正口径：固定阶段执行 verify-quick；本回执 gate_exit=0）。
+- 真实供应商联调：范围外（本轮明确不需要；生产默认非假供应商由架构审查覆盖）。
+- 执行 17 的故障态视觉截图 qa-fault-issuance-unknown-1280.png 摄于修复前候选；修复未触及
+  dialogs.tsx（mtime 11:17 未变）与任何 Go 文件，且执行 19 回执 console-faults 在最终候选三视口
+  passed（secret_replayed=false），该视觉证据继续有效。

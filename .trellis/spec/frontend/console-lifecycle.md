@@ -31,7 +31,7 @@ Good: restore clears secrets while GET hangs, then restores the confirmed fields
 VM tests cover save/restore exclusion, duplicate submit, failed readback, late restore versus new save, terminal/cancel/new-call locking, created/unknown, reordered identity and moved/departed focus. Real Go two-screen journeys must independently check pending save/restore barriers with zero extra writes, current submitted values and locks for ordinary/SSE, terminal unlocks, same-ID created metadata and immediate same-row keyboard focus without another Tab. VM is not native focus evidence.
 
 ## 1. Scope / Trigger
-Native `web/app.js` owns hash navigation, admin state, issued secrets, generation and same-request diagnosis. There is no client storage or frontend runtime dependency. Extend existing passwordVisibility, clearSecrets and health isolation rather than adding another lifecycle.
+React `web/src/app/App.tsx` owns hash navigation, session/tenant scope, issued secrets, generation and same-request diagnosis; `features/*` own page state and `shared/api.ts` is the only transport. There is no client storage; React and its build toolchain are build/test dependencies only. Extend the existing scope-epoch, secret and health-isolation contracts rather than adding another lifecycle.
 
 ## 2. Signatures
 `owner()` snapshots session/navigation; `current(token)` additionally supports load/find sequence identity; `api(path,method,body,token)` checks ownership after headers and JSON before returning or handling 401. `navigate(view,updateHash)` invalidates before fetching. `stopCall()` invalidates generation before aborting/canceling its reader. Form submit checks `call` synchronously; it does not rely on a disabled button alone.
@@ -58,7 +58,7 @@ Every fetch/JSON/read/clipboard error/finally checks identity before DOM mutatio
 Good: canceled old JSON/stream resolves while a new request runs; no output, notice or finally crosses ownership. Base: known enabled dependencies allow manual sending; no automatic probing. Bad: treating abort as identity, JSON displayed as primary prose, capturing key screenshots, or treating application 401 as admin logout.
 
 ## 6. Tests Required
-`ui.test.mjs` retains password and health regressions and adds deferred generation/issuance/401, repeated submit, UTF8/CRLF increments, cancellation, tool-only results, unknown versus zero and session clearing. `journey.mjs` uses the actual Go service with isolated controlled upstream: all first config steps are UI, same-ID ordinary/SSE/error/disabled metadata, deep links/reload/back/forward, native keyboard and both 1280/390px. No screenshots while secrets are visible; supplier integration is untested without real credentials.
+The retired `ui.test.mjs`/`journey.mjs` contracts are carried by `web/tests/*` (login password clearing, duplicate submit, unknown readback, session clearing) and by `tests/browser/console.mjs`/`journeys.mjs` against the actual Go service with an isolated controlled upstream: first configuration through the React UI, same-ID ordinary/SSE/error/disabled metadata, reload/back-forward, native keyboard and 1280/1440/390. No screenshots while secrets are visible; supplier integration is untested without real credentials.
 
 ## 7. Wrong vs Correct
 Wrong: `await reader.read(); output.textContent += chunk` after cancel; `catch { signedOut(); }` for proxy 401. Correct: `ensure()` after each await checks operation plus session/navigation, while only current management 401 calls signedOut.
@@ -66,7 +66,7 @@ Wrong: `await reader.read(); output.textContent += chunk` after cancel; `catch {
 ## Route-2 native task ownership
 
 ### 1. Scope / Trigger
-Multi-upstream/candidate editing and explanatory records in actual embedded app.js/index.html/style.css. Keep original session/secret/generation regression contracts; no framework or duplicated browser configuration source.
+Multi-upstream/candidate editing and explanatory records live in `web/src/features/*` and the React dialog host. Keep the original session/secret/generation regression contracts; do not add a second console, duplicated router or browser-local fact store.
 
 ### 2. Signatures
 `upstreamAction(token,callback)`, `resetUpstream()`, `modelCreateControls(disabled)`, `resetModelCreate()`, `renderCandidates(mode,values)`, `readCandidates(mode)`, `load(view,token,pageCursor)` and `findRecord(token)`. Save/check use plural management APIs and expected revision fields from the observed object. Create/edit candidate modes own separate fieldsets and drafts.
@@ -81,7 +81,7 @@ Write rejection keeps public draft and shows safe error; upstream secrets clear.
 Good: UI creates A/B, edits two candidates, cancels draft, compares actual target visits and same-ID attempt detail; keyboard reaches actions at both widths. Base: no configured upstream offers creation before candidate selection; unobserved generation health says unknown. Bad: SQL/API preseed of critical UI steps, only last-attempt token sum, stale readback overwriting fresh draft, technical stack text used as primary overview.
 
 ### 6. Required Tests
-`ui.test.mjs` owns async fixtures, including creation busy lock/readback failure/account-reset late result. VM fixtures are not native focus/network evidence. Real `journey.mjs` retains old long-run/session/tool regressions; `routing.mjs` adds1280/390px native Tab/Enter creation/check/candidates/priority/3:1/disable/cooldown/SSE/cancel. `legacy.mjs` seeds exact old-version nonempty migration through real pages. Fixed `make verify` host execution and independent QA remain necessary; implementation alone is not an acceptance result.
+`web/tests/*` owns async fixtures, including creation busy lock/readback failure and late results; jsdom is not native focus/network evidence. Real `tests/browser/console.mjs`/`journeys.mjs`/`latency-journey.mjs` cover 1280/1440/390 React creation/check/candidates/priority/cooldown/SSE/cancel and the restart readback after `SQLITE_PATH` re-open. `legacy.mjs` seeds the exact old-version nonempty installation through the baseline fixture before migration. Fixed `make verify` host execution and independent QA remain necessary; implementation alone is not an acceptance result.
 
 ### 7. Wrong vs Correct
 Wrong: `await POST; message('connected')`, retaining old operation ownership on relogin or summing unknown as0. Correct: `await POST; saved=true; await load(...)`, safely report failed readback, reset ownership on account/page boundaries, display unknown and known partial, verify target counters using controlled external provider only.

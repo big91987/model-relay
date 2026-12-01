@@ -160,11 +160,11 @@ func (server *Server) ServeHTTP(writer http.ResponseWriter, request *http.Reques
 	case request.URL.Path == "/v1/chat/completions" && request.Method == http.MethodPost:
 		server.generate(writer, request)
 	case request.Method == http.MethodGet && (request.URL.Path == "/" || request.URL.Path == "/admin" || strings.HasPrefix(request.URL.Path, "/admin/")):
-		if server.Store.Schema >= 3 {
-			serveConsoleWeb(writer, request)
-		} else {
-			serveWeb(writer, request)
+		if server.Store.Schema < 3 {
+			failure(writer, 404, "not_found", "")
+			return
 		}
+		serveConsoleWeb(writer, request)
 	default:
 		failure(writer, 404, "not_found", "")
 	}

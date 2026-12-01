@@ -139,6 +139,42 @@ func TestCopyRootAndTargetBoundaries(test *testing.T) {
 	}
 }
 
+func TestWorkingTreeFilesOmitsPathsDeletedFromWorktree(test *testing.T) {
+	source, target := test.TempDir(), test.TempDir()
+	if err := os.WriteFile(filepath.Join(source, "kept.txt"), []byte("kept"), 0600); err != nil {
+		test.Fatal(err)
+	}
+	names, omitted, err := workingTreeFiles(source, [][]byte{[]byte("kept.txt"), []byte("internal/relay/web/app.js"), nil})
+	if err != nil {
+		test.Fatal(err)
+	}
+	if len(names) != 1 || string(names[0]) != "kept.txt" {
+		test.Fatalf("unexpected inventory: %q", names)
+	}
+	if len(omitted) != 1 || omitted[0] != "internal/relay/web/app.js" {
+		test.Fatalf("deleted path not reported: %q", omitted)
+	}
+	if err := copyFiles(source, target, names); err != nil {
+		test.Fatal(err)
+	}
+	if data, err := os.ReadFile(filepath.Join(target, "kept.txt")); err != nil || string(data) != "kept" {
+		test.Fatalf("working tree file not copied: %s %v", data, err)
+	}
+	if exists(filepath.Join(target, "internal", "relay", "web", "app.js")) {
+		test.Fatal("omitted path reached candidate")
+	}
+}
+
+func TestWorkingTreeFilesRejectsEscapingInventory(test *testing.T) {
+	source := test.TempDir()
+	if _, _, err := workingTreeFiles(source, [][]byte{[]byte("../escape")}); err == nil {
+		test.Fatal("accepted escaping inventory path")
+	}
+	if _, _, err := workingTreeFiles(source, [][]byte{[]byte("/absolute")}); err == nil {
+		test.Fatal("accepted absolute inventory path")
+	}
+}
+
 func TestInventoryCancellationReceipt(test *testing.T) {
 	root := test.TempDir()
 	tools := filepath.Join(root, "tools")
@@ -200,11 +236,25 @@ func TestRealNPMIsolatedConfig(test *testing.T) {
 
 func TestDependencyProbeChromiumFailureOutput(test *testing.T) {
 	root := test.TempDir()
+	// The fixture must satisfy every step the production probe performs before
+	// the Chromium spawn, otherwise the probe stops early and this test would
+	// no longer cover the failure-output path it claims to.
+	locked := `{"version":"test-only"}`
 	files := map[string]string{
-		"package-lock.json":                         `{"packages":{"node_modules/playwright":{"version":"test-only"},"node_modules/playwright-core":{"version":"test-only"}}}`,
+		"package-lock.json":                         `{"packages":{"node_modules/playwright":{"version":"test-only"},"node_modules/playwright-core":{"version":"test-only"},"node_modules/react":{"version":"test-only"},"node_modules/react-dom":{"version":"test-only"},"node_modules/vite":{"version":"test-only"},"node_modules/typescript":{"version":"test-only"},"node_modules/esbuild":{"version":"test-only"},"node_modules/rollup":{"version":"test-only"}}}`,
 		"node_modules/playwright/package.json":      `{"version":"test-only","main":"index.js"}`,
 		"node_modules/playwright-core/package.json": `{"version":"test-only"}`,
 		"node_modules/playwright/index.js":          "exports.chromium={executablePath:()=>require('node:path').join(process.cwd(),'test-chromium')};",
+		"node_modules/react/package.json":           locked,
+		"node_modules/react-dom/package.json":       locked,
+		"node_modules/typescript/package.json":      locked,
+		"node_modules/vite/package.json":            locked,
+		"node_modules/vite/bin/vite.js":             "console.log('vite/test-only')\n",
+		"node_modules/esbuild/package.json":         `{"version":"test-only","main":"index.js"}`,
+		"node_modules/esbuild/index.js":             "exports.version='test-only'; exports.transformSync=()=>'transformed';",
+		"node_modules/rollup/package.json":          `{"version":"test-only","main":"index.js","exports":{".":"./index.js","./parseAst":"./parseAst.js","./package.json":"./package.json"}}`,
+		"node_modules/rollup/index.js":              "exports.VERSION='test-only';",
+		"node_modules/rollup/parseAst.js":           "exports.parseAst=()=>({type:'Program'});",
 		"test-chromium":                             "#!/bin/sh\nprintf 'chromium-stdout-diagnostic\\n'; printf 'chromium-stderr-diagnostic\\n' >&2; exit 37\n",
 	}
 	for name, content := range files {

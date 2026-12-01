@@ -55,6 +55,32 @@ func (client *consoleClient) call(method, path string, input any, operation stri
 	return writer.Code, result
 }
 
+// raw returns the status and the undecoded body. It exists for CSV export
+// routes, which call() would discard because it only decodes JSON.
+func (client *consoleClient) raw(method, path string) (int, string) {
+	client.test.Helper()
+	request := httptest.NewRequest(method, "http://"+client.server.Config.Authority+"/admin/api/"+path, nil)
+	request.Header.Set("Origin", "http://"+client.server.Config.Authority)
+	request.Header.Set("X-CSRF-Token", client.csrf)
+	if client.cookie != nil {
+		request.AddCookie(client.cookie)
+	}
+	writer := httptest.NewRecorder()
+	if client.server.Config.Authority == "127.0.0.1:5544" {
+		client.server.ServeHTTP(writer, request)
+	} else {
+		request.RequestURI = ""
+		response, err := http.DefaultClient.Do(request)
+		if err != nil {
+			client.test.Fatal("actual management HTTP failed", err)
+		}
+		defer response.Body.Close()
+		writer.Code = response.StatusCode
+		_, _ = writer.Body.ReadFrom(response.Body)
+	}
+	return writer.Code, writer.Body.String()
+}
+
 func consoleInstallation(test *testing.T) (*Store, string) {
 	test.Helper()
 	root := test.TempDir()

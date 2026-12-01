@@ -29,3 +29,8 @@ harness-output/
 .harness/archcheck/node_modules/
 harness-output/
 .harness-output/
+
+# Console build output (embedded at build time, never committed)
+internal/relay/web/dist/
+web/dist/
+.console-deps.stamp

@@ -1,5 +1,26 @@
 # UI verification
 
+## Current console evidence (React)
+
+The production console is the React app built from `web/` and embedded by Go; the
+legacy native pages (`index.html`/`app.js`/`style.css` and `workspace.*`) are deleted
+and schema<3 serves no UI. Current evidence is:
+
+- `web/tests/*.test.{ts,tsx}` (Vitest + jsdom) for router, transport/epoch, dialogs and
+  readback, secret clearing, tables, formatting, login and bill/record navigation.
+- `tests/browser/console.mjs`, `journeys.mjs`, `latency-journey.mjs`, `console-faults.mjs`
+  and `console-visual.mjs` against a real Go service and Playwright Chromium at
+  1280/1440/390, launched by `tests/browser/console.go` and `journeys.go`.
+- `tests/browser/migration-console.mjs` for the post-upgrade React journey; `legacy.mjs`
+  still seeds the historical baseline fixture before migration.
+- `node --test tests/browser/*.test.mjs` keeps driver/diagnostic unit tests.
+
+References below to `ui.test.mjs`, `journey.mjs`, `routing.mjs`, `selection-trace.mjs`
+and `candidate-keyboard.mjs` describe the retired native console and its scenario
+contracts; those drivers are no longer part of `make verify`. Do not restore them as a
+second entry point. The behaviours they documented are carried by the Vitest suites and
+the React browser journeys above, and remain subject to independent QA.
+
 ## Host tests7 cooling observation outcome
 
 The same-source host tests7 receipt (`078e1aa1…`) observed status200, one matching model/target row, two candidates, one cooling candidate, zero expired/failed, and rendered cooling at1280/390px; minimum remaining times were29732/29752ms. Both original routing journeys, including31-second natural recovery, completed. These are controlled real-Go-browser facts for that candidate, not live supplier evidence or proof of the new scheduling candidate. Full verification still failed: the cumulative twelve-minute deadline terminated full-console1440px J03 after completed1280px full-console. Do not repair J03 or cooldown rendering from this cancellation alone, extend waits/deadline, or count earlier phases as a full-gate pass. Preserve the exec5 failure and exec7 complete state/log separately.
@@ -89,12 +110,12 @@ The native journey runs 1280px then 390px against the same isolated Go service. 
 
 `nextOverview(page)` registers the actual GET `/admin/api/overview` response before login; `loginOverview(page, completed, width)` requires HTTP 200, non-degraded state, exact fixture counts (empty at 1280px; two enabled models and two keys/one enabled at 390px), and matches the visible summary/cards to that response. At 390px require `call_evidence.alias === 'alpha-1280'` and the displayed `request_id`; no additional API/SQL configuration writes. Good: wait for the truthful success summary and verify its persisted origin. Bad: waiting for `上游` in every configured summary; the success branch correctly says `当前配置曾成功调用` and does not contain that word. Saved configuration without evidence must remain a separate state, not be renamed successful to satisfy a test.
 
-VM regression covers empty, saved/no-evidence and successful reentry with real `app.js`; it does not prove native layout or either host viewport. Preserve all native login cleanup, keyboard, HTTP/SSE and secrecy assertions and rerun unchanged `make verify` on the host.
+Vitest component/contract tests cover routing, formatting, error dictionary, request headers, epoch isolation, dialog busy/unknown readback, secret clearing and table behaviour; they do not prove native layout or either host viewport. Preserve the browser login cleanup, keyboard, HTTP/SSE and secrecy assertions and rerun `make verify` on the host.
 
-node --test tests/browser/ui.test.mjs executes app.js in a VM with deferred fetch responses and timers. Extend fixture DOM shape when introducing native properties; do not pretend the VM implements browser focus, constraint validation or accessibility.
+`./node_modules/.bin/vitest run --config web/vite.config.ts` runs jsdom component tests and artifact contracts; `node --test tests/browser/*.test.mjs` keeps the driver/diagnostic unit tests. Do not pretend jsdom implements native dialog modality, focus or layout; those remain Playwright/real-Go evidence.
 
 ## Real journeys
-make verify includes tests/browser/main.go and journey.mjs using locked Playwright from package-lock.json. The Go harness owns temporary state and ephemeral listeners. The journey covers 1280px and 390px, real login/logout/session, management, HTTP/SSE/error/cancel and storage/log exclusions. Keep these tests; add scenarios to this journey rather than a fake static substitute. Use native Tab/Enter/Space for activation and ariaSnapshot for accessible semantics. No screen-reader audio claim.
+make verify includes `tests/browser/main.go` plus `console.mjs`/`journeys.mjs` using the locked Playwright from package-lock.json. The Go harness owns temporary state and ephemeral listeners. The React journeys cover 1280/1440/390, real login/logout/session, management, HTTP/SSE/error/cancel, restart readback and storage/log exclusions. Keep these tests; add scenarios to these journeys rather than a fake static substitute. Use native Tab/Enter/Space for activation and ariaSnapshot for accessible semantics. No screen-reader audio claim.
 
 ## Safe evidence
 

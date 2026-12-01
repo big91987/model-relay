@@ -13,7 +13,7 @@ server.go jsonInput requires application/json, a JSON object, bounded input, uni
 /healthz supports GET and HEAD; HEAD has no body. Other methods are 405 with Allow: GET, HEAD. Healthy GET carries status and the raw Config.Version; degraded/closed database is unavailable. internal/relay/health_test.go covers handler and real HTTP method/state matrix; version_test.go covers raw version and real HTTP consistency. Do not bypass health-history checks or turn earlier receipts into current passes.
 
 ## Required verification
-Makefile verify runs evidence, health-history, formatting, go mod verify, vet, Node UI tests, Go race/HTTP tests, build and real-service browser journeys. tests/browser/main.go starts isolated Go services and controlled upstreams; these are not real supplier evidence. Preserve failed attempts. Listening restrictions require host verification, not a weaker replacement gate. Avoid logging request/response bodies; tests/browser/journey.mjs audits logs and records for credential/conversation exclusion.
+Makefile verify runs evidence, health-history, formatting, go mod verify, console build, vet, TypeScript/Vitest/Node tests, Go race/HTTP tests, build, latency experiment and real-service browser journeys. tests/browser/main.go starts isolated Go services (React console via the production handler and, after `SQLITE_PATH`, the shipped binary) with controlled upstreams; these are not real supplier evidence. Preserve failed attempts. Listening restrictions require host verification, not a weaker replacement gate. Avoid logging request/response bodies; tests/browser/journeys.mjs and console.mjs audit logs and records for credential/conversation exclusion.
 
 ## Scenario: historical HTTP receipt output
 

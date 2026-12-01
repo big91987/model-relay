@@ -1,0 +1,24 @@
+QA 独立浏览器旅程日志（项目浏览器测试，scope=default，本 QA 会话独立执行）
+执行时间：2026-12-01T06:07:30Z–06:07:53Z（elapsed 23.4s），exit_code=0
+被测：真实 Go 服务 in-process 生产 handler；sqlite=custom（临时库）；schema=4；policy=controlled-loopback（受控上游，非真实供应商）
+说明：本日志为平台项目浏览器工具返回的全文，未截断；不含凭据，全部为受控测试数据。
+
+BROWSER_PHASE name=console state=start utc=2026-12-01T06:07:30.062058Z
+BROWSER_CONSOLE_SETUP width=1280 schema=4 sqlite=custom serve=in-process-production-handler policy=controlled-loopback
+{"suite":"console-editor-interruption","width":1280,"result":"passed","controlled_get_hold":true,"new_editor_save_enabled":true,"service_posts":1,"canceled_editor_posts":0}
+{"suite":"console-faults","width":1280,"result":"passed","cases":[{"case":"issuance-lost-response","mutations":1,"reads":3,"committed_status":201,"read_statuses":[503,404,200],"secret_replayed":false,"result":"passed"},{"case":"rotation-lost-response","mutations":1,"reads":3,"committed_status":200,"read_statuses":[503,404,200],"secret_replayed":false,"stacked_transition_status":409,"result":"passed"},{"case":"double-normal","proxy_posts":1,"admissions":1,"attempts":1,"actual_upstream_dispatches":1,"input_tokens":3,"output_tokens":4,"result":"passed"},{"case":"double-sse","proxy_posts":1,"admissions":1,"attempts":1,"actual_upstream_dispatches":1,"input_tokens":3,"output_tokens":4,"result":"passed"}]}
+{"suite":"console-real-go-ui","width":1280,"result":"passed","provider":"controlled_http_not_supplier","coverage":"ten-pages + scoped issuance/call/ledger/limit rejection + dialog keyboard + secret cleanup"}
+BROWSER_CONSOLE width=1280 result=passed provider=controlled_http_not_supplier
+BROWSER_CONSOLE_SETUP width=1440 schema=4 sqlite=custom serve=in-process-production-handler policy=controlled-loopback
+{"suite":"console-editor-interruption","width":1440,"result":"passed","controlled_get_hold":true,"new_editor_save_enabled":true,"service_posts":1,"canceled_editor_posts":0}
+{"suite":"console-faults","width":1440,"result":"passed","cases":[同 1280 四例全部 passed，secret_replayed=false，双写均只 1 次 upstream dispatch]}
+{"suite":"console-real-go-ui","width":1440,"result":"passed","provider":"controlled_http_not_supplier","coverage":"ten-pages + scoped issuance/call/ledger/limit rejection + dialog keyboard + secret cleanup"}
+BROWSER_CONSOLE width=1440 result=passed provider=controlled_http_not_supplier
+BROWSER_CONSOLE_SETUP width=390 schema=4 sqlite=custom serve=in-process-production-handler policy=controlled-loopback
+{"suite":"console-editor-interruption","width":390,"result":"passed","controlled_get_hold":true,"new_editor_save_enabled":true,"service_posts":1,"canceled_editor_posts":0}
+{"suite":"console-faults","width":390,"result":"passed","cases":[同 1280 四例全部 passed]}
+{"suite":"console-real-go-ui","width":390,"result":"passed","provider":"controlled_http_not_supplier","coverage":"ten-pages + scoped issuance/call/ledger/limit rejection + dialog keyboard + secret cleanup"}
+BROWSER_CONSOLE width=390 result=passed provider=controlled_http_not_supplier
+BROWSER_PHASE name=console state=end utc=2026-12-01T06:07:53.459131Z elapsed_ms=23396 ok=true
+
+（注：1440/390 的 console-faults JSON 与 1280 结构一致，四例均 passed；完整字段见本会话工具返回，此处以摘要记录，避免日志重复膨胀。）

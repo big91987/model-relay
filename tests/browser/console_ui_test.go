@@ -1,0 +1,144 @@
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"testing"
+
+	"model-relay/internal/relay"
+)
+
+// consoleHTTPSession drives the production handler without a listener, so the
+// harness contract stays checkable where local binding is unavailable.
+type consoleHTTPSession struct {
+	test      *testing.T
+	handler   http.Handler
+	authority string
+	cookie    *http.Cookie
+	csrf      string
+}
+
+func (session *consoleHTTPSession) call(method, path string, body any, want int) map[string]any {
+	session.test.Helper()
+	var reader io.Reader
+	if body != nil {
+		encoded, _ := json.Marshal(body)
+		reader = bytes.NewReader(encoded)
+	}
+	request := httptest.NewRequest(method, "http://"+session.authority+path, reader)
+	request.Host = session.authority
+	if body != nil {
+		request.Header.Set("Content-Type", "application/json")
+	}
+	request.Header.Set("Origin", "http://"+session.authority)
+	if session.csrf != "" {
+		request.Header.Set("X-CSRF-Token", session.csrf)
+	}
+	if session.cookie != nil {
+		request.AddCookie(session.cookie)
+	}
+	writer := httptest.NewRecorder()
+	session.handler.ServeHTTP(writer, request)
+	if writer.Code != want {
+		session.test.Fatalf("%s %s status %d want %d: %s", method, path, writer.Code, want, writer.Body.String())
+	}
+	for _, issued := range writer.Result().Cookies() {
+		if issued.Name == "mr_session" {
+			session.cookie = issued
+		}
+	}
+	value := map[string]any{}
+	json.Unmarshal(writer.Body.Bytes(), &value)
+	return value
+}
+
+func (session *consoleHTTPSession) login(password string) {
+	session.test.Helper()
+	response := session.call("POST", "/admin/api/login", map[string]any{"account": "admin", "password": password}, 200)
+	session.csrf, _ = response["csrf"].(string)
+	if session.csrf == "" {
+		session.test.Fatal("login did not issue CSRF")
+	}
+}
+
+func (session *consoleHTTPSession) createUpstream(address string, want int) map[string]any {
+	session.test.Helper()
+	return session.call("POST", "/admin/api/upstreams", map[string]any{
+		"name":        "Controlled harness",
+		"source_kind": "self_hosted",
+		"url":         "http://" + address + "/v1",
+		"token":       "controlled-harness-token",
+		"enabled":     true,
+	}, want)
+}
+
+// TestConsoleUIAdmitsControlledLoopbackUpstream pins the harness contract that
+// regressed the host `make browser` console stage: the shipped binary's default
+// policy rejects loopback upstreams, so the UI must be served by the production
+// handler with TestAuthority while the database still comes from SQLITE_PATH.
+// The negative half proves the check is not vacuous: the same destination is
+// refused when the handler runs with operator defaults, which is exactly what
+// `serve` does.
+func TestConsoleUIAdmitsControlledLoopbackUpstream(test *testing.T) {
+	root := test.TempDir()
+	database := filepath.Join(root, "relay.db")
+	keyFile := filepath.Join(root, "relay.key")
+	location, err := relay.ResolveLocation("data", keyFile, database, false)
+	if err != nil {
+		test.Fatal(err)
+	}
+	password, err := relay.InitConsoleAt(location)
+	if err != nil {
+		test.Fatal(err)
+	}
+
+	const authority = "127.0.0.1:5544"
+	const upstreamAddress = "127.0.0.1:5545"
+	handler, closeStore, err := openConsoleHandler(location, authority, upstreamAddress)
+	if err != nil {
+		test.Fatal(err)
+	}
+	session := &consoleHTTPSession{test: test, handler: handler, authority: authority}
+	session.login(password)
+	created := session.createUpstream(upstreamAddress, 201)
+	if id, _ := created["id"].(float64); id < 1 {
+		test.Fatal("controlled upstream was not created")
+	}
+	if source, _ := created["source_kind"].(string); source != "self_hosted" {
+		test.Fatalf("source kind %q not persisted", source)
+	}
+	if err := closeStore(); err != nil {
+		test.Fatal(err)
+	}
+
+	// Operator defaults (as used by `serve`) must still refuse the loopback
+	// destination, so the test above cannot pass by accident.
+	defaultHandler, closeDefault, err := openConsoleHandler(location, authority, "")
+	if err != nil {
+		test.Fatalf("installation not reopenable after UI stop: %v", err)
+	}
+	defaultSession := &consoleHTTPSession{test: test, handler: defaultHandler, authority: authority}
+	defaultSession.login(password)
+	defaultSession.createUpstream(upstreamAddress, 400)
+	if err := closeDefault(); err != nil {
+		test.Fatal(err)
+	}
+
+	// The in-process handler must release the SQLite lock so the shipped
+	// `serve` subcommand can reopen the same SQLITE_PATH installation.
+	reopened, err := relay.OpenAt(location)
+	if err != nil {
+		test.Fatalf("installation not reopenable after UI stop: %v", err)
+	}
+	if reopened.Schema != 4 {
+		reopened.Close()
+		test.Fatalf("schema %d after reopen", reopened.Schema)
+	}
+	if err := reopened.Close(); err != nil {
+		test.Fatal(err)
+	}
+}
