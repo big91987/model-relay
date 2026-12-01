@@ -1,0 +1,41 @@
+固定测试阶段回执关键段摘录（脱敏）
+来源：Run 46ce1a3a50da9555eecb1096926bc097，节点 tests，执行 6，command_revision=31，exit_code=0
+命令：go run ./tests/verify -quick（test_scope=incremental）
+verification_receipt=test-results/verification/20261201T003909Z-2925158597
+回执时间：2026-12-01T00:39:09Z 至 2026-12-01T00:41:24Z
+
+[Go 测试与构建]
+ok  	model-relay/internal/relay	18.289s
+go test -race -count=1 ./tests/verify
+ok  	model-relay/tests/verify	28.965s
+go build -trimpath -o bin/model-relay ./cmd/model-relay
+
+[前端静态/单元测试（node --test tests/browser/*.test.mjs）]
+✔ workspace favorited toggle keeps a pressed-scoped hover fill without touching the static pressed rule, shared palette or focus cue (0.205833ms)
+✔ workspace models favorites feature module owns its state, stays scoped, idempotent and honest about failures (0.199791ms)
+✔ workspace models page reads favorites scoped, filters before table and keeps failed writes unsaved (0.816334ms)
+✔ workspace models favorites-only empty state offers a way back and failed writes keep the shown state (0.581625ms)
+ℹ tests 295
+ℹ pass 295
+ℹ fail 0
+ℹ duration_ms 444.20125
+
+[真实浏览器旅程（go run ./tests/browser -quick，真实 Go 服务 + Chromium）]
+BROWSER_PHASE name=console state=start utc=2026-12-01T00:41:02.786711Z
+{"suite":"console-real-go-ui","width":1280,"result":"passed","provider":"controlled_http_not_supplier","coverage":"ten-pages + scoped issuance/call/ledger/limit rejection + dialog keyboard + secret cleanup"}
+{"suite":"console-real-go-ui","width":1440,"result":"passed","provider":"controlled_http_not_supplier","coverage":"ten-pages + scoped issuance/call/ledger/limit rejection + dialog keyboard + secret cleanup"}
+{"suite":"console-real-go-ui","width":390,"result":"passed","provider":"controlled_http_not_supplier","coverage":"ten-pages + scoped issuance/call/ledger/limit rejection + dialog keyboard + secret cleanup"}
+BROWSER_PHASE name=console state=end utc=2026-12-01T00:41:23.580571Z elapsed_ms=20793 ok=true
+GATE_END exit=0 cancelled=false finished_utc=2026-12-01T00:41:23.591156Z
+
+说明：本需求新增的 favorites-hover-{width} 阶段位于 console-real-go-ui 旅程内（favorites-inflight 之后、favorites-filter 之前），断言为硬失败语义：
+悬停前背景 rgb(234, 240, 251) → hover 背景 rgb(221, 232, 249) + 边框 rgb(162, 185, 227) → 移开恢复 rgb(234, 240, 251) → focus 时 :focus-visible=true、outline=solid、背景仍为 rgb(234, 240, 251)。旅程在三视口通过即证明上述断言全部成立。
+
+[源码证据（两次记录一致）]
+{"files":173,"go":"go1.27.4","head":"19eebbc7f4ed7a0b37819c7574e03fed162f5a8b","working_tree_sha256":"1ee7e172713166f453958448d6084ced14d185196bc6737e7b5234dd826e4085"}
+
+[依赖探针]
+playwright=1.59.1; playwright-core=1.59.1; chromium=Google Chrome for Testing 147.0.7727.15
+
+[收尾]
+CLEAN_END gate_exit=0 source_unchanged=true NODE_PATH=unset

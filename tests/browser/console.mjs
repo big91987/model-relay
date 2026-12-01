@@ -294,6 +294,17 @@ try {
     await favoritedButton.waitFor();
     assert.equal(await favoritedButton.getAttribute('aria-pressed'),'true');
     assert.equal(await favoritedButton.isDisabled(),false);
+    stage=`favorites-hover-${width}`;
+    await page.mouse.move(0,0);
+    assert.equal(await favoritedButton.evaluate(element=>getComputedStyle(element).backgroundColor),'rgb(234, 240, 251)');
+    await favoritedButton.hover();
+    assert.deepEqual(await favoritedButton.evaluate(element=>{const style=getComputedStyle(element);return {background:style.backgroundColor,border:style.borderColor};}),{background:'rgb(221, 232, 249)',border:'rgb(162, 185, 227)'});
+    await page.mouse.move(0,0);
+    assert.equal(await favoritedButton.evaluate(element=>getComputedStyle(element).backgroundColor),'rgb(234, 240, 251)');
+    await page.keyboard.press('Tab');
+    await favoritedButton.evaluate(element=>element.focus());
+    assert.deepEqual(await favoritedButton.evaluate(element=>({focus_visible:element.matches(':focus-visible'),outline:getComputedStyle(element).outlineStyle,background:getComputedStyle(element).backgroundColor})),{focus_visible:true,outline:'solid',background:'rgb(234, 240, 251)'});
+    await favoritedButton.evaluate(element=>element.blur());
     stage=`favorites-filter-${width}`;
     await page.getByRole('button',{name:'仅看收藏'}).click();
     await page.getByRole('button',{name:'仅看收藏：开',exact:true}).waitFor();
