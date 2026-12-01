@@ -16,7 +16,11 @@ import (
 	"unicode/utf8"
 )
 
-func (server *Server) generate(writer http.ResponseWriter, request *http.Request) {
+func (server *Server) generate(writer http.ResponseWriter, request *http.Request, endpoint string) {
+	// One contract per gateway route: request validation, capability
+	// mismatch code, admission policy and transport seams all come from this
+	// descriptor instead of being re-derived downstream.
+	contract := contractFor(endpoint)
 	ctx, cancel := context.WithTimeout(request.Context(), server.Config.TotalTimeout)
 	defer cancel()
 	id := randomSecret(16)
@@ -79,7 +83,7 @@ func (server *Server) generate(writer http.ResponseWriter, request *http.Request
 			data, readErr := io.ReadAll(http.MaxBytesReader(writer, request.Body, 1<<20))
 			_ = controller.SetReadDeadline(time.Time{})
 			if readErr == nil {
-				_, alias, stream, code := validateRequest(data)
+				_, alias, stream, code := contract.validateRequestBody(data)
 				if code == "" && validAlias(alias) {
 					record.Alias, record.Stream = alias, stream
 					_ = server.Store.DB.QueryRow("SELECT remote_model FROM route_candidates WHERE alias=? ORDER BY upstream_id LIMIT 1", alias).Scan(&record.Model)
@@ -107,7 +111,7 @@ func (server *Server) generate(writer http.ResponseWriter, request *http.Request
 		}
 		return
 	}
-	payload, alias, stream, code := validateRequest(data)
+	payload, alias, stream, code := contract.validateRequestBody(data)
 	if validAlias(alias) {
 		record.Alias = alias
 	}
@@ -143,6 +147,14 @@ func (server *Server) generate(writer http.ResponseWriter, request *http.Request
 		}
 		return
 	}
+	// Capability check: the alias kind must match the endpoint contract. It is
+	// evaluated after authorization so unauthorized callers learn nothing about
+	// model configuration, and before Start so the rejection is recorded like
+	// every other local refusal.
+	if capability := snapshot.Model.Kind; capability != endpoint {
+		reject(400, contract.kindMismatch)
+		return
+	}
 	configEpoch = snapshot.Epoch
 	record.ConfigRevision = snapshot.ConfigRevision
 	record.ModelRevision = snapshot.Model.Revision
@@ -153,7 +165,7 @@ func (server *Server) generate(writer http.ResponseWriter, request *http.Request
 	}
 	if server.Store.Schema >= 3 {
 		server.mu.Lock()
-		code, status, prior := server.Store.admit(record, snapshot, payload, request)
+		code, status, prior := server.Store.admit(record, snapshot, contract, payload, request)
 		server.mu.Unlock()
 		if code != "" {
 			finish("rejected", code)
@@ -166,7 +178,7 @@ func (server *Server) generate(writer http.ResponseWriter, request *http.Request
 			return
 		}
 	}
-	server.routedGenerate(writer, request, ctx, &record, payload, snapshot, finish)
+	server.routedGenerate(writer, request, ctx, &record, payload, snapshot, contract, finish)
 }
 func classify(ctx context.Context, err error, stream bool) (int, string, string) {
 	if errors.Is(ctx.Err(), context.Canceled) {

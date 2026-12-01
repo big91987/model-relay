@@ -176,6 +176,13 @@ const configurationSchema = `CREATE TABLE upstream(id INTEGER PRIMARY KEY AUTOIN
 CREATE TABLE models(alias TEXT PRIMARY KEY, enabled INTEGER NOT NULL CHECK(enabled IN(0,1)), revision INTEGER NOT NULL, legacy_remote_model TEXT);
 CREATE TABLE route_candidates(alias TEXT NOT NULL REFERENCES models(alias), upstream_id INTEGER NOT NULL REFERENCES upstream(id), remote_model TEXT NOT NULL, enabled INTEGER NOT NULL CHECK(enabled IN(0,1)), priority INTEGER NOT NULL CHECK(priority BETWEEN 0 AND 100), weight INTEGER NOT NULL CHECK(weight BETWEEN 1 AND 100), execution_revision INTEGER NOT NULL, PRIMARY KEY(alias,upstream_id));`
 
+// modelsKindUpgrade introduces the schema 5 endpoint-capability column. It is
+// the single source of the ALTER so fresh installations and every explicit
+// upgrade path produce the identical column definition. configurationSchema
+// itself stays untouched: the schema 1→2 conversion inserts into models
+// positionally.
+const modelsKindUpgrade = "ALTER TABLE models ADD COLUMN kind TEXT NOT NULL DEFAULT 'chat' CHECK(kind IN('chat','embeddings'));"
+
 const evidenceSchema = `CREATE TABLE upstream_checks(id INTEGER PRIMARY KEY AUTOINCREMENT, upstream_id INTEGER NOT NULL REFERENCES upstream(id), execution_revision INTEGER NOT NULL, state TEXT NOT NULL, started_at TEXT NOT NULL, finished_at TEXT, duration_ms INTEGER, error_code TEXT NOT NULL, upstream_status INTEGER);
 CREATE TABLE request_attempts(request_id TEXT NOT NULL REFERENCES requests(id), ordinal INTEGER NOT NULL CHECK(ordinal BETWEEN 1 AND 3), upstream_id INTEGER NOT NULL, upstream_name TEXT NOT NULL, remote_model TEXT NOT NULL, upstream_revision INTEGER NOT NULL, upstream_execution_revision INTEGER NOT NULL, candidate_execution_revision INTEGER NOT NULL, started_at TEXT NOT NULL, finished_at TEXT, duration_ms INTEGER, state TEXT NOT NULL, error_code TEXT NOT NULL, upstream_status INTEGER, prompt_tokens INTEGER, completion_tokens INTEGER, total_tokens INTEGER, PRIMARY KEY(request_id,ordinal));
 CREATE TABLE request_route_decisions(request_id TEXT NOT NULL REFERENCES requests(id), selection_round INTEGER NOT NULL, upstream_id INTEGER NOT NULL, snapshot_enabled INTEGER NOT NULL, snapshot_priority INTEGER NOT NULL, snapshot_weight INTEGER NOT NULL, reason TEXT NOT NULL, observed_at TEXT NOT NULL, cooldown_until TEXT, PRIMARY KEY(request_id,selection_round,upstream_id));
@@ -207,13 +214,13 @@ func InitConsole(directory, keyFile string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return initSchemaAt(location, 4)
+	return initSchemaAt(location, 5)
 }
 
 // InitConsoleAt initializes an installation at an already resolved location.
 // Custom locations must point at a database file that does not exist yet.
 func InitConsoleAt(location Location) (string, error) {
-	return initSchemaAt(location, 4)
+	return initSchemaAt(location, 5)
 }
 
 func initSchemaAt(location Location, version int) (string, error) {
@@ -337,6 +344,14 @@ func initSchemaAt(location Location, version int) (string, error) {
 			return "", err
 		}
 	}
+	if version >= 5 {
+		if _, err = transaction.Exec(modelsKindUpgrade); err != nil {
+			transaction.Rollback()
+			db.Close()
+			cleanup()
+			return "", err
+		}
+	}
 	if err = routingExtension(transaction, true); err != nil {
 		transaction.Rollback()
 		db.Close()
@@ -452,7 +467,7 @@ func openLocation(location Location, allowLegacy bool) (*Store, error) {
 	}
 	var version int
 	var sentinel []byte
-	if err = db.QueryRow("SELECT version,sentinel FROM meta").Scan(&version, &sentinel); err != nil || (version != 1 && version != 2 && version != 3 && version != 4) {
+	if err = db.QueryRow("SELECT version,sentinel FROM meta").Scan(&version, &sentinel); err != nil || (version != 1 && version != 2 && version != 3 && version != 4 && version != 5) {
 		store.Close()
 		return nil, errors.New("unsupported or invalid database version")
 	}

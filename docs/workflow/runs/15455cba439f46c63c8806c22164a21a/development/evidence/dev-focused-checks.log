@@ -1,0 +1,57 @@
+# development 定向本地验证（2026-12-01，沙箱内，无本地监听权限）
+
+## 环境限制
+- 沙箱禁止 net.Listen（EPERM）：所有 ActualHTTP/RealHTTP 与浏览器旅程用例在本机 SKIP 或失败于 bind；固定回归 Connector 在宿主执行。
+
+## 1. gofmt / go vet / go build
+gofmt: OK
+go vet ./...: exit 0
+go build bin/model-relay: OK
+
+## 2. internal/relay 全量（除监听依赖用例，-race）
+ok  	model-relay/internal/relay	191.698s
+
+## 3. 新增 embeddings/schema5 用例明细（-race）
+--- SKIP: TestEmbeddingsContractActualHTTP (0.00s)
+--- SKIP: TestEmbeddingsRejectsActualHTTP (0.00s)
+--- SKIP: TestEmbeddingsCapabilityActualHTTP (0.00s)
+--- SKIP: TestEmbeddingsLedgerActualHTTP (0.00s)
+--- SKIP: TestEmbeddingsBoundedActualHTTP (0.00s)
+--- SKIP: TestEmbeddingsLimitsMixedActualHTTP (0.00s)
+--- SKIP: TestEmbeddingsAuthorizationActualHTTP (0.00s)
+--- SKIP: TestEmbeddingsUpstreamViolationsActualHTTP (0.00s)
+--- PASS: TestModelKindUpgradeFromSchemaFour (1.36s)
+--- PASS: TestEmbeddingsCapabilityInProcess (2.69s)
+--- PASS: TestEmbeddingsBoundedInProcess (2.70s)
+--- PASS: TestEmbeddingsLimitsMixedInProcess (2.71s)
+--- PASS: TestEmbeddingsLedgerInProcess (2.78s)
+--- PASS: TestEmbeddingsAuthorizationInProcess (2.91s)
+--- PASS: TestEmbeddingsContractInProcess (2.93s)
+--- PASS: TestEmbeddingsRejectsInProcess (2.97s)
+--- PASS: TestModelKindSchemaFiveRoundTrip (2.92s)
+--- PASS: TestEmbeddingsUpstreamViolationsInProcess (2.77s)
+
+## 4. cmd/model-relay（除监听依赖 TestCLIInstallationCommands）
+ok  	model-relay/cmd/model-relay	6.654s
+
+## 5. cmd deployment-contract 契约数
+{"binary_version":"dev","contract_version":1,"storage":{"backup_schemas":[1,2,3,4,5],"explicit_upgrade":true,"init_schema":5,"restore_schemas":[1,2,3,4,5],"serve_schemas":[5],"sqlite_path":true,"upgrade_from":[1,2,3,4]}}
+
+## 6. tests/verify 包测试
+ok  	model-relay/tests/verify	27.312s
+
+## 7. tests/realprovider（无引用 → 按契约 skip）
+--- SKIP: TestRealProviderEmbeddings (0.00s)
+ok  	model-relay/tests/realprovider	0.466s
+
+## 8. errorcodes 门禁 + console 组件测试（web/src/shared/error-codes.ts 同步）
+
+ Test Files  15 passed (15)
+      Tests  46 passed (46)
+   Start at  22:08:01
+   Duration  1.34s (environment 71%, setup 18%, tests 7%, transform 3%, import 1%, worker 1%)
+
+
+## 9. node --test tests/browser/*.test.mjs（静态）
+ℹ pass 70
+ℹ fail 0

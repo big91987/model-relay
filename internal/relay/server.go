@@ -158,7 +158,9 @@ func (server *Server) ServeHTTP(writer http.ResponseWriter, request *http.Reques
 	case request.URL.Path == "/v1/models" && request.Method == http.MethodGet:
 		server.listModels(writer, request)
 	case request.URL.Path == "/v1/chat/completions" && request.Method == http.MethodPost:
-		server.generate(writer, request)
+		server.generate(writer, request, endpointChat)
+	case request.URL.Path == "/v1/embeddings" && request.Method == http.MethodPost:
+		server.generate(writer, request, endpointEmbeddings)
 	case request.Method == http.MethodGet && (request.URL.Path == "/" || request.URL.Path == "/admin" || strings.HasPrefix(request.URL.Path, "/admin/")):
 		if server.Store.Schema < 3 {
 			failure(writer, 404, "not_found", "")

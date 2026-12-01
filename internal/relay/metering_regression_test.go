@@ -564,12 +564,12 @@ func TestMeteringUndispatchedInProcess(test *testing.T) {
 	if err != nil || fixture.store.Start(record) != nil {
 		test.Fatal("undispatched snapshot/start", err)
 	}
-	if code, status, _ := fixture.store.admit(record, snapshot, payload, request); status != 200 || code != "" {
+	if code, status, _ := fixture.store.admit(record, snapshot, contractFor(endpointChat), payload, request); status != 200 || code != "" {
 		test.Fatal("undispatched admission", status, code)
 	}
 	meteringAssert(test, fixture.governedFixture, "admitted_before_dispatch", ResourceUsage{Calls: 1, RPM: 1, TPM: 200, Concurrency: 1, Reserved: 200})
 	cancel()
-	fixture.server.routedGenerate(httptest.NewRecorder(), request, ctx, &record, payload, snapshot, func(state, code string) bool {
+	fixture.server.routedGenerate(httptest.NewRecorder(), request, ctx, &record, payload, snapshot, contractFor(endpointChat), func(state, code string) bool {
 		record.State, record.Code = state, code
 		return fixture.store.Finish(record) == nil
 	})

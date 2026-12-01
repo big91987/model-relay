@@ -59,7 +59,7 @@ func run(args []string) error {
 		if len(args) != 1 {
 			return errors.New("deployment-contract accepts no flags")
 		}
-		return json.NewEncoder(os.Stdout).Encode(map[string]any{"contract_version": 1, "binary_version": buildVersion, "storage": map[string]any{"sqlite_path": true, "init_schema": 4, "serve_schemas": []int{4}, "upgrade_from": []int{1, 2, 3}, "explicit_upgrade": true, "backup_schemas": []int{1, 2, 3, 4}, "restore_schemas": []int{1, 2, 3, 4}}})
+		return json.NewEncoder(os.Stdout).Encode(map[string]any{"contract_version": 1, "binary_version": buildVersion, "storage": map[string]any{"sqlite_path": true, "init_schema": 5, "serve_schemas": []int{5}, "upgrade_from": []int{1, 2, 3, 4}, "explicit_upgrade": true, "backup_schemas": []int{1, 2, 3, 4, 5}, "restore_schemas": []int{1, 2, 3, 4, 5}}})
 	case "upgrade":
 		location, err := resolve()
 		if err != nil {
@@ -145,7 +145,7 @@ func run(args []string) error {
 			return err
 		}
 		defer store.Close()
-		if store.Schema != 4 {
+		if store.Schema != 5 {
 			return errors.New("explicit upgrade --data-dir --key-file --output required for this binary")
 		}
 		listener, err := net.Listen("tcp", *listen)

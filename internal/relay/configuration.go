@@ -334,13 +334,20 @@ type RouteModel struct {
 	Alias      string      `json:"alias"`
 	Enabled    bool        `json:"enabled"`
 	Revision   int64       `json:"revision"`
+	Kind       string      `json:"kind"`
 	Legacy     *string     `json:"legacy_remote_model"`
 	Candidates []Candidate `json:"candidates"`
 }
 
 func (store *Store) routeModel(alias string) (RouteModel, error) {
-	value := RouteModel{Candidates: []Candidate{}}
-	err := store.DB.QueryRow("SELECT m.alias,m.enabled,m.revision,m.legacy_remote_model,coalesce(p.strategy,'weighted') FROM models m LEFT JOIN model_route_policies p ON p.alias=m.alias WHERE m.alias=?", alias).Scan(&value.Alias, &value.Enabled, &value.Revision, &value.Legacy, &value.Strategy)
+	value := RouteModel{Candidates: []Candidate{}, Kind: endpointChat}
+	query := "SELECT m.alias,m.enabled,m.revision,m.legacy_remote_model,coalesce(p.strategy,'weighted') FROM models m LEFT JOIN model_route_policies p ON p.alias=m.alias WHERE m.alias=?"
+	destination := []any{&value.Alias, &value.Enabled, &value.Revision, &value.Legacy, &value.Strategy}
+	if store.Schema >= 5 {
+		query = "SELECT m.alias,m.enabled,m.revision,m.legacy_remote_model,coalesce(p.strategy,'weighted'),coalesce(m.kind,'" + endpointChat + "') FROM models m LEFT JOIN model_route_policies p ON p.alias=m.alias WHERE m.alias=?"
+		destination = append(destination, &value.Kind)
+	}
+	err := store.DB.QueryRow(query, alias).Scan(destination...)
 	if err != nil {
 		return value, err
 	}
@@ -437,6 +444,7 @@ func (server *Server) routeModels(writer http.ResponseWriter, request *http.Requ
 	}
 	var input struct {
 		Alias      string  `json:"alias"`
+		Kind       *string `json:"kind"`
 		Strategy   *string `json:"routing_strategy"`
 		Enabled    *bool   `json:"enabled"`
 		Expected   *int64  `json:"expected_revision"`
@@ -454,6 +462,14 @@ func (server *Server) routeModels(writer http.ResponseWriter, request *http.Requ
 	}
 	if input.Strategy != nil && *input.Strategy != "weighted" && *input.Strategy != "low_latency" {
 		failure(writer, 400, "invalid_routing_strategy", "")
+		return
+	}
+	if input.Kind != nil && *input.Kind != endpointChat && *input.Kind != endpointEmbeddings {
+		failure(writer, 400, "invalid_model_kind", "")
+		return
+	}
+	if input.Kind != nil && server.Store.Schema < 5 {
+		failure(writer, 400, "invalid_model_kind", "")
 		return
 	}
 	if creating {
@@ -506,7 +522,17 @@ func (server *Server) routeModels(writer http.ResponseWriter, request *http.Requ
 	}
 	defer transaction.Rollback()
 	if creating {
-		_, err = transaction.Exec("INSERT INTO models(alias,enabled,revision) VALUES(?,?,1)", alias, *input.Enabled)
+		if server.Store.Schema >= 5 {
+			kind := endpointChat
+			if input.Kind != nil {
+				kind = *input.Kind
+			}
+			_, err = transaction.Exec("INSERT INTO models(alias,enabled,revision,kind) VALUES(?,?,1,?)", alias, *input.Enabled, kind)
+		} else {
+			_, err = transaction.Exec("INSERT INTO models(alias,enabled,revision) VALUES(?,?,1)", alias, *input.Enabled)
+		}
+	} else if server.Store.Schema >= 5 && input.Kind != nil {
+		_, err = transaction.Exec("UPDATE models SET enabled=?,revision=revision+1,kind=?,legacy_remote_model=CASE WHEN ? THEN NULL ELSE legacy_remote_model END WHERE alias=?", *input.Enabled, *input.Kind, len(*input.Candidates) > 0, alias)
 	} else {
 		_, err = transaction.Exec("UPDATE models SET enabled=?,revision=revision+1,legacy_remote_model=CASE WHEN ? THEN NULL ELSE legacy_remote_model END WHERE alias=?", *input.Enabled, len(*input.Candidates) > 0, alias)
 	}
