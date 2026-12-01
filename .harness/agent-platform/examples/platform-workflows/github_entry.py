@@ -187,36 +187,65 @@ def prepare_workspace(config, issue_id):
     subprocess.run(
         ["git", "check-ref-format", "--branch", base], check=True, capture_output=True
     )
-    # Rename only after clone succeeds. A failed clone never becomes a Run workspace.
-    with tempfile.TemporaryDirectory(prefix=".issue-clone-", dir=root) as temporary:
-        checkout = Path(temporary) / "checkout"
-        subprocess.run(
-            [
-                "git",
-                *(
-                    ["-c", "http.proxy=" + config["git_proxy"]]
-                    if config.get("git_proxy")
-                    else []
-                ),
-                "-c",
-                "credential.helper=",
-                "-c",
-                "credential.helper=!gh auth git-credential",
-                "clone",
-                "--single-branch",
-                "--no-tags",
-                "--branch",
-                base,
-                "--",
-                remote,
-                str(checkout),
-            ],
-            check=True,
-            capture_output=True,
-            timeout=180,
-        )
-        configure_transport(config, checkout)
-        checkout.rename(directory)
+    state = entry_state(config)
+    cache = state / "checkout.git"
+    git_remote = [
+        "git",
+        *(["-c", "http.proxy=" + config["git_proxy"]] if config.get("git_proxy") else []),
+        "-c", "credential.helper=",
+        "-c", "credential.helper=!gh auth git-credential",
+    ]
+    with (state / "checkout.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        if cache.is_symlink():
+            raise ValueError("GitHub checkout cache must be a private repository")
+        if cache.exists():
+            cached_remote = subprocess.check_output(
+                [
+                    "git", "--git-dir", str(cache), "config", "--local", "--get",
+                    "remote.origin.url",
+                ],
+                text=True,
+            ).strip()
+            if cached_remote != remote:
+                raise ValueError("GitHub checkout cache belongs to another repository")
+            subprocess.run(
+                [
+                    *git_remote, "--git-dir", str(cache), "fetch", "--no-tags",
+                    "origin", f"+refs/heads/{base}:refs/heads/{base}",
+                ],
+                check=True, capture_output=True,
+            )
+        else:
+            # A failed first download leaves no cache for a future Issue to reuse.
+            with tempfile.TemporaryDirectory(prefix=".checkout-", dir=state) as temporary:
+                bare = Path(temporary) / "repo.git"
+                subprocess.run(
+                    [
+                        *git_remote, "clone", "--bare", "--single-branch",
+                        "--no-tags", "--branch", base, "--", remote, str(bare),
+                    ],
+                    check=True, capture_output=True,
+                )
+                bare.rename(cache)
+        # Copy local objects so neither the cache nor another Issue can change
+        # this checkout. Keep the real origin, including for official publication.
+        with tempfile.TemporaryDirectory(prefix=".issue-clone-", dir=root) as temporary:
+            checkout = Path(temporary) / "checkout"
+            subprocess.run(
+                [
+                    "git", "clone", "--local", "--no-hardlinks", "--dissociate",
+                    "--single-branch", "--no-tags", "--branch", base, "--",
+                    str(cache), str(checkout),
+                ],
+                check=True, capture_output=True,
+            )
+            subprocess.run(
+                ["git", "-C", str(checkout), "remote", "set-url", "origin", remote],
+                check=True, capture_output=True,
+            )
+            configure_transport(config, checkout)
+            checkout.rename(directory)
     return directory
 
 
