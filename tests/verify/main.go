@@ -49,6 +49,7 @@ type receipt struct {
 	Cleanup                 string            `json:"cleanup"`
 	OwnedGroupAbsent        *bool             `json:"owned_group_absent,omitempty"`
 	AuxiliaryCommands       []commandReceipt  `json:"auxiliary_commands,omitempty"`
+	Change                  *changeReceipt    `json:"change,omitempty"`
 }
 
 type commandReceipt struct {
@@ -65,8 +66,16 @@ type commandReceipt struct {
 func main() {
 	quick := flag.Bool("quick", false, "run the project's quick verification suite")
 	recheck := flag.Bool("browser-recheck", false, "read a failed console receipt from stdin and rerun its viewport on the host")
+	change := flag.Bool("change", false, "run change-based verification selection against a pinned baseline")
+	base := flag.String("base", "", "baseline commit for -change; overrides VERIFY_CHANGE_BASE and HARNESS_BASE_COMMIT")
 	flag.Parse()
-	if flag.NArg() != 0 || (*quick && *recheck) {
+	modes := 0
+	for _, enabled := range []bool{*quick, *recheck, *change} {
+		if enabled {
+			modes++
+		}
+	}
+	if flag.NArg() != 0 || modes > 1 || (*base != "" && !*change) {
 		flag.Usage()
 		os.Exit(2)
 	}
@@ -84,6 +93,8 @@ func main() {
 				err = runVerificationGate(ctx, gateTimeout, "browser-recheck-gate", "browser recheck", fmt.Sprintf("BROWSER_RECHECK_WIDTH=%d", width))
 			}
 		}
+	} else if *change {
+		err = runChangeVerification(ctx, gateTimeout, *base)
 	} else {
 		err = runVerification(ctx, gateTimeout, *quick)
 	}
@@ -482,7 +493,11 @@ func copyTree(source, target string) error {
 }
 
 func captureCommand(ctx context.Context, stage string, requested *exec.Cmd, output io.Writer, state *receipt) ([]byte, error) {
-	bounded, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	return captureCommandBudget(ctx, stage, requested, 2*time.Minute, output, state)
+}
+
+func captureCommandBudget(ctx context.Context, stage string, requested *exec.Cmd, budget time.Duration, output io.Writer, state *receipt) ([]byte, error) {
+	bounded, cancel := context.WithTimeout(ctx, budget)
 	defer cancel()
 	command := exec.CommandContext(bounded, requested.Path, requested.Args[1:]...)
 	command.Dir, command.Env = requested.Dir, requested.Env

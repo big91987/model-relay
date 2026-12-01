@@ -4,13 +4,19 @@ export GOCACHE := $(CURDIR)/.cache/go-build
 export CGO_ENABLED := 1
 export GOTOOLCHAIN := local
 
-.PHONY: verify verify-gates verify-quick verify-quick-gates format-check vet test quick-go-test build browser browser-quick browser-recheck-gate frontend-test verification-deps health-history console-deps console-build console-test
+.PHONY: verify verify-gates verify-quick verify-quick-gates verify-change verify-change-selftest format-check vet test quick-go-test build browser browser-quick browser-recheck-gate frontend-test verification-deps health-history console-deps console-build console-test
 
 verify:
 	go run ./tests/verify
 
 verify-quick:
 	go run ./tests/verify -quick
+
+verify-change:
+	go run ./tests/verify -change
+
+verify-change-selftest:
+	VERIFY_CHANGE_E2E=1 go test -count=1 -timeout 25m ./tests/verify -run '^TestChangeEndToEnd'
 
 verify-gates:
 	$(MAKE) architecture-check

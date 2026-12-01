@@ -1,0 +1,721 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path"
+	"path/filepath"
+	"sort"
+	"strings"
+	"time"
+)
+
+// Change-based verification selection (make verify-change). The selection
+// rules live in the project-owned data file tests/change-rules.json; this
+// file only implements baseline resolution, candidate diff computation,
+// selection, and execution inside the standard isolated candidate.
+
+const changeRulesPath = "tests/change-rules.json"
+
+const coreGroupID = "core"
+const fullQuickGroupID = "full-quick"
+
+type changeRulesFile struct {
+	Version  int                    `json:"version"`
+	Groups   map[string]changeGroup `json:"groups"`
+	Rules    []changeRule           `json:"rules"`
+	Fallback changeFallback         `json:"fallback"`
+}
+
+type changeGroup struct {
+	Commands           [][]string `json:"commands"`
+	NeedsNodeDeps      bool       `json:"needs_node_deps,omitempty"`
+	BudgetMilliseconds int64      `json:"budget_ms"`
+}
+
+type changeRule struct {
+	ID         string            `json:"id"`
+	Match      []string          `json:"match"`
+	Exclude    []string          `json:"exclude,omitempty"`
+	Groups     []string          `json:"groups"`
+	Note       string            `json:"note,omitempty"`
+	RunMatched *changeRunMatched `json:"run_matched,omitempty"`
+}
+
+type changeRunMatched struct {
+	Command            []string `json:"command"`
+	NeedsNodeDeps      bool     `json:"needs_node_deps,omitempty"`
+	BudgetMilliseconds int64    `json:"budget_ms"`
+}
+
+type changeFallback struct {
+	Groups []string `json:"groups"`
+	Reason string   `json:"reason"`
+}
+
+type changeBaseReceipt struct {
+	Requested string `json:"requested"`
+	Source    string `json:"source"`
+	Resolved  string `json:"resolved,omitempty"`
+}
+
+type changedFile struct {
+	Path   string `json:"path"`
+	Status string `json:"status"`
+}
+
+type changeCandidateReceipt struct {
+	Head               string        `json:"head"`
+	WorktreeDiffSHA256 string        `json:"worktree_diff_sha256"`
+	ChangedFiles       []changedFile `json:"changed_files"`
+}
+
+type selectedGroup struct {
+	ID                 string     `json:"id"`
+	Reason             string     `json:"reason"`
+	Commands           [][]string `json:"commands"`
+	NeedsNodeDeps      bool       `json:"needs_node_deps,omitempty"`
+	BudgetMilliseconds int64      `json:"budget_ms"`
+}
+
+type changeWidening struct {
+	To     string `json:"to"`
+	Reason string `json:"reason"`
+}
+
+type changeSelection struct {
+	Status         string           `json:"status"` // ok | widened | blocked
+	BlockReason    string           `json:"block_reason,omitempty"`
+	Groups         []selectedGroup  `json:"groups"`
+	OutsideRules   []string         `json:"outside_rules"`
+	Widenings      []changeWidening `json:"widenings,omitempty"`
+	TestGroupCount int              `json:"test_group_count"`
+}
+
+type changeReceipt struct {
+	Base        changeBaseReceipt      `json:"base"`
+	Candidate   changeCandidateReceipt `json:"candidate"`
+	RulesFile   string                 `json:"rules_file"`
+	RulesSHA256 string                 `json:"rules_sha256"`
+	Selection   changeSelection        `json:"selection"`
+}
+
+// changeBaseEnv strips GIT_* so selection-time git commands always operate on
+// the source worktree regardless of the caller's environment.
+func changeGitEnv() []string {
+	var environment []string
+	for _, entry := range os.Environ() {
+		name, _, _ := strings.Cut(entry, "=")
+		if strings.HasPrefix(strings.ToUpper(name), "GIT_") {
+			continue
+		}
+		environment = append(environment, entry)
+	}
+	return environment
+}
+
+func changeGit(ctx context.Context, stage, directory string, state *receipt, output io.Writer, args ...string) ([]byte, error) {
+	command := exec.Command("git", args...)
+	command.Dir, command.Env = directory, changeGitEnv()
+	return captureCommand(ctx, stage, command, output, state)
+}
+
+// resolveChangeBase determines the baseline commit. Precedence: -base flag >
+// VERIFY_CHANGE_BASE (local equivalent entry) > HARNESS_BASE_COMMIT (Harness
+// pinned baseline). The Harness already supplies a fixed commit.
+func resolveChangeBase(ctx context.Context, directory, flagBase string, state *receipt, output io.Writer) (changeBaseReceipt, error) {
+	base := changeBaseReceipt{Requested: strings.TrimSpace(flagBase), Source: "flag"}
+	if base.Requested == "" {
+		base.Requested, base.Source = strings.TrimSpace(os.Getenv("VERIFY_CHANGE_BASE")), "VERIFY_CHANGE_BASE"
+	}
+	if base.Requested == "" {
+		base.Requested, base.Source = strings.TrimSpace(os.Getenv("HARNESS_BASE_COMMIT")), "HARNESS_BASE_COMMIT"
+	}
+	if base.Requested == "" {
+		return base, errors.New("no baseline: pass -base, or set VERIFY_CHANGE_BASE (local) or HARNESS_BASE_COMMIT (harness)")
+	}
+	if base.Source == "HARNESS_BASE_COMMIT" {
+		base.Resolved = base.Requested
+		return base, nil
+	}
+	resolved, err := changeGit(ctx, "change-base-resolve", directory, state, output, "rev-parse", "--verify", "--end-of-options", base.Requested+"^{commit}")
+	if err != nil {
+		return base, fmt.Errorf("baseline %q is not a resolvable commit: %w", base.Requested, err)
+	}
+	base.Resolved = strings.TrimSpace(string(resolved))
+	return base, nil
+}
+
+// computeCandidateDiff lists every path that differs between the baseline and
+// the worktree: committed, staged, and unstaged tracked changes come from
+// git diff <base>; untracked non-ignored files (including new test files)
+// come from git ls-files --others --exclude-standard.
+func computeCandidateDiff(ctx context.Context, directory, base string, state *receipt, output io.Writer) (changeCandidateReceipt, error) {
+	candidate := changeCandidateReceipt{}
+	head, err := changeGit(ctx, "change-head", directory, state, output, "rev-parse", "HEAD")
+	if err != nil {
+		return candidate, fmt.Errorf("resolve HEAD: %w", err)
+	}
+	candidate.Head = strings.TrimSpace(string(head))
+	diff, err := changeGit(ctx, "change-diff", directory, state, output, "diff", "--name-status", "-z", "--no-color", "--end-of-options", base, "--")
+	if err != nil {
+		return candidate, fmt.Errorf("compare candidate with task start %q: %w", base, err)
+	}
+	files, err := parseNameStatus(diff)
+	if err != nil {
+		return candidate, fmt.Errorf("candidate diff: %w", err)
+	}
+	untracked, err := changeGit(ctx, "change-untracked", directory, state, output, "ls-files", "--others", "--exclude-standard", "-z")
+	if err != nil {
+		return candidate, fmt.Errorf("untracked inventory: %w", err)
+	}
+	for _, name := range bytes.Split(untracked, []byte{0}) {
+		if len(name) != 0 {
+			files = append(files, changedFile{Path: string(name), Status: "untracked"})
+		}
+	}
+	sort.Slice(files, func(i, j int) bool {
+		if files[i].Path != files[j].Path {
+			return files[i].Path < files[j].Path
+		}
+		return files[i].Status < files[j].Status
+	})
+	candidate.ChangedFiles = files
+	candidate.WorktreeDiffSHA256, err = candidateContentDigest(directory, files)
+	if err != nil {
+		return candidate, err
+	}
+	return candidate, nil
+}
+
+// parseNameStatus parses git diff --name-status -z output. Rename entries are
+// recorded as the new path with status R plus the old path with status D so
+// both sides feed rule matching.
+func parseNameStatus(data []byte) ([]changedFile, error) {
+	fields := bytes.Split(data, []byte{0})
+	var files []changedFile
+	for index := 0; index < len(fields); index++ {
+		status := string(fields[index])
+		if status == "" {
+			continue
+		}
+		switch status[0] {
+		case 'R', 'C':
+			if index+2 >= len(fields) || len(fields[index+1]) == 0 || len(fields[index+2]) == 0 {
+				return nil, fmt.Errorf("truncated rename entry %q", status)
+			}
+			oldPath, newPath := string(fields[index+1]), string(fields[index+2])
+			index += 2
+			files = append(files, changedFile{Path: newPath, Status: string(status[0])}, changedFile{Path: oldPath, Status: "D"})
+		case 'M', 'A', 'D', 'T', 'U':
+			if index+1 >= len(fields) || len(fields[index+1]) == 0 {
+				return nil, fmt.Errorf("truncated status entry %q", status)
+			}
+			index++
+			files = append(files, changedFile{Path: string(fields[index]), Status: string(status[0])})
+		default:
+			return nil, fmt.Errorf("unsupported diff status %q", status)
+		}
+	}
+	return files, nil
+}
+
+// candidateContentDigest identifies the exact candidate revision: HEAD plus a
+// digest over every changed file's status, path, and current worktree content
+// so differing unstaged content with the same file list is distinguishable.
+func candidateContentDigest(directory string, files []changedFile) (string, error) {
+	root, err := openCopyRoot(directory)
+	if err != nil {
+		return "", err
+	}
+	defer root.Close()
+	hash := sha256.New()
+	for _, file := range files {
+		if _, err := fmt.Fprintf(hash, "%s %s\n", file.Status, file.Path); err != nil {
+			return "", err
+		}
+		if file.Status == "D" {
+			continue
+		}
+		name := filepath.FromSlash(file.Path)
+		info, err := root.Lstat(name)
+		if err != nil {
+			return "", fmt.Errorf("candidate content digest %s: %w", file.Path, err)
+		}
+		if !info.Mode().IsRegular() {
+			return "", fmt.Errorf("candidate content digest %s: expected a regular file", file.Path)
+		}
+		data, err := root.ReadFile(name)
+		if err != nil {
+			return "", fmt.Errorf("candidate content digest %s: %w", file.Path, err)
+		}
+		if _, err = fmt.Fprintf(hash, "%x\n", sha256.Sum256(data)); err != nil {
+			return "", err
+		}
+	}
+	return fmt.Sprintf("%x", hash.Sum(nil)), nil
+}
+
+func loadChangeRules(directory string) (*changeRulesFile, string, error) {
+	data, err := os.ReadFile(filepath.Join(directory, filepath.FromSlash(changeRulesPath)))
+	if err != nil {
+		return nil, "", fmt.Errorf("read %s: %w", changeRulesPath, err)
+	}
+	var rules changeRulesFile
+	if err := json.Unmarshal(data, &rules); err != nil {
+		return nil, "", fmt.Errorf("parse %s: %w", changeRulesPath, err)
+	}
+	if err := validateChangeRules(&rules); err != nil {
+		return nil, "", fmt.Errorf("validate %s: %w", changeRulesPath, err)
+	}
+	return &rules, fmt.Sprintf("%x", sha256.Sum256(data)), nil
+}
+
+func validateChangeRules(rules *changeRulesFile) error {
+	if rules.Version != 1 {
+		return fmt.Errorf("unsupported rules version %d", rules.Version)
+	}
+	if len(rules.Groups) == 0 || len(rules.Rules) == 0 {
+		return errors.New("rules file must define groups and rules")
+	}
+	if _, ok := rules.Groups[coreGroupID]; !ok {
+		return fmt.Errorf("rules file must define the always-selected %q group", coreGroupID)
+	}
+	for id, group := range rules.Groups {
+		if len(group.Commands) == 0 || group.BudgetMilliseconds <= 0 {
+			return fmt.Errorf("group %q needs commands and a positive budget_ms", id)
+		}
+		for _, command := range group.Commands {
+			if len(command) == 0 || strings.TrimSpace(command[0]) == "" {
+				return fmt.Errorf("group %q needs a program for each command", id)
+			}
+		}
+	}
+	seen := map[string]bool{}
+	for _, rule := range rules.Rules {
+		if rule.ID == "" || len(rule.Match) == 0 {
+			return errors.New("every rule needs an id and match globs")
+		}
+		if seen[rule.ID] {
+			return fmt.Errorf("duplicate rule id %q", rule.ID)
+		}
+		seen[rule.ID] = true
+		for _, group := range rule.Groups {
+			if _, ok := rules.Groups[group]; !ok {
+				return fmt.Errorf("rule %q references unknown group %q", rule.ID, group)
+			}
+		}
+		if rule.RunMatched != nil && (len(rule.RunMatched.Command) == 0 || strings.TrimSpace(rule.RunMatched.Command[0]) == "" || rule.RunMatched.BudgetMilliseconds <= 0) {
+			return fmt.Errorf("rule %q run_matched needs a command and a positive budget_ms", rule.ID)
+		}
+	}
+	if len(rules.Fallback.Groups) == 0 {
+		return errors.New("fallback groups are required")
+	}
+	for _, group := range rules.Fallback.Groups {
+		if _, ok := rules.Groups[group]; !ok {
+			return fmt.Errorf("fallback references unknown group %q", group)
+		}
+	}
+	return nil
+}
+
+// matchChangeGlob matches slash-separated repository paths; * and ? stay
+// within one path segment, ** spans zero or more segments.
+func matchChangeGlob(pattern, name string) bool {
+	return matchChangeSegments(strings.Split(pattern, "/"), strings.Split(name, "/"))
+}
+
+func matchChangeSegments(pattern, name []string) bool {
+	if len(pattern) == 0 {
+		return len(name) == 0
+	}
+	if pattern[0] == "**" {
+		for skip := 0; skip <= len(name); skip++ {
+			if matchChangeSegments(pattern[1:], name[skip:]) {
+				return true
+			}
+		}
+		return false
+	}
+	if len(name) == 0 {
+		return false
+	}
+	ok, err := path.Match(pattern[0], name[0])
+	return err == nil && ok && matchChangeSegments(pattern[1:], name[1:])
+}
+
+func ruleMatches(rule changeRule, filePath string) bool {
+	matched := false
+	for _, glob := range rule.Match {
+		if matchChangeGlob(glob, filePath) {
+			matched = true
+			break
+		}
+	}
+	if !matched {
+		return false
+	}
+	for _, glob := range rule.Exclude {
+		if matchChangeGlob(glob, filePath) {
+			return false
+		}
+	}
+	return true
+}
+
+func changeGroupRank(id string) int {
+	switch {
+	case id == coreGroupID:
+		return 0
+	case strings.HasPrefix(id, "go-"):
+		return 1
+	case strings.HasPrefix(id, "node-"):
+		return 2
+	case strings.HasPrefix(id, "browser-"):
+		return 3
+	default:
+		return 4
+	}
+}
+
+// selectChangeGroups is the pure selection core: changed files in, ordered
+// group selection out. Core is always selected for toolchain integrity;
+// unmatched paths widen to the fallback; full-quick subsumes every other
+// group. A selection with no executable command is blocked, never green.
+func selectChangeGroups(rules *changeRulesFile, files []changedFile) changeSelection {
+	selection := changeSelection{Status: "ok", OutsideRules: []string{}}
+	type trigger struct{ ruleID, path string }
+	triggers := map[string][]trigger{}
+	runMatched := map[string][]string{}
+	runMatchedDeleted := map[string][]string{}
+	for _, file := range files {
+		matched := false
+		for _, rule := range rules.Rules {
+			if !ruleMatches(rule, file.Path) {
+				continue
+			}
+			matched = true
+			if rule.RunMatched == nil || file.Status == "D" {
+				for _, group := range rule.Groups {
+					triggers[group] = append(triggers[group], trigger{rule.ID, file.Path})
+				}
+			}
+			if rule.RunMatched != nil {
+				if file.Status == "D" {
+					runMatchedDeleted[rule.ID] = append(runMatchedDeleted[rule.ID], file.Path)
+				} else {
+					runMatched[rule.ID] = append(runMatched[rule.ID], file.Path)
+				}
+			}
+		}
+		if !matched {
+			selection.OutsideRules = append(selection.OutsideRules, file.Path)
+		}
+	}
+	if len(selection.OutsideRules) > 0 {
+		sort.Strings(selection.OutsideRules)
+		selection.Status = "widened"
+		for _, group := range rules.Fallback.Groups {
+			triggers[group] = append(triggers[group], trigger{"规则之外的改动", selection.OutsideRules[0]})
+		}
+		selection.Widenings = append(selection.Widenings, changeWidening{
+			To:     strings.Join(rules.Fallback.Groups, ", "),
+			Reason: fmt.Sprintf("%s：%s", rules.Fallback.Reason, strings.Join(selection.OutsideRules, ", ")),
+		})
+	}
+	groups := map[string]*selectedGroup{}
+	if _, subsumed := triggers[fullQuickGroupID]; !subsumed {
+		groups[coreGroupID] = &selectedGroup{ID: coreGroupID, Reason: "always selected: toolchain integrity", Commands: rules.Groups[coreGroupID].Commands, NeedsNodeDeps: rules.Groups[coreGroupID].NeedsNodeDeps, BudgetMilliseconds: rules.Groups[coreGroupID].BudgetMilliseconds}
+	}
+	for id, hits := range triggers {
+		group := rules.Groups[id]
+		sort.Slice(hits, func(i, j int) bool { return hits[i].path < hits[j].path })
+		reason := fmt.Sprintf("rule %s via %s", hits[0].ruleID, hits[0].path)
+		if len(hits) > 1 {
+			reason += fmt.Sprintf(" (+%d more trigger paths)", len(hits)-1)
+		}
+		groups[id] = &selectedGroup{ID: id, Reason: reason, Commands: group.Commands, NeedsNodeDeps: group.NeedsNodeDeps, BudgetMilliseconds: group.BudgetMilliseconds}
+	}
+	for _, rule := range rules.Rules {
+		if rule.RunMatched == nil {
+			continue
+		}
+		paths := runMatched[rule.ID]
+		deleted := runMatchedDeleted[rule.ID]
+		if len(paths) == 0 {
+			continue
+		}
+		sort.Strings(paths)
+		id := rule.ID + "-matched"
+		reason := fmt.Sprintf("rule %s runs the changed test files themselves", rule.ID)
+		if len(deleted) > 0 {
+			sort.Strings(deleted)
+			reason += fmt.Sprintf("; deleted files covered by the surviving group: %s", strings.Join(deleted, ", "))
+		}
+		args := append(append([]string(nil), rule.RunMatched.Command...), paths...)
+		groups[id] = &selectedGroup{ID: id, Reason: reason, Commands: [][]string{args}, NeedsNodeDeps: rule.RunMatched.NeedsNodeDeps, BudgetMilliseconds: rule.RunMatched.BudgetMilliseconds}
+	}
+	if _, allViewports := groups["browser-console-quick"]; allViewports {
+		delete(groups, "browser-console-one-width")
+	}
+	if full, ok := groups[fullQuickGroupID]; ok && len(groups) > 1 {
+		var subsumed []string
+		for id := range groups {
+			if id != fullQuickGroupID {
+				subsumed = append(subsumed, id)
+			}
+		}
+		sort.Strings(subsumed)
+		selection.Widenings = append(selection.Widenings, changeWidening{
+			To:     fullQuickGroupID,
+			Reason: fmt.Sprintf("full quick gate subsumes the other selected groups: %s", strings.Join(subsumed, ", ")),
+		})
+		groups = map[string]*selectedGroup{fullQuickGroupID: full}
+	}
+	for _, group := range groups {
+		selection.Groups = append(selection.Groups, *group)
+	}
+	sort.Slice(selection.Groups, func(i, j int) bool {
+		left, right := changeGroupRank(selection.Groups[i].ID), changeGroupRank(selection.Groups[j].ID)
+		if left != right {
+			return left < right
+		}
+		return selection.Groups[i].ID < selection.Groups[j].ID
+	})
+	for _, group := range selection.Groups {
+		if group.ID != coreGroupID {
+			selection.TestGroupCount++
+		}
+	}
+	commands := 0
+	for _, group := range selection.Groups {
+		commands += len(group.Commands)
+	}
+	if commands == 0 {
+		selection.Status = "blocked"
+		selection.BlockReason = "selection produced no executable commands; refusing a zero-command green"
+	}
+	return selection
+}
+
+// runChangeVerification executes `make verify-change`: resolve the pinned
+// baseline, compute the candidate diff in the source tree, select groups from
+// the rules file, then run the selected commands inside the standard isolated
+// candidate. Blocked selections still publish a receipt with the reason.
+func runChangeVerification(ctx context.Context, timeout time.Duration, baseFlag string) (result error) {
+	source, err := os.Getwd()
+	if err != nil {
+		return err
+	}
+	outputRoot := filepath.Join(source, "test-results", "verification")
+	if err = os.MkdirAll(outputRoot, 0700); err != nil {
+		return err
+	}
+	output, err := os.MkdirTemp(outputRoot, time.Now().UTC().Format("20060102T150405Z")+"-")
+	if err != nil {
+		return err
+	}
+	fmt.Println("verification_receipt=" + filepath.ToSlash(strings.TrimPrefix(output, source+string(os.PathSeparator))))
+	state := receipt{StartedUTC: time.Now().UTC().Format(time.RFC3339Nano), Command: "make verify-change -> isolated change selection", Isolation: "new private candidate; git history read-only", NodePath: "unset", ManualPreinstall: "none", Versions: map[string]string{}, GateExit: -1, Exit: 1, Cleanup: "not_started"}
+	state.GateTimeoutMilliseconds = timeout.Milliseconds()
+	change := &changeReceipt{RulesFile: changeRulesPath}
+	state.Change = change
+	logFile, err := os.OpenFile(filepath.Join(output, "verify.log"), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	if err != nil {
+		return err
+	}
+	redaction := newLog(io.MultiWriter(logFile, os.Stdout), source, "", os.Getenv("HOME"))
+	blocked := func(reason string) error {
+		change.Selection = changeSelection{Status: "blocked", BlockReason: reason, OutsideRules: []string{}}
+		fmt.Fprintln(redaction, "SELECTION_BLOCKED:", reason)
+		return errors.New("change selection blocked: " + reason)
+	}
+	defer func() {
+		if result != nil {
+			fmt.Fprintln(redaction, "FAILED:", result)
+		}
+		if flushErr := redaction.flush(); flushErr != nil {
+			result = errors.Join(result, flushErr)
+		}
+		if closeErr := logFile.Close(); closeErr != nil {
+			result = errors.Join(result, closeErr)
+		}
+		data, readErr := os.ReadFile(filepath.Join(output, "verify.log"))
+		result = errors.Join(result, readErr)
+		state.LogSHA256 = fmt.Sprintf("%x", sha256.Sum256(data))
+		state.LogBytes = int64(len(data))
+		state.FinishedUTC = time.Now().UTC().Format(time.RFC3339Nano)
+		if result == nil {
+			state.Exit = 0
+		}
+		result = errors.Join(result, writeReceipt(output, state))
+	}()
+	if err = writeReceipt(output, state); err != nil {
+		return err
+	}
+	change.Base, err = resolveChangeBase(ctx, source, baseFlag, &state, redaction)
+	if err != nil {
+		return blocked(err.Error())
+	}
+	change.Candidate, err = computeCandidateDiff(ctx, source, change.Base.Resolved, &state, redaction)
+	if err != nil {
+		return blocked(err.Error())
+	}
+	if len(change.Candidate.ChangedFiles) == 0 {
+		return blocked("empty candidate diff between baseline and worktree; the baseline may be wrong")
+	}
+	rules, rulesHash, err := loadChangeRules(source)
+	if err != nil {
+		return blocked(err.Error())
+	}
+	change.RulesSHA256 = rulesHash
+	change.Selection = selectChangeGroups(rules, change.Candidate.ChangedFiles)
+	encodedSelection, _ := json.Marshal(change.Selection)
+	fmt.Fprintf(redaction, "CHANGE_SELECTION %s\n", encodedSelection)
+	if change.Selection.Status == "blocked" {
+		fmt.Fprintln(redaction, "SELECTION_BLOCKED:", change.Selection.BlockReason)
+		return errors.New("change selection blocked: " + change.Selection.BlockReason)
+	}
+	temporary, err := os.MkdirTemp("", "model-relay-verify-")
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if removeErr := os.RemoveAll(temporary); removeErr != nil {
+			state.Cleanup = "candidate_remove_failed"
+			result = errors.Join(result, removeErr)
+		} else {
+			state.Cleanup += "; candidate_removed"
+		}
+	}()
+	redaction.replacer = pathRedactor(source, temporary, os.TempDir(), os.Getenv("HOME"))
+	files, err := captureCommand(ctx, "source-inventory", exec.Command("git", "ls-files", "--cached", "--others", "--exclude-standard", "-z"), redaction, &state)
+	if err != nil {
+		return fmt.Errorf("source inventory: %w", err)
+	}
+	names, omitted, err := workingTreeFiles(source, bytes.Split(files, []byte{0}))
+	if err != nil {
+		return err
+	}
+	for _, name := range omitted {
+		if _, err = fmt.Fprintf(redaction, "SOURCE_OMIT missing_working_tree_path=%s\n", name); err != nil {
+			return err
+		}
+	}
+	if err = copyFiles(source, temporary, names); err != nil {
+		return err
+	}
+	gitDir, err := captureCommand(ctx, "git-directory", exec.Command("git", "rev-parse", "--absolute-git-dir"), redaction, &state)
+	if err != nil {
+		return err
+	}
+	environment := candidateEnv(os.Environ(), temporary, strings.TrimSpace(string(gitDir)))
+	if err = prepareNPMConfig(temporary); err != nil {
+		return err
+	}
+	state.NodeModulesBefore = exists(filepath.Join(temporary, "node_modules"))
+	state.NPMCacheBefore = exists(filepath.Join(temporary, ".cache", "npm"))
+	state.CleanStartMeasured = true
+	if state.NodeModulesBefore || state.NPMCacheBefore {
+		return errors.New("candidate is not dependency-clean")
+	}
+	state.Before, err = sourceEvidence(ctx, temporary, environment, redaction, &state)
+	if err != nil {
+		return err
+	}
+	original, err := sourceEvidence(ctx, source, os.Environ(), redaction, &state)
+	if err != nil {
+		return err
+	}
+	if !bytes.Equal(original, state.Before) {
+		return errors.New("isolated candidate source differs")
+	}
+	for _, tool := range []string{"go", "node", "npm"} {
+		argument := "--version"
+		if tool == "go" {
+			argument = "version"
+		}
+		command := exec.Command(tool, argument)
+		command.Dir, command.Env = temporary, environment
+		version, versionErr := captureCommand(ctx, "prerequisite-"+tool, command, redaction, &state)
+		if _, err = fmt.Fprintf(redaction, "PREREQUISITE tool=%s output=%s\n", tool, strings.TrimSpace(string(version))); err != nil {
+			return fmt.Errorf("capture %s prerequisite: %w", tool, err)
+		}
+		if versionErr != nil {
+			return fmt.Errorf("%s prerequisite: %w", tool, versionErr)
+		}
+		state.Versions[tool] = strings.TrimSpace(string(version))
+	}
+	needsNodeDeps := false
+	for _, group := range change.Selection.Groups {
+		needsNodeDeps = needsNodeDeps || group.NeedsNodeDeps
+	}
+	gateCtx, gateCancel := context.WithTimeout(ctx, timeout)
+	defer gateCancel()
+	state.GateStartedUTC = time.Now().UTC().Format(time.RFC3339Nano)
+	fmt.Fprintf(redaction, "GATE_START timeout_ms=%d started_utc=%s groups=%d commands=change-selection\n", state.GateTimeoutMilliseconds, state.GateStartedUTC, len(change.Selection.Groups))
+	if needsNodeDeps {
+		command := exec.Command("make", "verification-deps")
+		command.Dir, command.Env = temporary, environment
+		if _, err = captureCommandBudget(gateCtx, "verification-deps", command, 10*time.Minute, redaction, &state); err != nil {
+			return fmt.Errorf("node dependency install for selected groups: %w", err)
+		}
+	}
+	var failures []string
+	for _, group := range change.Selection.Groups {
+		for _, args := range group.Commands {
+			command := exec.Command(args[0], args[1:]...)
+			command.Dir, command.Env = temporary, environment
+			stage := group.ID + ": " + strings.Join(args, " ")
+			_, commandErr := captureCommandBudget(gateCtx, stage, command, time.Duration(group.BudgetMilliseconds)*time.Millisecond, redaction, &state)
+			if commandErr != nil {
+				failures = append(failures, stage)
+			}
+		}
+	}
+	state.GateFinishedUTC = time.Now().UTC().Format(time.RFC3339Nano)
+	state.GateCancelled = gateCtx.Err() != nil
+	if len(failures) == 0 {
+		state.GateExit = 0
+	} else {
+		state.GateExit = 1
+	}
+	fmt.Fprintf(redaction, "GATE_END exit=%d cancelled=%t failed_commands=%d finished_utc=%s\n", state.GateExit, state.GateCancelled, len(failures), state.GateFinishedUTC)
+	if len(failures) > 0 {
+		err = fmt.Errorf("change selection commands failed: %s", strings.Join(failures, "; "))
+	}
+	state.After, result = sourceEvidence(ctx, temporary, environment, redaction, &state)
+	result = errors.Join(err, result)
+	state.NodeModulesAfter = exists(filepath.Join(temporary, "node_modules"))
+	state.NPMCacheAfter = exists(filepath.Join(temporary, ".cache", "npm"))
+	state.CandidateUnchanged = bytes.Equal(state.Before, state.After)
+	if !state.CandidateUnchanged {
+		result = errors.Join(result, errors.New("candidate source changed during gates"))
+	}
+	originalAfter, originalErr := sourceEvidence(ctx, source, os.Environ(), redaction, &state)
+	result = errors.Join(result, originalErr)
+	state.SourceUnchanged = bytes.Equal(original, originalAfter)
+	if !state.SourceUnchanged {
+		result = errors.Join(result, errors.New("source changed during verification"))
+	}
+	if state.GateExit == 0 && needsNodeDeps {
+		probe := exec.Command("node", "-e", dependencyProbe)
+		probe.Dir, probe.Env = temporary, environment
+		data, probeErr := captureCommand(ctx, "dependency-probe", probe, redaction, &state)
+		state.DependencyReceipt = strings.TrimSpace(string(data))
+		result = errors.Join(result, probeErr)
+	}
+	if exists(filepath.Join(temporary, "test-results")) {
+		result = errors.Join(result, copyTree(filepath.Join(temporary, "test-results"), filepath.Join(output, "browser")))
+	}
+	fmt.Fprintf(redaction, "CLEAN_END gate_exit=%d source_unchanged=%t NODE_PATH=unset\n", state.GateExit, bytes.Equal(state.Before, state.After))
+	return result
+}
