@@ -63,6 +63,7 @@ async function consoleSnapshot(page) {
       secret_control_count:document.querySelectorAll('[aria-label="一次性API Key"]').length,
       call_key_present:!!callKey,call_key_nonempty:!!callKey?.value,call_key_disabled:callKey?.disabled===true,
       call_invalid_controls:document.getElementById('call-form')?.querySelectorAll('input:invalid,textarea:invalid').length??0,
+      call_output_text:document.getElementById('call-output')?.textContent??'',call_round_count:document.querySelectorAll('#call-output .round').length,call_model_value:document.getElementById('call-model')?.value??'',
       detail_open:document.getElementById('detail')?.open===true,
       dependency_failure:notice.startsWith('读取编辑依赖失败：'),action_failure:notice.startsWith('操作失败：'),
       write_failure:editorError.startsWith('操作失败：'),write_unknown:editorError.startsWith('写入结果未知，')
@@ -259,14 +260,14 @@ try {
     diagnostics.issuance_has_secret=typeof issued.key==='string'&&issued.key.length>0;diagnostics.issuance_has_id=typeof issued.id==='string'&&issued.id.length>0;
     stage=`key-secret-dialog-${width}`;await page.getByLabel('一次性API Key').waitFor();assert.equal(await page.getByLabel('一次性API Key').getAttribute('type'),'password');
     stage=`key-secret-transfer-${width}`;await page.getByRole('button',{name:'显式用于调用测试'}).click();await page.locator('#call-key').waitFor();
-    stage=`key-call-fields-${width}`;await page.getByLabel('公共模型名',{exact:true}).fill('model-'+width);await page.getByLabel('消息',{exact:true}).fill('controlled browser input');
+    stage=`key-call-fields-${width}`;await page.getByLabel('公共模型名',{exact:true}).selectOption('model-'+width);await page.getByLabel('消息',{exact:true}).fill('controlled browser input');
     stage=`key-secret-transfer-value-${width}`;await page.waitForFunction(()=>!!document.getElementById('call-key')?.value);assert.equal(await page.evaluate(secret=>document.getElementById('call-key')?.value===secret,issued.key),true);
     const generation=page.waitForResponse(response=>new URL(response.url()).pathname==='/v1/chat/completions');
     stage=`key-call-http-${width}`;await page.getByRole('button',{name:'发送',exact:true}).click();const response=await generation;diagnostics.call_status=response.status();assert.equal(diagnostics.call_status,200);const requestID=response.headers()['x-request-id'];assert.ok(requestID);
     stage=`key-request-detail-action-${width}`;await page.getByRole('button',{name:'查看同Request ID日志'}).click();
     stage=`key-request-detail-visible-${width}`;await page.locator('#detail-title').filter({hasText:requestID}).waitFor();await page.getByRole('button',{name:'关闭详情',exact:true}).click();
-    stage=`sse-${width}`;await pressNav('调用测试');await page.getByLabel('应用API Key（不会保存）').fill(issued.key);await page.getByLabel('公共模型名',{exact:true}).fill('model-'+width);await page.getByLabel('消息',{exact:true}).fill('controlled stream input');await page.getByLabel('SSE流式',{exact:true}).check();const streamed=page.waitForResponse(response=>new URL(response.url()).pathname==='/v1/chat/completions');await page.getByRole('button',{name:'发送',exact:true}).click();assert.equal((await streamed).status(),200);await page.locator('#call-output').filter({hasText:'controlled SSE response'}).waitFor();await page.getByRole('button',{name:'查看同Request ID日志'}).click();await page.locator('#detail-title').waitFor();await page.getByRole('button',{name:'关闭详情',exact:true}).click();
-    stage=`cancel-${width}`;await pressNav('调用测试');await page.getByLabel('应用API Key（不会保存）').fill(issued.key);await page.getByLabel('公共模型名',{exact:true}).fill('model-'+width);await page.getByLabel('消息',{exact:true}).fill('controlled cancel input');await page.getByLabel('SSE流式',{exact:true}).check();await page.getByRole('button',{name:'发送',exact:true}).click();await page.locator('#call-output').filter({hasText:'controlled SSE response'}).waitFor();await page.getByRole('button',{name:'停止本地接收（费用可能待确认）',exact:true}).click();await page.locator('#call-output').filter({hasText:'已停止本地接收'}).waitFor();await page.getByRole('button',{name:'查看同Request ID日志'}).click();await page.locator('#detail-title').waitFor();await page.getByRole('button',{name:'关闭详情',exact:true}).click();
+    stage=`sse-${width}`;await pressNav('调用测试');await page.getByLabel('应用API Key（不会保存）').fill(issued.key);await page.getByLabel('公共模型名',{exact:true}).selectOption('model-'+width);await page.getByLabel('消息',{exact:true}).fill('controlled stream input');await page.getByLabel('SSE流式',{exact:true}).check();await page.screenshot({path:`test-results/playground-form-${width}.png`,fullPage:true});const streamed=page.waitForResponse(response=>new URL(response.url()).pathname==='/v1/chat/completions');await page.getByRole('button',{name:'发送',exact:true}).click();assert.equal((await streamed).status(),200);await page.locator('#call-output').filter({hasText:'controlled SSE response'}).waitFor();await page.screenshot({path:`test-results/playground-called-${width}.png`,fullPage:true});await page.getByRole('button',{name:'查看同Request ID日志'}).click();await page.locator('#detail-title').waitFor();await page.getByRole('button',{name:'关闭详情',exact:true}).click();
+    stage=`cancel-${width}`;await pressNav('调用测试');await page.getByLabel('应用API Key（不会保存）').fill(issued.key);await page.getByLabel('公共模型名',{exact:true}).selectOption('model-'+width);await page.getByLabel('消息',{exact:true}).fill('controlled cancel input');await page.getByLabel('SSE流式',{exact:true}).check();await page.getByRole('button',{name:'发送',exact:true}).click();await page.locator('#call-output').filter({hasText:'controlled SSE response'}).waitFor();await page.getByRole('button',{name:'停止本地接收（费用可能待确认）',exact:true}).click();await page.locator('#call-output').filter({hasText:'已停止本地接收'}).waitFor();await page.getByRole('button',{name:'查看同Request ID日志'}).click();await page.locator('#detail-title').waitFor();await page.getByRole('button',{name:'关闭详情',exact:true}).click();
     stage=`rotate-${width}`;await pressNav('API Keys');const rotatingRow=page.getByRole('row').filter({hasText:'Application '+width});await rotatingRow.getByRole('button',{name:'轮换',exact:true}).click();const rotatedResponse=page.waitForResponse(response=>new URL(response.url()).pathname===`/admin/api/tenants/${tenant}/keys/${issued.id}/rotations`&&response.request().method()==='POST');await save(page,`/admin/api/tenants/${tenant}/keys/${issued.id}/rotations`,'POST',200);const rotated=await (await rotatedResponse).json();await page.getByLabel('一次性API Key').waitFor();await page.getByRole('button',{name:'关闭编辑'}).click();assert.equal((await page.request.get(origin+'/v1/models',{headers:{Authorization:'Bearer '+issued.key}})).status(),401);assert.equal((await page.request.get(origin+'/v1/models',{headers:{Authorization:'Bearer '+rotated.key}})).status(),200);issued.key=rotated.key;
     stage=`key-search-${width}`;const keySearch=page.getByLabel('搜索当前列表');await keySearch.fill('没有此Key');await page.locator('#content').getByText('当前范围暂无数据').waitFor();assert.equal(await page.locator('#content tbody tr').count(),0);await keySearch.fill('Application '+width);assert.equal(await page.locator('#content tbody tr').count(),1);assert.equal(await page.getByRole('row').filter({hasText:'Controlled browser'}).count(),1);await keySearch.fill('');await page.locator('#content tbody tr').filter({hasText:'Application '+width}).waitFor();
     stage=`invitation-${width}`;await pressNav('租户与成员');await page.getByRole('button',{name:'邀请成员',exact:true}).click();const account=`owner${width}@controlled.example`;await page.getByLabel('邮箱账号').fill(account);await page.getByLabel('角色',{exact:true}).selectOption('administrator');const invitationResponse=page.waitForResponse(response=>new URL(response.url()).pathname===`/admin/api/tenants/${tenant}/invitations`&&response.request().method()==='POST');await save(page,`/admin/api/tenants/${tenant}/invitations`);const invitation=await (await invitationResponse).json();await page.getByRole('button',{name:'关闭编辑'}).click();const memberContext=await browser.newContext({viewport:{width,height:900}}),member=await memberContext.newPage();await member.goto(origin+'/admin/accept#'+invitation.acceptance_token);await member.getByLabel('新账户密码（至少12字符）').fill('controlled-member-password');await member.getByRole('button',{name:'接受邀请',exact:true}).click();await member.locator('#login-panel').waitFor({state:'visible'});await member.getByLabel('账号',{exact:true}).fill(account);await member.getByLabel('密码',{exact:true}).fill('controlled-member-password');await member.getByRole('button',{name:'登录',exact:true}).click();await member.locator('#workspace').waitFor({state:'visible'});assert.equal(await member.getByLabel('当前租户').inputValue(),tenant);if(width===390)await member.getByRole('button',{name:'菜单',exact:true}).click();await navigate(member,'供应商与服务');assert.equal(await member.getByRole('button',{name:'接入服务',exact:true}).count(),0);await member.getByRole('button',{name:'退出',exact:true}).click();await member.locator('#login-panel').waitFor({state:'visible'});assert.equal((await member.request.get(origin+'/admin/api/session')).status(),401);await memberContext.close();
@@ -374,9 +375,117 @@ try {
     assert.equal((await cleanupWrite).status(),200);
     await page.getByRole('row').filter({hasText:'model-'+width}).getByRole('button',{name:'收藏',exact:true}).waitFor();
     stage=`native-faults-${width}`;await consoleFaults(page,{origin,tenant,width,issued,requestID,nav:pressNav,step:phase=>{stage=`fault-${phase}-${width}`;}});
-    stage=`quota-${width}`;await pressNav('配额与预算');await page.getByRole('button',{name:'调整租户限额'}).click();await page.getByLabel('本周期次数').fill('3');await save(page,`/admin/api/tenants/${tenant}/limits`,'PUT',200);await pressNav('调用测试');await page.getByLabel('应用API Key（不会保存）').fill(issued.key);await page.getByLabel('公共模型名',{exact:true}).fill('model-'+width);await page.getByLabel('消息',{exact:true}).fill('second controlled input');const denied=page.waitForResponse(response=>new URL(response.url()).pathname==='/v1/chat/completions');await page.getByRole('button',{name:'发送',exact:true}).click();assert.equal((await denied).status(),429);
+    stage=`playground-catalog-${width}`;
+    // AC-1.1：目录只读响应携带 kind；用管理 API 建一个 embeddings 模型，
+    // 断言下拉只含启用的 chat 模型。
+    const sessionFacts=await (await page.request.get(origin+'/admin/api/session')).json();
+    const upstreams=await (await page.request.get(origin+'/admin/api/upstreams')).json();
+    const embeddingsCreation=await page.request.post(origin+'/admin/api/models',{headers:{'X-CSRF-Token':sessionFacts.csrf,Origin:origin},data:{alias:'embeddings-'+width,kind:'embeddings',enabled:true,candidates:[{upstream_id:upstreams.data[0].id,remote_model:'controlled-model',enabled:true,priority:0,weight:1}]}});
+    assert.equal(embeddingsCreation.status(),201);
+    stage=`playground-two-turns-${width}`;await pressNav('调用测试');
+    const chatOptions=await page.locator('#call-model option').evaluateAll(values=>values.map(value=>value.value));
+    diagnostics.playground_chat_options=chatOptions;
+    assert.ok(chatOptions.includes('model-'+width));assert.ok(!chatOptions.includes('embeddings-'+width));
+    await page.locator('#call-model').selectOption('model-'+width);
+    await page.getByLabel('应用API Key（不会保存）').fill(issued.key);
+    await page.getByLabel('SSE流式',{exact:true}).check();
+    await page.getByLabel('系统提示词').fill('controlled system prompt');
+    await page.getByLabel('消息',{exact:true}).fill('controlled playground turn one');
+    const firstCall=page.waitForResponse(response=>new URL(response.url()).pathname==='/v1/chat/completions');
+    await page.getByRole('button',{name:'发送',exact:true}).click();
+    const firstResponse=await firstCall;assert.equal(firstResponse.status(),200);
+    const firstID=firstResponse.headers()['x-request-id'];assert.ok(firstID);
+    await page.locator('#call-output').filter({hasText:'controlled SSE response'}).waitFor();
+    await page.locator('#call-output').getByText('输入 3 · 输出 4 · 共 7 tokens').first().waitFor();
+    diagnostics.playground_first_turn_usage=true;
+    await page.getByLabel('消息',{exact:true}).fill('controlled playground turn two');
+    const secondCall=page.waitForResponse(response=>new URL(response.url()).pathname==='/v1/chat/completions');
+    await page.getByRole('button',{name:'发送',exact:true}).click();
+    const secondResponse=await secondCall;assert.equal(secondResponse.status(),200);
+    const secondID=secondResponse.headers()['x-request-id'];assert.ok(secondID&&secondID!==firstID);
+    await page.waitForFunction(()=>{const round=document.querySelector('#call-output [data-round-id]:last-of-type');return !!round&&round.dataset.status==='complete'&&!!round.dataset.requestId;});
+    const upstreamFacts=async()=>JSON.parse(await (await page.request.get(new URL(process.env.RELAY_CONSOLE_UPSTREAM).origin+'/test/facts',{headers:{Authorization:'Bearer controlled-console-upstream'}})).text());
+    const turnFacts=await upstreamFacts();
+    const secondTurn=turnFacts.turns[turnFacts.turns.length-1];
+    assert.deepEqual(secondTurn,[
+      {role:'system',content:'controlled system prompt'},
+      {role:'user',content:'controlled playground turn one'},
+      {role:'assistant',content:'controlled SSE response'},
+      {role:'user',content:'controlled playground turn two'}]);
+    diagnostics.playground_second_turn_context=true;
+    await page.screenshot({path:`test-results/playground-two-turns-${width}.png`,fullPage:true});
+    const detailReceipt=page.waitForResponse(response=>new URL(response.url()).pathname===`/admin/api/workspace/requests/${secondID}`);
+    await page.getByRole('button',{name:'查看同Request ID日志'}).click();
+    const detailResponse=await detailReceipt;assert.equal(detailResponse.status(),200);
+    const detail=await detailResponse.json();
+    assert.equal(detail.total_tokens,7);assert.equal(Number(detail.confirmed_input_tokens),3);assert.equal(Number(detail.confirmed_output_tokens),4);
+    await page.locator('#detail-title').filter({hasText:secondID}).waitFor();
+    await page.screenshot({path:`test-results/playground-detail-${width}.png`,fullPage:true});
+    await page.getByRole('button',{name:'关闭详情',exact:true}).click();
+    stage=`playground-invalid-key-${width}`;
+    await page.getByLabel('应用API Key（不会保存）').fill('controlled-invalid-key');
+    await page.getByLabel('消息',{exact:true}).fill('controlled playground turn three');
+    const deniedCall=page.waitForResponse(response=>new URL(response.url()).pathname==='/v1/chat/completions');
+    await page.getByRole('button',{name:'发送',exact:true}).click();
+    const deniedResponse=await deniedCall;assert.equal(deniedResponse.status(),401);
+    const deniedID=deniedResponse.headers()['x-request-id'];assert.ok(deniedID);
+    await page.locator('#call-output').getByText('应用API Key 无效或已停用').waitFor();
+    diagnostics.playground_invalid_key_reason=true;
+    await page.getByLabel('应用API Key（不会保存）').fill(issued.key);
+    const retryCall=page.waitForResponse(response=>new URL(response.url()).pathname==='/v1/chat/completions');
+    await page.getByRole('button',{name:'重发最后一轮',exact:true}).click();
+    const retryResponse=await retryCall;assert.equal(retryResponse.status(),200);
+    const retryID=retryResponse.headers()['x-request-id'];assert.ok(retryID&&retryID!==deniedID);
+    await page.waitForFunction(()=>{const round=document.querySelector('#call-output [data-round-id]:last-of-type');return !!round&&round.dataset.status==='complete';});
+    const retryFacts=await upstreamFacts();
+    const retryTurn=retryFacts.turns[retryFacts.turns.length-1];
+    assert.deepEqual(retryTurn,[
+      {role:'system',content:'controlled system prompt'},
+      {role:'user',content:'controlled playground turn one'},
+      {role:'assistant',content:'controlled SSE response'},
+      {role:'user',content:'controlled playground turn two'},
+      {role:'assistant',content:'controlled SSE response'},
+      {role:'user',content:'controlled playground turn three'}]);
+    diagnostics.playground_context_survives_key_fix=true;
+    stage=`playground-interrupt-${width}`;
+    await page.getByRole('button',{name:'清空对话',exact:true}).click();
+    await page.getByLabel('系统提示词').fill('');
+    await page.getByLabel('消息',{exact:true}).fill('controlled interrupt input');
+    const interruptCall=page.waitForResponse(response=>new URL(response.url()).pathname==='/v1/chat/completions');
+    await page.getByRole('button',{name:'发送',exact:true}).click();
+    const interruptResponse=await interruptCall;assert.equal(interruptResponse.status(),200);
+    const interruptID=interruptResponse.headers()['x-request-id'];assert.ok(interruptID);
+    // 网关把上游无 [DONE] 终止按 stream_interrupted 状态记账，错误帧携带
+    // upstream_protocol_error 码；页面显示词典原因与费用待确认提示。
+    await page.locator('#call-output').getByText('上游响应不符合协议').first().waitFor();
+    await page.locator('#call-output').getByText('费用可能待确认').first().waitFor();
+    diagnostics.playground_interrupt_reason=true;
+    await page.getByRole('button',{name:'重发最后一轮',exact:true}).click();
+    const resumeCall=page.waitForResponse(response=>new URL(response.url()).pathname==='/v1/chat/completions');
+    const resumeResponse=await resumeCall;assert.equal(resumeResponse.status(),200);
+    const resumeID=resumeResponse.headers()['x-request-id'];assert.ok(resumeID&&resumeID!==interruptID);
+    await page.waitForFunction(()=>{const round=document.querySelector('#call-output [data-round-id]:last-of-type');return !!round&&round.dataset.status==='complete';});
+    const interruptFacts=await upstreamFacts();
+    const interruptTurn=interruptFacts.turns[interruptFacts.turns.length-2];
+    const resumeTurn=interruptFacts.turns[interruptFacts.turns.length-1];
+    assert.deepEqual(interruptTurn,[{role:'user',content:'controlled interrupt input'}]);
+    assert.deepEqual(resumeTurn,[{role:'user',content:'controlled interrupt input'}]);
+    diagnostics.playground_interrupt_resend=true;
+    await page.screenshot({path:`test-results/playground-interrupt-${width}.png`,fullPage:true});
+    await writeFile(`test-results/playground-${width}.json`,JSON.stringify({suite:'console-playground',width,result:'passed',provider:'controlled_http_not_supplier',request_ids:{turn_one:firstID,turn_two:secondID,denied_key:deniedID,resent:retryID,interrupted:interruptID,resent_after_interrupt:resumeID},usage:{prompt_tokens:3,completion_tokens:4,total_tokens:7},second_turn_messages:secondTurn,retry_turn_messages:retryTurn,interrupt_turn_messages:interruptTurn},null,2)+'\n');
+    stage=`playground-refresh-${width}`;
+    await page.reload();
+    await page.locator('#workspace').waitFor({state:'visible'});
+    // 整页加载后 #/playground 回退 overview；重新进入调用测试必须是空会话。
+    await pressNav('调用测试');
+    assert.equal(await page.locator('#call-key').inputValue(),'');
+    assert.equal(await page.locator('#call-output').textContent(),'尚未调用');
+    assert.equal(await page.getByRole('button',{name:'查看同Request ID日志'}).isDisabled(),true);
+    diagnostics.playground_refresh_clears=true;
+    await page.screenshot({path:`test-results/playground-refreshed-${width}.png`,fullPage:true});
+    stage=`quota-${width}`;await pressNav('配额与预算');await page.getByRole('button',{name:'调整租户限额'}).click();await page.getByLabel('本周期次数').fill('3');await save(page,`/admin/api/tenants/${tenant}/limits`,'PUT',200);await pressNav('调用测试');await page.getByLabel('应用API Key（不会保存）').fill(issued.key);await page.locator('#call-model').selectOption('model-'+width);await page.getByLabel('消息',{exact:true}).fill('second controlled input');const denied=page.waitForResponse(response=>new URL(response.url()).pathname==='/v1/chat/completions');await page.getByRole('button',{name:'发送',exact:true}).click();assert.equal((await denied).status(),429);await page.locator('#call-output').getByText('本周期调用次数已用尽').waitFor();diagnostics.playground_limit_reason=true;
     stage=`all-pages-${width}`;for(const title of ['工作台','模型托管','供应商与服务','API Keys','租户与成员','配额与预算','用量分析','定价与账单','调用日志','调用测试']){await pressNav(title);assert.equal(await page.locator('h1:visible').count(),1);assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));}
     stage=`keyboard-navigation-${width}`;await pressNav('API Keys');await keyboardJourney(page,width);
-    stage=`secret-free-screenshot-${width}`;assert.ok(await page.evaluate(()=>[...document.querySelectorAll('.secret,input[type=password]')].every(input=>input.value==='')));await page.screenshot({path:`test-results/console-${width}.png`,fullPage:true});await page.getByRole('button',{name:'退出',exact:true}).click();await page.locator('#login-panel').waitFor({state:'visible'});assert.ok(await page.evaluate(()=>[...document.querySelectorAll('.secret,input[type=password]')].every(input=>input.value==='')));await context.close();console.log(JSON.stringify({suite:'console-real-go-ui',width,result:'passed',provider:'controlled_http_not_supplier',coverage:'ten-pages + keys list search filter and clear recovery + scoped issuance/call/ledger/limit rejection + dialog keyboard + secret cleanup'}));
+    stage=`secret-free-screenshot-${width}`;assert.ok(await page.evaluate(()=>[...document.querySelectorAll('.secret,input[type=password]')].every(input=>input.value==='')));await page.screenshot({path:`test-results/console-${width}.png`,fullPage:true});await page.getByRole('button',{name:'退出',exact:true}).click();await page.locator('#login-panel').waitFor({state:'visible'});assert.ok(await page.evaluate(()=>[...document.querySelectorAll('.secret,input[type=password]')].every(input=>input.value==='')));await context.close();console.log(JSON.stringify({suite:'console-real-go-ui',width,result:'passed',provider:'controlled_http_not_supplier',coverage:'ten-pages + keys list search filter and clear recovery + scoped issuance/call/ledger/limit rejection + dialog keyboard + secret cleanup + playground multi-turn streaming context usage refresh-clear and recovery'}));
   }
-} catch(error) {const errorKind=error.message?.includes('strict mode violation')?'ambiguous_locator':error.name==='TimeoutError'?'timeout':error.name==='AssertionError'?'assertion':'other';const errorName=['TimeoutError','AssertionError','Error'].includes(error.name)?error.name:'Other';let snapshot={snapshot_available:false};if(activePage)try{snapshot={snapshot_available:true,...await consoleSnapshot(activePage)};}catch{}console.error(JSON.stringify({suite:'console-real-go-ui',stage,result:'failed',error_name:errorName,error_kind:errorKind,...diagnostics,...snapshot}));process.exitCode=1;} finally {await browser.close();}
+} catch(error) {const errorKind=error.message?.includes('strict mode violation')?'ambiguous_locator':error.name==='TimeoutError'?'timeout':error.name==='AssertionError'?'assertion':'other';const errorName=['TimeoutError','AssertionError','Error'].includes(error.name)?error.name:'Other';let snapshot={snapshot_available:false};if(activePage)try{snapshot={snapshot_available:true,...await consoleSnapshot(activePage)};}catch{}console.error(JSON.stringify({suite:'console-real-go-ui',stage,result:'failed',error_name:errorName,error_kind:errorKind,error_text:String(error.message??'').slice(0,400),...diagnostics,...snapshot}));process.exitCode=1;} finally {await browser.close();}

@@ -109,7 +109,7 @@ export async function consoleFaults(page,{origin,tenant,width,issued,requestID,n
   for(const stream of [false,true]) {
     phase(stream?'double-sse':'double-normal');
     await nav('调用测试');
-    await page.getByLabel('应用API Key（不会保存）').fill(issued.key);await page.getByLabel('公共模型名',{exact:true}).fill('model-'+width);
+    await page.getByLabel('应用API Key（不会保存）').fill(issued.key);await page.getByLabel('公共模型名',{exact:true}).selectOption('model-'+width);
     await page.getByLabel('消息',{exact:true}).fill(stream?'controlled double SSE':'controlled double normal');
     await page.getByLabel('SSE流式',{exact:true}).setChecked(stream);
     const before=await read(keysPath+'/'+issued.id+'/limits'),dispatchBefore=await upstreamFacts();let posts=0;

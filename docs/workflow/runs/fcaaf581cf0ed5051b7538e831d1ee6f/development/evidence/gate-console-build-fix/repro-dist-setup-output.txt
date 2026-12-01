@@ -1,0 +1,5 @@
+== phase 1: dependency-clean copy (no internal/relay/web/dist)
+internal/relay/web.go:15:12: pattern all:web/dist: no matching files found
+phase1: setup failure reproduced (matches gate log)
+== phase 2: same copy with console dist restored
+phase2: both packages compile with dist present

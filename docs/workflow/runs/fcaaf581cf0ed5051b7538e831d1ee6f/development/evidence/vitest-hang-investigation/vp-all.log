@@ -1,0 +1,1328 @@
+
+ RUN  v5.1.2 /Users/zhaojiuzhou/work/agent_platform-workflows/.data/local-cc-8797/workspaces/github-issue-6725416449/web
+
+ ❯ tests/playground.test.tsx (13 tests | 4 failed) 4276ms
+   ❯ Playground 多轮上下文与参数 (3)
+     × 组装系统提示词、完成轮与新用户消息，仅携带已填参数 1039ms
+   ❯ Playground 失败呈现与恢复 (6)
+     × 流中错误帧标记失败并可重发，重发上下文不含未完成轮 1014ms
+     × 停止保留部分输出、标注费用待确认，并不进入后续上下文 1011ms
+   ❯ Playground 会话内 Key 生命周期 (1)
+     × 不写入浏览器存储，卸载后状态清空 1010ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 4 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/playground.test.tsx > Playground 多轮上下文与参数 > 组装系统提示词、完成轮与新用户消息，仅携带已填参数
+TestingLibraryElementError: Unable to find an element with the text: 输入 3 · 输出 4 · 共 7 tokens. This could be because the text is broken up by multiple elements. In this case, you can provide a function for your text matcher to make your matcher more flexible.
+
+Ignored nodes: comments, script, style
+[36m<body>[39m
+  [36m<div>[39m
+    [36m<section>[39m
+      [36m<form[39m
+        [33mclass[39m=[32m"card"[39m
+        [33mid[39m=[32m"call-form"[39m
+      [36m>[39m
+        [36m<label[39m
+          [33mfor[39m=[32m"call-key"[39m
+        [36m>[39m
+          [0m应用API Key（不会保存）[0m
+        [36m</label>[39m
+        [36m<input[39m
+          [33mautocomplete[39m=[32m"off"[39m
+          [33mclass[39m=[32m"secret"[39m
+          [33mid[39m=[32m"call-key"[39m
+          [33mrequired[39m=[32m""[39m
+          [33mtype[39m=[32m"password"[39m
+          [33mvalue[39m=[32m"sk-session-key"[39m
+        [36m/>[39m
+        [36m<label[39m
+          [33mfor[39m=[32m"call-model"[39m
+        [36m>[39m
+          [0m公共模型名[0m
+        [36m</label>[39m
+        [36m<select[39m
+          [33mid[39m=[32m"call-model"[39m
+          [33mrequired[39m=[32m""[39m
+        [36m>[39m
+          [36m<option[39m
+            [33mvalue[39m=[32m""[39m
+          [36m>[39m
+            [0m请选择模型[0m
+          [36m</option>[39m
+          [36m<option[39m
+            [33mvalue[39m=[32m"chat-a"[39m
+          [36m>[39m
+            [0mchat-a[0m
+          [36m</option>[39m
+        [36m</select>[39m
+        [36m<small>[39m
+          [0m仅显示当前范围目录中启用的 chat 模型。[0m
+        [36m</small>[39m
+        [36m<label[39m
+          [33mfor[39m=[32m"call-system"[39m
+        [36m>[39m
+          [0m系统提示词（可留空）[0m
+        [36m</label>[39m
+        [36m<textarea[39m
+          [33mdata-sensitive[39m=[32m"true"[39m
+          [33mid[39m=[32m"call-system"[39m
+        [36m>[39m
+          [0mbe brief[0m
+        [36m</textarea>[39m
+        [36m<label[39m
+          [33mfor[39m=[32m"call-message"[39m
+        [36m>[39m
+          [0m消息[0m
+        [36m</label>[39m
+        [36m<textarea[39m
+          [33mdata-sensitive[39m=[32m"true"[39m
+          [33mid[39m=[32m"call-message"[39m
+          [33mrequired[39m=[32m""[39m
+        [36m/>[39m
+        [36m<label[39m
+          [33mfor[39m=[32m"call-temperature"[39m
+        [36m>[39m
+          [0m温度（0–2，可留空）[0m
+        [36m</label>[39m
+        [36m<input[39m
+          [33mautocomplete[39m=[32m"off"[39m
+          [33mid[39m=[32m"call-temperature"[39m
+          [33mtype[39m=[32m"text"[39m
+          [33mvalue[39m=[32m"1.5"[39m
+        [36m/>[39m
+        [36m<label[39m
+          [33mfor[39m=[32m"call-max-tokens"[39m
+        [36m>[39m
+          [0m最大输出长度（正整数，可留空）[0m
+        [36m</label>[39m
+        [36m<input[39m
+          [33mautocomplete[39m=[32m"off"[39m
+          [33mid[39m=[32m"call-max-tokens"[39m
+          [33mtype[39m=[32m"text"[39m
+          [33mvalue[39m=[32m""[39m
+        [36m/>[39m
+        [36m<label[39m
+          [33mfor[39m=[32m"call-stream"[39m
+        [36m>[39m
+          [0mSSE流式[0m
+        [36m</label>[39m
+        [36m<input[39m
+          [33mid[39m=[32m"call-stream"[39m
+          [33mtype[39m=[32m"checkbox"[39m
+        [36m/>[39m
+        [36m<div[39m
+          [33mclass[39m=[32m"actions"[39m
+        [36m>[39m
+          [36m<button[39m
+            [33mclass[39m=[32m"primary"[39m
+            [33mtype[39m=[32m"submit"[39m
+          [36m>[39m
+            [0m发送[0m
+          [36m</button>[39m
+          [36m<button[39m
+            [33mdisabled[39m=[32m""[39m
+            [33mtype[39m=[32m"button"[39m
+          [36m>[39m
+            [0m停止本地接收（费用可能待确认）[0m
+          [36m</button>[39m
+          [36m<button[39m
+            [33mdisabled[39m=[32m""[39m
+            [33mtype[39m=[32m"button"[39m
+          [36m>[39m
+            [0m重发最后一轮[0m
+          [36m</button>[39m
+          [36m<button[39m
+            [33mtype[39m=[32m"button"[39m
+          [36m>[39m
+            [0m清空对话[0m
+          [36m</button>[39m
+        [36m</div>[39m
+        [36m<div[39m
+          [33mid[39m=[32m"call-output"[39m
+        [36m>[39m
+          [36m<div[39m
+            [33mclass[39m=[32m"round"[39m
+            [33mdata-request-id[39m=[32m"req-1"[39m
+            [33mdata-round-id[39m=[32m"1"[39m
+            [33mdata-status[39m=[32m"complete"[39m
+          [36m>[39m
+            [36m<small>[39m
+              [0m用户[0m
+            [36m</small>[39m
+            [36m<pre>[39m
+              [0mturn one[0m
+            [36m</pre>[39m
+            [36m<small>[39m
+              [0m模型[0m
+            [36m</small>[39m
+            [36m<pre>[39m
+              [0mhello world[0m
+            [36m</pre>[39m
+            [36m<small>[39m
+              [0m请求 req-1 · 耗时 8 ms[0m
+              [0m · 用量 输入 3 · 输出 4 · 共 7 tokens[0m
+            [36m</small>[39m
+          [36m</div>[39m
+        [36m</div>[39m
+        [36m<button[39m
+          [33mtype[39m=[32m"button"[39m
+        [36m>[39m
+          [0m查看同Request ID日志[0m
+        [36m</button>[39m
+      [36m</form>[39m
+    [36m</section>[39m
+  [36m</div>[39m
+[36m</body>[39m
+
+Ignored nodes: comments, script, style
+[36m<body>[39m
+  [36m<div>[39m
+    [36m<section>[39m
+      [36m<form[39m
+        [33mclass[39m=[32m"card"[39m
+        [33mid[39m=[32m"call-form"[39m
+      [36m>[39m
+        [36m<label[39m
+          [33mfor[39m=[32m"call-key"[39m
+        [36m>[39m
+          [0m应用API Key（不会保存）[0m
+        [36m</label>[39m
+        [36m<input[39m
+          [33mautocomplete[39m=[32m"off"[39m
+          [33mclass[39m=[32m"secret"[39m
+          [33mid[39m=[32m"call-key"[39m
+          [33mrequired[39m=[32m""[39m
+          [33mtype[39m=[32m"password"[39m
+          [33mvalue[39m=[32m"sk-session-key"[39m
+        [36m/>[39m
+        [36m<label[39m
+          [33mfor[39m=[32m"call-model"[39m
+        [36m>[39m
+          [0m公共模型名[0m
+        [36m</label>[39m
+        [36m<select[39m
+          [33mid[39m=[32m"call-model"[39m
+          [33mrequired[39m=[32m""[39m
+        [36m>[39m
+          [36m<option[39m
+            [33mvalue[39m=[32m""[39m
+          [36m>[39m
+            [0m请选择模型[0m
+          [36m</option>[39m
+          [36m<option[39m
+            [33mvalue[39m=[32m"chat-a"[39m
+          [36m>[39m
+            [0mchat-a[0m
+          [36m</option>[39m
+        [36m</select>[39m
+        [36m<small>[39m
+          [0m仅显示当前范围目录中启用的 chat 模型。[0m
+        [36m</small>[39m
+        [36m<label[39m
+          [33mfor[39m=[32m"call-system"[39m
+        [36m>[39m
+          [0m系统提示词（可留空）[0m
+        [36m</label>[39m
+        [36m<textarea[39m
+          [33mdata-sensitive[39m=[32m"true"[39m
+          [33mid[39m=[32m"call-system"[39m
+        [36m>[39m
+          [0mbe brief[0m
+        [36m</textarea>[39m
+        [36m<label[39m
+          [33mfor[39m=[32m"call-message"[39m
+        [36m>[39m
+          [0m消息[0m
+        [36m</label>[39m
+        [36m<textarea[39m
+          [33mdata-sensitive[39m=[32m"true"[39m
+          [33mid[39m=[32m"call-message"[39m
+          [33mrequired[39m=[32m""[39m
+        [36m/>[39m
+        [36m<label[39m
+          [33mfor[39m=[32m"call-temperature"[39m
+        [36m>[39m
+          [0m温度（0–2，可留空）[0m
+        [36m</label>[39m
+        [36m<input[39m
+          [33mautocomplete[39m=[32m"off"[39m
+          [33mid[39m=[32m"call-temperature"[39m
+          [33mtype[39m=[32m"text"[39m
+          [33mvalue[39m=[32m"1.5"[39m
+        [36m/>[39m
+        [36m<label[39m
+          [33mfor[39m=[32m"call-max-tokens"[39m
+        [36m>[39m
+          [0m最大输出长度（正整数，可留空）[0m
+        [36m</label>[39m
+        [36m<input[39m
+          [33mautocomplete[39m=[32m"off"[39m
+          [33mid[39m=[32m"call-max-tokens"[39m
+          [33mtype[39m=[32m"text"[39m
+          [33mvalue[39m=[32m""[39m
+        [36m/>[39m
+        [36m<label[39m
+          [33mfor[39m=[32m"call-stream"[39m
+        [36m>[39m
+          [0mSSE流式[0m
+        [36m</label>[39m
+        [36m<input[39m
+          [33mid[39m=[32m"call-stream"[39m
+          [33mtype[39m=[32m"checkbox"[39m
+        [36m/>[39m
+        [36m<div[39m
+          [33mclass[39m=[32m"actions"[39m
+        [36m>[39m
+          [36m<button[39m
+            [33mclass[39m=[32m"primary"[39m
+            [33mtype[39m=[32m"submit"[39m
+          [36m>[39m
+            [0m发送[0m
+          [36m</button>[39m
+          [36m<button[39m
+            [33mdisabled[39m=[32m""[39m
+            [33mtype[39m=[32m"button"[39m
+          [36m>[39m
+            [0m停止本地接收（费用可能待确认）[0m
+          [36m</button>[39m
+          [36m<button[39m
+            [33mdisabled[39m=[32m""[39m
+            [33mtype[39m=[32m"button"[39m
+          [36m>[39m
+            [0m重发最后一轮[0m
+          [36m</button>[39m
+          [36m<button[39m
+            [33mtype[39m=[32m"button"[39m
+          [36m>[39m
+            [0m清空对话[0m
+          [36m</button>[39m
+        [36m</div>[39m
+        [36m<div[39m
+          [33mid[39m=[32m"call-output"[39m
+        [36m>[39m
+          [36m<div[39m
+            [33mclass[39m=[32m"round"[39m
+            [33mdata-request-id[39m=[32m"req-1"[39m
+            [33mdata-round-id[39m=[32m"1"[39m
+            [33mdata-status[39m=[32m"complete"[39m
+          [36m>[39m
+            [36m<small>[39m
+              [0m用户[0m
+            [36m</small>[39m
+            [36m<pre>[39m
+              [0mturn one[0m
+            [36m</pre>[39m
+            [36m<small>[39m
+              [0m模型[0m
+            [36m</small>[39m
+            [36m<pre>[39m
+              [0mhello world[0m
+            [36m</pre>[39m
+            [36m<small>[39m
+              [0m请求 req-1 · 耗时 8 ms[0m
+              [0m · 用量 输入 3 · 输出 4 · 共 7 tokens[0m
+            [36m</small>[39m
+          [36m</div>[39m
+        [36m</div>[39m
+        [36m<button[39m
+          [33mtype[39m=[32m"button"[39m
+        [36m>[39m
+          [0m查看同Request ID日志[0m
+        [36m</button>[39m
+      [36m</form>[39m
+    [36m</section>[39m
+  [36m</div>[39m
+[36m</body>[39m
+ ❯ waitForWrapper ../node_modules/@testing-library/dom/dist/wait-for.js:163:27
+ ❯ ../node_modules/@testing-library/dom/dist/query-helpers.js:86:33
+ ❯ tests/playground.test.tsx:153:18
+    151|     expect(screen.queryByText(/共 7 tokens/)).toBeNull();
+    152|     open();
+    153|     await screen.findByText('输入 3 · 输出 4 · 共 7 tokens');
+       |                  ^
+    154|     await screen.findByText('hello world');
+    155|     expect(fetchMock).toHaveBeenCalledTimes(1);
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/4]⎯
+
+ FAIL  tests/playground.test.tsx > Playground 失败呈现与恢复 > 流中错误帧标记失败并可重发，重发上下文不含未完成轮
+TestingLibraryElementError: Unable to find an element with the text: 调用失败：流式响应中断，费用可能待确认. This could be because the text is broken up by multiple elements. In this case, you can provide a function for your text matcher to make your matcher more flexible.
+
+Ignored nodes: comments, script, style
+[36m<body>[39m
+  [36m<div>[39m
+    [36m<section>[39m
+      [36m<form[39m
+        [33mclass[39m=[32m"card"[39m
+        [33mid[39m=[32m"call-form"[39m
+      [36m>[39m
+        [36m<label[39m
+          [33mfor[39m=[32m"call-key"[39m
+        [36m>[39m
+          [0m应用API Key（不会保存）[0m
+        [36m</label>[39m
+        [36m<input[39m
+          [33mautocomplete[39m=[32m"off"[39m
+          [33mclass[39m=[32m"secret"[39m
+          [33mid[39m=[32m"call-key"[39m
+          [33mrequired[39m=[32m""[39m
+          [33mtype[39m=[32m"password"[39m
+          [33mvalue[39m=[32m"sk-session-key"[39m
+        [36m/>[39m
+        [36m<label[39m
+          [33mfor[39m=[32m"call-model"[39m
+        [36m>[39m
+          [0m公共模型名[0m
+        [36m</label>[39m
+        [36m<select[39m
+          [33mid[39m=[32m"call-model"[39m
+          [33mrequired[39m=[32m""[39m
+        [36m>[39m
+          [36m<option[39m
+            [33mvalue[39m=[32m""[39m
+          [36m>[39m
+            [0m请选择模型[0m
+          [36m</option>[39m
+          [36m<option[39m
+            [33mvalue[39m=[32m"chat-a"[39m
+          [36m>[39m
+            [0mchat-a[0m
+          [36m</option>[39m
+        [36m</select>[39m
+        [36m<small>[39m
+          [0m仅显示当前范围目录中启用的 chat 模型。[0m
+        [36m</small>[39m
+        [36m<label[39m
+          [33mfor[39m=[32m"call-system"[39m
+        [36m>[39m
+          [0m系统提示词（可留空）[0m
+        [36m</label>[39m
+        [36m<textarea[39m
+          [33mdata-sensitive[39m=[32m"true"[39m
+          [33mid[39m=[32m"call-system"[39m
+        [36m/>[39m
+        [36m<label[39m
+          [33mfor[39m=[32m"call-message"[39m
+        [36m>[39m
+          [0m消息[0m
+        [36m</label>[39m
+        [36m<textarea[39m
+          [33mdata-sensitive[39m=[32m"true"[39m
+          [33mid[39m=[32m"call-message"[39m
+          [33mrequired[39m=[32m""[39m
+        [36m/>[39m
+        [36m<label[39m
+          [33mfor[39m=[32m"call-temperature"[39m
+        [36m>[39m
+          [0m温度（0–2，可留空）[0m
+        [36m</label>[39m
+        [36m<input[39m
+          [33mautocomplete[39m=[32m"off"[39m
+          [33mid[39m=[32m"call-temperature"[39m
+          [33mtype[39m=[32m"text"[39m
+          [33mvalue[39m=[32m""[39m
+        [36m/>[39m
+        [36m<label[39m
+          [33mfor[39m=[32m"call-max-tokens"[39m
+        [36m>[39m
+          [0m最大输出长度（正整数，可留空）[0m
+        [36m</label>[39m
+        [36m<input[39m
+          [33mautocomplete[39m=[32m"off"[39m
+          [33mid[39m=[32m"call-max-tokens"[39m
+          [33mtype[39m=[32m"text"[39m
+          [33mvalue[39m=[32m""[39m
+        [36m/>[39m
+        [36m<label[39m
+          [33mfor[39m=[32m"call-stream"[39m
+        [36m>[39m
+          [0mSSE流式[0m
+        [36m</label>[39m
+        [36m<input[39m
+          [33mid[39m=[32m"call-stream"[39m
+          [33mtype[39m=[32m"checkbox"[39m
+        [36m/>[39m
+        [36m<div[39m
+          [33mclass[39m=[32m"actions"[39m
+        [36m>[39m
+          [36m<button[39m
+            [33mclass[39m=[32m"primary"[39m
+            [33mdisabled[39m=[32m""[39m
+            [33mtype[39m=[32m"submit"[39m
+          [36m>[39m
+            [0m发送[0m
+          [36m</button>[39m
+          [36m<button[39m
+            [33mtype[39m=[32m"button"[39m
+          [36m>[39m
+            [0m停止本地接收（费用可能待确认）[0m
+          [36m</button>[39m
+          [36m<button[39m
+            [33mdisabled[39m=[32m""[39m
+            [33mtype[39m=[32m"button"[39m
+          [36m>[39m
+            [0m重发最后一轮[0m
+          [36m</button>[39m
+          [36m<button[39m
+            [33mdisabled[39m=[32m""[39m
+            [33mtype[39m=[32m"button"[39m
+          [36m>[39m
+            [0m清空对话[0m
+          [36m</button>[39m
+        [36m</div>[39m
+        [36m<div[39m
+          [33mid[39m=[32m"call-output"[39m
+        [36m>[39m
+          [36m<div[39m
+            [33mclass[39m=[32m"round"[39m
+            [33mdata-request-id[39m=[32m""[39m
+            [33mdata-round-id[39m=[32m"1"[39m
+            [33mdata-status[39m=[32m"pending"[39m
+          [36m>[39m
+            [36m<small>[39m
+              [0m用户[0m
+            [36m</small>[39m
+            [36m<pre>[39m
+              [0mturn one[0m
+            [36m</pre>[39m
+            [36m<small>[39m
+              [0m模型[0m
+            [36m</small>[39m
+            [36m<pre>[39m
+              [0mpar[0m
+            [36m</pre>[39m
+            [36m<small>[39m
+              [0m请求 未知 · 耗时 未知[0m
+              [0m · 用量未知[0m
+            [36m</small>[39m
+          [36m</div>[39m
+        [36m</div>[39m
+        [36m<button[39m
+          [33mdisabled[39m=[32m""[39m
+          [33mtype[39m=[32m"button"[39m
+        [36m>[39m
+          [0m查看同Request ID日志[0m
+        [36m</button>[39m
+      [36m</form>[39m
+    [36m</section>[39m
+  [36m</div>[39m
+[36m</body>[39m
+
+Ignored nodes: comments, script, style
+[36m<body>[39m
+  [36m<div>[39m
+    [36m<section>[39m
+      [36m<form[39m
+        [33mclass[39m=[32m"card"[39m
+        [33mid[39m=[32m"call-form"[39m
+      [36m>[39m
+        [36m<label[39m
+          [33mfor[39m=[32m"call-key"[39m
+        [36m>[39m
+          [0m应用API Key（不会保存）[0m
+        [36m</label>[39m
+        [36m<input[39m
+          [33mautocomplete[39m=[32m"off"[39m
+          [33mclass[39m=[32m"secret"[39m
+          [33mid[39m=[32m"call-key"[39m
+          [33mrequired[39m=[32m""[39m
+          [33mtype[39m=[32m"password"[39m
+          [33mvalue[39m=[32m"sk-session-key"[39m
+        [36m/>[39m
+        [36m<label[39m
+          [33mfor[39m=[32m"call-model"[39m
+        [36m>[39m
+          [0m公共模型名[0m
+        [36m</label>[39m
+        [36m<select[39m
+          [33mid[39m=[32m"call-model"[39m
+          [33mrequired[39m=[32m""[39m
+        [36m>[39m
+          [36m<option[39m
+            [33mvalue[39m=[32m""[39m
+          [36m>[39m
+            [0m请选择模型[0m
+          [36m</option>[39m
+          [36m<option[39m
+            [33mvalue[39m=[32m"chat-a"[39m
+          [36m>[39m
+            [0mchat-a[0m
+          [36m</option>[39m
+        [36m</select>[39m
+        [36m<small>[39m
+          [0m仅显示当前范围目录中启用的 chat 模型。[0m
+        [36m</small>[39m
+        [36m<label[39m
+          [33mfor[39m=[32m"call-system"[39m
+        [36m>[39m
+          [0m系统提示词（可留空）[0m
+        [36m</label>[39m
+        [36m<textarea[39m
+          [33mdata-sensitive[39m=[32m"true"[39m
+          [33mid[39m=[32m"call-system"[39m
+        [36m/>[39m
+        [36m<label[39m
+          [33mfor[39m=[32m"call-message"[39m
+        [36m>[39m
+          [0m消息[0m
+        [36m</label>[39m
+        [36m<textarea[39m
+          [33mdata-sensitive[39m=[32m"true"[39m
+          [33mid[39m=[32m"call-message"[39m
+          [33mrequired[39m=[32m""[39m
+        [36m/>[39m
+        [36m<label[39m
+          [33mfor[39m=[32m"call-temperature"[39m
+        [36m>[39m
+          [0m温度（0–2，可留空）[0m
+        [36m</label>[39m
+        [36m<input[39m
+          [33mautocomplete[39m=[32m"off"[39m
+          [33mid[39m=[32m"call-temperature"[39m
+          [33mtype[39m=[32m"text"[39m
+          [33mvalue[39m=[32m""[39m
+        [36m/>[39m
+        [36m<label[39m
+          [33mfor[39m=[32m"call-max-tokens"[39m
+        [36m>[39m
+          [0m最大输出长度（正整数，可留空）[0m
+        [36m</label>[39m
+        [36m<input[39m
+          [33mautocomplete[39m=[32m"off"[39m
+          [33mid[39m=[32m"call-max-tokens"[39m
+          [33mtype[39m=[32m"text"[39m
+          [33mvalue[39m=[32m""[39m
+        [36m/>[39m
+        [36m<label[39m
+          [33mfor[39m=[32m"call-stream"[39m
+        [36m>[39m
+          [0mSSE流式[0m
+        [36m</label>[39m
+        [36m<input[39m
+          [33mid[39m=[32m"call-stream"[39m
+          [33mtype[39m=[32m"checkbox"[39m
+        [36m/>[39m
+        [36m<div[39m
+          [33mclass[39m=[32m"actions"[39m
+        [36m>[39m
+          [36m<button[39m
+            [33mclass[39m=[32m"primary"[39m
+            [33mdisabled[39m=[32m""[39m
+            [33mtype[39m=[32m"submit"[39m
+          [36m>[39m
+            [0m发送[0m
+          [36m</button>[39m
+          [36m<button[39m
+            [33mtype[39m=[32m"button"[39m
+          [36m>[39m
+            [0m停止本地接收（费用可能待确认）[0m
+          [36m</button>[39m
+          [36m<button[39m
+            [33mdisabled[39m=[32m""[39m
+            [33mtype[39m=[32m"button"[39m
+          [36m>[39m
+            [0m重发最后一轮[0m
+          [36m</button>[39m
+          [36m<button[39m
+            [33mdisabled[39m=[32m""[39m
+            [33mtype[39m=[32m"button"[39m
+          [36m>[39m
+            [0m清空对话[0m
+          [36m</button>[39m
+        [36m</div>[39m
+        [36m<div[39m
+          [33mid[39m=[32m"call-output"[39m
+        [36m>[39m
+          [36m<div[39m
+            [33mclass[39m=[32m"round"[39m
+            [33mdata-request-id[39m=[32m""[39m
+            [33mdata-round-id[39m=[32m"1"[39m
+            [33mdata-status[39m=[32m"pending"[39m
+          [36m>[39m
+            [36m<small>[39m
+              [0m用户[0m
+            [36m</small>[39m
+            [36m<pre>[39m
+              [0mturn one[0m
+            [36m</pre>[39m
+            [36m<small>[39m
+              [0m模型[0m
+            [36m</small>[39m
+            [36m<pre>[39m
+              [0mpar[0m
+            [36m</pre>[39m
+            [36m<small>[39m
+              [0m请求 未知 · 耗时 未知[0m
+              [0m · 用量未知[0m
+            [36m</small>[39m
+          [36m</div>[39m
+        [36m</div>[39m
+        [36m<button[39m
+          [33mdisabled[39m=[32m""[39m
+          [33mtype[39m=[32m"button"[39m
+        [36m>[39m
+          [0m查看同Request ID日志[0m
+        [36m</button>[39m
+      [36m</form>[39m
+    [36m</section>[39m
+  [36m</div>[39m
+[36m</body>[39m
+ ❯ waitForWrapper ../node_modules/@testing-library/dom/dist/wait-for.js:163:27
+ ❯ ../node_modules/@testing-library/dom/dist/query-helpers.js:86:33
+ ❯ tests/playground.test.tsx:245:18
+    243|     fireEvent.click(screen.getByRole('button', { name: '发送' }));
+    244|     open();
+    245|     await screen.findByText('调用失败：流式响应中断，费用可能待确认');
+       |                  ^
+    246|     expect(screen.getAllByText(/费用可能待确认/).length).toBeGreaterThan(0);
+    247|     handlers.push(init => {
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/4]⎯
+
+ FAIL  tests/playground.test.tsx > Playground 失败呈现与恢复 > 停止保留部分输出、标注费用待确认，并不进入后续上下文
+TestingLibraryElementError: Unable to find an element with the text: 已停止本地接收；费用可能待确认。该轮不进入后续上下文，可重发。. This could be because the text is broken up by multiple elements. In this case, you can provide a function for your text matcher to make your matcher more flexible.
+
+Ignored nodes: comments, script, style
+[36m<body>[39m
+  [36m<div>[39m
+    [36m<section>[39m
+      [36m<form[39m
+        [33mclass[39m=[32m"card"[39m
+        [33mid[39m=[32m"call-form"[39m
+      [36m>[39m
+        [36m<label[39m
+          [33mfor[39m=[32m"call-key"[39m
+        [36m>[39m
+          [0m应用API Key（不会保存）[0m
+        [36m</label>[39m
+        [36m<input[39m
+          [33mautocomplete[39m=[32m"off"[39m
+          [33mclass[39m=[32m"secret"[39m
+          [33mid[39m=[32m"call-key"[39m
+          [33mrequired[39m=[32m""[39m
+          [33mtype[39m=[32m"password"[39m
+          [33mvalue[39m=[32m"sk-session-key"[39m
+        [36m/>[39m
+        [36m<label[39m
+          [33mfor[39m=[32m"call-model"[39m
+        [36m>[39m
+          [0m公共模型名[0m
+        [36m</label>[39m
+        [36m<select[39m
+          [33mid[39m=[32m"call-model"[39m
+          [33mrequired[39m=[32m""[39m
+        [36m>[39m
+          [36m<option[39m
+            [33mvalue[39m=[32m""[39m
+          [36m>[39m
+            [0m请选择模型[0m
+          [36m</option>[39m
+          [36m<option[39m
+            [33mvalue[39m=[32m"chat-a"[39m
+          [36m>[39m
+            [0mchat-a[0m
+          [36m</option>[39m
+        [36m</select>[39m
+        [36m<small>[39m
+          [0m仅显示当前范围目录中启用的 chat 模型。[0m
+        [36m</small>[39m
+        [36m<label[39m
+          [33mfor[39m=[32m"call-system"[39m
+        [36m>[39m
+          [0m系统提示词（可留空）[0m
+        [36m</label>[39m
+        [36m<textarea[39m
+          [33mdata-sensitive[39m=[32m"true"[39m
+          [33mid[39m=[32m"call-system"[39m
+        [36m/>[39m
+        [36m<label[39m
+          [33mfor[39m=[32m"call-message"[39m
+        [36m>[39m
+          [0m消息[0m
+        [36m</label>[39m
+        [36m<textarea[39m
+          [33mdata-sensitive[39m=[32m"true"[39m
+          [33mid[39m=[32m"call-message"[39m
+          [33mrequired[39m=[32m""[39m
+        [36m/>[39m
+        [36m<label[39m
+          [33mfor[39m=[32m"call-temperature"[39m
+        [36m>[39m
+          [0m温度（0–2，可留空）[0m
+        [36m</label>[39m
+        [36m<input[39m
+          [33mautocomplete[39m=[32m"off"[39m
+          [33mid[39m=[32m"call-temperature"[39m
+          [33mtype[39m=[32m"text"[39m
+          [33mvalue[39m=[32m""[39m
+        [36m/>[39m
+        [36m<label[39m
+          [33mfor[39m=[32m"call-max-tokens"[39m
+        [36m>[39m
+          [0m最大输出长度（正整数，可留空）[0m
+        [36m</label>[39m
+        [36m<input[39m
+          [33mautocomplete[39m=[32m"off"[39m
+          [33mid[39m=[32m"call-max-tokens"[39m
+          [33mtype[39m=[32m"text"[39m
+          [33mvalue[39m=[32m""[39m
+        [36m/>[39m
+        [36m<label[39m
+          [33mfor[39m=[32m"call-stream"[39m
+        [36m>[39m
+          [0mSSE流式[0m
+        [36m</label>[39m
+        [36m<input[39m
+          [33mid[39m=[32m"call-stream"[39m
+          [33mtype[39m=[32m"checkbox"[39m
+        [36m/>[39m
+        [36m<div[39m
+          [33mclass[39m=[32m"actions"[39m
+        [36m>[39m
+          [36m<button[39m
+            [33mclass[39m=[32m"primary"[39m
+            [33mtype[39m=[32m"submit"[39m
+          [36m>[39m
+            [0m发送[0m
+          [36m</button>[39m
+          [36m<button[39m
+            [33mdisabled[39m=[32m""[39m
+            [33mtype[39m=[32m"button"[39m
+          [36m>[39m
+            [0m停止本地接收（费用可能待确认）[0m
+          [36m</button>[39m
+          [36m<button[39m
+            [33mtype[39m=[32m"button"[39m
+          [36m>[39m
+            [0m重发最后一轮[0m
+          [36m</button>[39m
+          [36m<button[39m
+            [33mtype[39m=[32m"button"[39m
+          [36m>[39m
+            [0m清空对话[0m
+          [36m</button>[39m
+        [36m</div>[39m
+        [36m<div[39m
+          [33mid[39m=[32m"call-output"[39m
+        [36m>[39m
+          [36m<div[39m
+            [33mclass[39m=[32m"round"[39m
+            [33mdata-request-id[39m=[32m""[39m
+            [33mdata-round-id[39m=[32m"1"[39m
+            [33mdata-status[39m=[32m"failed"[39m
+          [36m>[39m
+            [36m<small>[39m
+              [0m用户[0m
+            [36m</small>[39m
+            [36m<pre>[39m
+              [0mturn one[0m
+            [36m</pre>[39m
+            [36m<small>[39m
+              [0m模型[0m
+            [36m</small>[39m
+            [36m<pre>[39m
+              [0mpartial[0m
+            [36m</pre>[39m
+            [36m<small>[39m
+              [0m请求 未知 · 耗时 5 ms[0m
+              [0m · 用量未知[0m
+            [36m</small>[39m
+            [36m<div[39m
+              [33mclass[39m=[32m"error"[39m
+            [36m>[39m
+              [0m调用失败：The operation was aborted.[0m
+              [36m<small>[39m
+                [0m 费用可能待确认[0m
+              [36m</small>[39m
+            [36m</div>[39m
+          [36m</div>[39m
+        [36m</div>[39m
+        [36m<button[39m
+          [33mdisabled[39m=[32m""[39m
+          [33mtype[39m=[32m"button"[39m
+        [36m>[39m
+          [0m查看同Request ID日志[0m
+        [36m</button>[39m
+      [36m</form>[39m
+    [36m</section>[39m
+  [36m</div>[39m
+[36m</body>[39m
+
+Ignored nodes: comments, script, style
+[36m<body>[39m
+  [36m<div>[39m
+    [36m<section>[39m
+      [36m<form[39m
+        [33mclass[39m=[32m"card"[39m
+        [33mid[39m=[32m"call-form"[39m
+      [36m>[39m
+        [36m<label[39m
+          [33mfor[39m=[32m"call-key"[39m
+        [36m>[39m
+          [0m应用API Key（不会保存）[0m
+        [36m</label>[39m
+        [36m<input[39m
+          [33mautocomplete[39m=[32m"off"[39m
+          [33mclass[39m=[32m"secret"[39m
+          [33mid[39m=[32m"call-key"[39m
+          [33mrequired[39m=[32m""[39m
+          [33mtype[39m=[32m"password"[39m
+          [33mvalue[39m=[32m"sk-session-key"[39m
+        [36m/>[39m
+        [36m<label[39m
+          [33mfor[39m=[32m"call-model"[39m
+        [36m>[39m
+          [0m公共模型名[0m
+        [36m</label>[39m
+        [36m<select[39m
+          [33mid[39m=[32m"call-model"[39m
+          [33mrequired[39m=[32m""[39m
+        [36m>[39m
+          [36m<option[39m
+            [33mvalue[39m=[32m""[39m
+          [36m>[39m
+            [0m请选择模型[0m
+          [36m</option>[39m
+          [36m<option[39m
+            [33mvalue[39m=[32m"chat-a"[39m
+          [36m>[39m
+            [0mchat-a[0m
+          [36m</option>[39m
+        [36m</select>[39m
+        [36m<small>[39m
+          [0m仅显示当前范围目录中启用的 chat 模型。[0m
+        [36m</small>[39m
+        [36m<label[39m
+          [33mfor[39m=[32m"call-system"[39m
+        [36m>[39m
+          [0m系统提示词（可留空）[0m
+        [36m</label>[39m
+        [36m<textarea[39m
+          [33mdata-sensitive[39m=[32m"true"[39m
+          [33mid[39m=[32m"call-system"[39m
+        [36m/>[39m
+        [36m<label[39m
+          [33mfor[39m=[32m"call-message"[39m
+        [36m>[39m
+          [0m消息[0m
+        [36m</label>[39m
+        [36m<textarea[39m
+          [33mdata-sensitive[39m=[32m"true"[39m
+          [33mid[39m=[32m"call-message"[39m
+          [33mrequired[39m=[32m""[39m
+        [36m/>[39m
+        [36m<label[39m
+          [33mfor[39m=[32m"call-temperature"[39m
+        [36m>[39m
+          [0m温度（0–2，可留空）[0m
+        [36m</label>[39m
+        [36m<input[39m
+          [33mautocomplete[39m=[32m"off"[39m
+          [33mid[39m=[32m"call-temperature"[39m
+          [33mtype[39m=[32m"text"[39m
+          [33mvalue[39m=[32m""[39m
+        [36m/>[39m
+        [36m<label[39m
+          [33mfor[39m=[32m"call-max-tokens"[39m
+        [36m>[39m
+          [0m最大输出长度（正整数，可留空）[0m
+        [36m</label>[39m
+        [36m<input[39m
+          [33mautocomplete[39m=[32m"off"[39m
+          [33mid[39m=[32m"call-max-tokens"[39m
+          [33mtype[39m=[32m"text"[39m
+          [33mvalue[39m=[32m""[39m
+        [36m/>[39m
+        [36m<label[39m
+          [33mfor[39m=[32m"call-stream"[39m
+        [36m>[39m
+          [0mSSE流式[0m
+        [36m</label>[39m
+        [36m<input[39m
+          [33mid[39m=[32m"call-stream"[39m
+          [33mtype[39m=[32m"checkbox"[39m
+        [36m/>[39m
+        [36m<div[39m
+          [33mclass[39m=[32m"actions"[39m
+        [36m>[39m
+          [36m<button[39m
+            [33mclass[39m=[32m"primary"[39m
+            [33mtype[39m=[32m"submit"[39m
+          [36m>[39m
+            [0m发送[0m
+          [36m</button>[39m
+          [36m<button[39m
+            [33mdisabled[39m=[32m""[39m
+            [33mtype[39m=[32m"button"[39m
+          [36m>[39m
+            [0m停止本地接收（费用可能待确认）[0m
+          [36m</button>[39m
+          [36m<button[39m
+            [33mtype[39m=[32m"button"[39m
+          [36m>[39m
+            [0m重发最后一轮[0m
+          [36m</button>[39m
+          [36m<button[39m
+            [33mtype[39m=[32m"button"[39m
+          [36m>[39m
+            [0m清空对话[0m
+          [36m</button>[39m
+        [36m</div>[39m
+        [36m<div[39m
+          [33mid[39m=[32m"call-output"[39m
+        [36m>[39m
+          [36m<div[39m
+            [33mclass[39m=[32m"round"[39m
+            [33mdata-request-id[39m=[32m""[39m
+            [33mdata-round-id[39m=[32m"1"[39m
+            [33mdata-status[39m=[32m"failed"[39m
+          [36m>[39m
+            [36m<small>[39m
+              [0m用户[0m
+            [36m</small>[39m
+            [36m<pre>[39m
+              [0mturn one[0m
+            [36m</pre>[39m
+            [36m<small>[39m
+              [0m模型[0m
+            [36m</small>[39m
+            [36m<pre>[39m
+              [0mpartial[0m
+            [36m</pre>[39m
+            [36m<small>[39m
+              [0m请求 未知 · 耗时 5 ms[0m
+              [0m · 用量未知[0m
+            [36m</small>[39m
+            [36m<div[39m
+              [33mclass[39m=[32m"error"[39m
+            [36m>[39m
+              [0m调用失败：The operation was aborted.[0m
+              [36m<small>[39m
+                [0m 费用可能待确认[0m
+              [36m</small>[39m
+            [36m</div>[39m
+          [36m</div>[39m
+        [36m</div>[39m
+        [36m<button[39m
+          [33mdisabled[39m=[32m""[39m
+          [33mtype[39m=[32m"button"[39m
+        [36m>[39m
+          [0m查看同Request ID日志[0m
+        [36m</button>[39m
+      [36m</form>[39m
+    [36m</section>[39m
+  [36m</div>[39m
+[36m</body>[39m
+ ❯ waitForWrapper ../node_modules/@testing-library/dom/dist/wait-for.js:163:27
+ ❯ ../node_modules/@testing-library/dom/dist/query-helpers.js:86:33
+ ❯ tests/playground.test.tsx:283:18
+    281|     await screen.findByText('partial');
+    282|     fireEvent.click(screen.getByRole('button', { name: '停止本地接收（费用可能待确认…
+    283|     await screen.findByText('已停止本地接收；费用可能待确认。该轮不进入后续上下文，可重发。');
+       |                  ^
+    284|     expect(screen.getByText('partial')).toBeTruthy();
+    285|     handlers.push(init => {
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/4]⎯
+
+ FAIL  tests/playground.test.tsx > Playground 会话内 Key 生命周期 > 不写入浏览器存储，卸载后状态清空
+TestingLibraryElementError: Unable to find an element with the text: done. This could be because the text is broken up by multiple elements. In this case, you can provide a function for your text matcher to make your matcher more flexible.
+
+Ignored nodes: comments, script, style
+[36m<body>[39m
+  [36m<div>[39m
+    [36m<section>[39m
+      [36m<form[39m
+        [33mclass[39m=[32m"card"[39m
+        [33mid[39m=[32m"call-form"[39m
+      [36m>[39m
+        [36m<label[39m
+          [33mfor[39m=[32m"call-key"[39m
+        [36m>[39m
+          [0m应用API Key（不会保存）[0m
+        [36m</label>[39m
+        [36m<input[39m
+          [33mautocomplete[39m=[32m"off"[39m
+          [33mclass[39m=[32m"secret"[39m
+          [33mid[39m=[32m"call-key"[39m
+          [33mrequired[39m=[32m""[39m
+          [33mtype[39m=[32m"password"[39m
+          [33mvalue[39m=[32m"sk-session-key"[39m
+        [36m/>[39m
+        [36m<label[39m
+          [33mfor[39m=[32m"call-model"[39m
+        [36m>[39m
+          [0m公共模型名[0m
+        [36m</label>[39m
+        [36m<select[39m
+          [33mid[39m=[32m"call-model"[39m
+          [33mrequired[39m=[32m""[39m
+        [36m>[39m
+          [36m<option[39m
+            [33mvalue[39m=[32m""[39m
+          [36m>[39m
+            [0m请选择模型[0m
+          [36m</option>[39m
+          [36m<option[39m
+            [33mvalue[39m=[32m"chat-a"[39m
+          [36m>[39m
+            [0mchat-a[0m
+          [36m</option>[39m
+        [36m</select>[39m
+        [36m<small>[39m
+          [0m仅显示当前范围目录中启用的 chat 模型。[0m
+        [36m</small>[39m
+        [36m<label[39m
+          [33mfor[39m=[32m"call-system"[39m
+        [36m>[39m
+          [0m系统提示词（可留空）[0m
+        [36m</label>[39m
+        [36m<textarea[39m
+          [33mdata-sensitive[39m=[32m"true"[39m
+          [33mid[39m=[32m"call-system"[39m
+        [36m/>[39m
+        [36m<label[39m
+          [33mfor[39m=[32m"call-message"[39m
+        [36m>[39m
+          [0m消息[0m
+        [36m</label>[39m
+        [36m<textarea[39m
+          [33mdata-sensitive[39m=[32m"true"[39m
+          [33mid[39m=[32m"call-message"[39m
+          [33mrequired[39m=[32m""[39m
+        [36m>[39m
+          [0mturn one[0m
+        [36m</textarea>[39m
+        [36m<label[39m
+          [33mfor[39m=[32m"call-temperature"[39m
+        [36m>[39m
+          [0m温度（0–2，可留空）[0m
+        [36m</label>[39m
+        [36m<input[39m
+          [33mautocomplete[39m=[32m"off"[39m
+          [33mid[39m=[32m"call-temperature"[39m
+          [33mtype[39m=[32m"text"[39m
+          [33mvalue[39m=[32m""[39m
+        [36m/>[39m
+        [36m<label[39m
+          [33mfor[39m=[32m"call-max-tokens"[39m
+        [36m>[39m
+          [0m最大输出长度（正整数，可留空）[0m
+        [36m</label>[39m
+        [36m<input[39m
+          [33mautocomplete[39m=[32m"off"[39m
+          [33mid[39m=[32m"call-max-tokens"[39m
+          [33mtype[39m=[32m"text"[39m
+          [33mvalue[39m=[32m""[39m
+        [36m/>[39m
+        [36m<label[39m
+          [33mfor[39m=[32m"call-stream"[39m
+        [36m>[39m
+          [0mSSE流式[0m
+        [36m</label>[39m
+        [36m<input[39m
+          [33mid[39m=[32m"call-stream"[39m
+          [33mtype[39m=[32m"checkbox"[39m
+        [36m/>[39m
+        [36m<div[39m
+          [33mclass[39m=[32m"actions"[39m
+        [36m>[39m
+          [36m<button[39m
+            [33mclass[39m=[32m"primary"[39m
+            [33mtype[39m=[32m"submit"[39m
+          [36m>[39m
+            [0m发送[0m
+          [36m</button>[39m
+          [36m<button[39m
+            [33mdisabled[39m=[32m""[39m
+            [33mtype[39m=[32m"button"[39m
+          [36m>[39m
+            [0m停止本地接收（费用可能待确认）[0m
+          [36m</button>[39m
+          [36m<button[39m
+            [33mdisabled[39m=[32m""[39m
+            [33mtype[39m=[32m"button"[39m
+          [36m>[39m
+            [0m重发最后一轮[0m
+          [36m</button>[39m
+          [36m<button[39m
+            [33mdisabled[39m=[32m""[39m
+            [33mtype[39m=[32m"button"[39m
+          [36m>[39m
+            [0m清空对话[0m
+          [36m</button>[39m
+        [36m</div>[39m
+        [36m<div[39m
+          [33mid[39m=[32m"call-output"[39m
+        [36m>[39m
+          [0m尚未调用[0m
+        [36m</div>[39m
+        [36m<button[39m
+          [33mdisabled[39m=[32m""[39m
+          [33mtype[39m=[32m"button"[39m
+        [36m>[39m
+          [0m查看同Request ID日志[0m
+        [36m</button>[39m
+      [36m</form>[39m
+    [36m</section>[39m
+  [36m</div>[39m
+[36m</body>[39m
+
+Ignored nodes: comments, script, style
+[36m<body>[39m
+  [36m<div>[39m
+    [36m<section>[39m
+      [36m<form[39m
+        [33mclass[39m=[32m"card"[39m
+        [33mid[39m=[32m"call-form"[39m
+      [36m>[39m
+        [36m<label[39m
+          [33mfor[39m=[32m"call-key"[39m
+        [36m>[39m
+          [0m应用API Key（不会保存）[0m
+        [36m</label>[39m
+        [36m<input[39m
+          [33mautocomplete[39m=[32m"off"[39m
+          [33mclass[39m=[32m"secret"[39m
+          [33mid[39m=[32m"call-key"[39m
+          [33mrequired[39m=[32m""[39m
+          [33mtype[39m=[32m"password"[39m
+          [33mvalue[39m=[32m"sk-session-key"[39m
+        [36m/>[39m
+        [36m<label[39m
+          [33mfor[39m=[32m"call-model"[39m
+        [36m>[39m
+          [0m公共模型名[0m
+        [36m</label>[39m
+        [36m<select[39m
+          [33mid[39m=[32m"call-model"[39m
+          [33mrequired[39m=[32m""[39m
+        [36m>[39m
+          [36m<option[39m
+            [33mvalue[39m=[32m""[39m
+          [36m>[39m
+            [0m请选择模型[0m
+          [36m</option>[39m
+          [36m<option[39m
+            [33mvalue[39m=[32m"chat-a"[39m
+          [36m>[39m
+            [0mchat-a[0m
+          [36m</option>[39m
+        [36m</select>[39m
+        [36m<small>[39m
+          [0m仅显示当前范围目录中启用的 chat 模型。[0m
+        [36m</small>[39m
+        [36m<label[39m
+          [33mfor[39m=[32m"call-system"[39m
+        [36m>[39m
+          [0m系统提示词（可留空）[0m
+        [36m</label>[39m
+        [36m<textarea[39m
+          [33mdata-sensitive[39m=[32m"true"[39m
+          [33mid[39m=[32m"call-system"[39m
+        [36m/>[39m
+        [36m<label[39m
+          [33mfor[39m=[32m"call-message"[39m
+        [36m>[39m
+          [0m消息[0m
+        [36m</label>[39m
+        [36m<textarea[39m
+          [33mdata-sensitive[39m=[32m"true"[39m
+          [33mid[39m=[32m"call-message"[39m
+          [33mrequired[39m=[32m""[39m
+        [36m>[39m
+          [0mturn one[0m
+        [36m</textarea>[39m
+        [36m<label[39m
+          [33mfor[39m=[32m"call-temperature"[39m
+        [36m>[39m
+          [0m温度（0–2，可留空）[0m
+        [36m</label>[39m
+        [36m<input[39m
+          [33mautocomplete[39m=[32m"off"[39m
+          [33mid[39m=[32m"call-temperature"[39m
+          [33mtype[39m=[32m"text"[39m
+          [33mvalue[39m=[32m""[39m
+        [36m/>[39m
+        [36m<label[39m
+          [33mfor[39m=[32m"call-max-tokens"[39m
+        [36m>[39m
+          [0m最大输出长度（正整数，可留空）[0m
+        [36m</label>[39m
+        [36m<input[39m
+          [33mautocomplete[39m=[32m"off"[39m
+          [33mid[39m=[32m"call-max-tokens"[39m
+          [33mtype[39m=[32m"text"[39m
+          [33mvalue[39m=[32m""[39m
+        [36m/>[39m
+        [36m<label[39m
+          [33mfor[39m=[32m"call-stream"[39m
+        [36m>[39m
+          [0mSSE流式[0m
+        [36m</label>[39m
+        [36m<input[39m
+          [33mid[39m=[32m"call-stream"[39m
+          [33mtype[39m=[32m"checkbox"[39m
+        [36m/>[39m
+        [36m<div[39m
+          [33mclass[39m=[32m"actions"[39m
+        [36m>[39m
+          [36m<button[39m
+            [33mclass[39m=[32m"primary"[39m
+            [33mtype[39m=[32m"submit"[39m
+          [36m>[39m
+            [0m发送[0m
+          [36m</button>[39m
+          [36m<button[39m
+            [33mdisabled[39m=[32m""[39m
+            [33mtype[39m=[32m"button"[39m
+          [36m>[39m
+            [0m停止本地接收（费用可能待确认）[0m
+          [36m</button>[39m
+          [36m<button[39m
+            [33mdisabled[39m=[32m""[39m
+            [33mtype[39m=[32m"button"[39m
+          [36m>[39m
+            [0m重发最后一轮[0m
+          [36m</button>[39m
+          [36m<button[39m
+            [33mdisabled[39m=[32m""[39m
+            [33mtype[39m=[32m"button"[39m
+          [36m>[39m
+            [0m清空对话[0m
+          [36m</button>[39m
+        [36m</div>[39m
+        [36m<div[39m
+          [33mid[39m=[32m"call-output"[39m
+        [36m>[39m
+          [0m尚未调用[0m
+        [36m</div>[39m
+        [36m<button[39m
+          [33mdisabled[39m=[32m""[39m
+          [33mtype[39m=[32m"button"[39m
+        [36m>[39m
+          [0m查看同Request ID日志[0m
+        [36m</button>[39m
+      [36m</form>[39m
+    [36m</section>[39m
+  [36m</div>[39m
+[36m</body>[39m
+ ❯ waitForWrapper ../node_modules/@testing-library/dom/dist/wait-for.js:163:27
+ ❯ ../node_modules/@testing-library/dom/dist/query-helpers.js:86:33
+ ❯ tests/playground.test.tsx:324:18
+    322|     handlers.push(() => new Response(JSON.stringify({ choices: [{ mess…
+    323|     fireEvent.click(screen.getByRole('button', { name: '发送' }));
+    324|     await screen.findByText('done');
+       |                  ^
+    325|     expect(setItemSpy).not.toHaveBeenCalled();
+    326|     expect(getItemSpy).not.toHaveBeenCalled();
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[4/4]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  4 failed | 9 passed (13)
+   Start at  01:30:44
+   Duration  5.82s (tests 75%, environment 20%, setup 3%, transform 1%)
+

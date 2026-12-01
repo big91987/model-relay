@@ -10,12 +10,45 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"syscall"
 	"time"
 
 	"model-relay/internal/relay"
 )
+
+// fixtureMessage mirrors one chat message role/content pair as forwarded by
+// the gateway, so the journey can assert multi-turn context assembly upstream.
+type fixtureMessage struct {
+	Role    string `json:"role"`
+	Content string `json:"content"`
+}
+
+// turnLog keeps the most recent dispatched message arrays under a mutex; the
+// /test/facts endpoint exposes them as a superset next to the dispatch count.
+var (
+	turnMutex sync.Mutex
+	turnLog   [][]fixtureMessage
+)
+
+const maxLoggedTurns = 20
+
+func recordTurn(messages []fixtureMessage) {
+	turnMutex.Lock()
+	defer turnMutex.Unlock()
+	copyMessages := append([]fixtureMessage(nil), messages...)
+	turnLog = append(turnLog, copyMessages)
+	if len(turnLog) > maxLoggedTurns {
+		turnLog = turnLog[len(turnLog)-maxLoggedTurns:]
+	}
+}
+
+func loggedTurns() [][]fixtureMessage {
+	turnMutex.Lock()
+	defer turnMutex.Unlock()
+	return append([][]fixtureMessage(nil), turnLog...)
+}
 
 // consoleJourney runs one isolated installation per viewport. The database is
 // created and reopened by the shipped binary with an explicit SQLITE_PATH; the
@@ -41,6 +74,12 @@ func consoleJourneyAtWidth(width int) error {
 		return fmt.Errorf("console controlled upstream listener unavailable: %w", err)
 	}
 	var dispatched atomic.Int64
+	// interruptSeen alternates the controlled interruption in pairs: within
+	// each viewport journey the first dispatch whose first message is the
+	// interrupt input ends the connection without usage or [DONE] (the gateway
+	// treats that as stream_interrupted) and its resend succeeds, so the same
+	// fixture process serves every width deterministically.
+	var interruptSeen atomic.Int64
 	upstream := &http.Server{ReadHeaderTimeout: 5 * time.Second, Handler: http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 		if request.Header.Get("Authorization") != "Bearer controlled-console-upstream" {
 			writer.WriteHeader(401)
@@ -48,7 +87,7 @@ func consoleJourneyAtWidth(width int) error {
 		}
 		if request.Method == "GET" && request.URL.Path == "/test/facts" {
 			writer.Header().Set("Content-Type", "application/json")
-			json.NewEncoder(writer).Encode(map[string]any{"dispatches": dispatched.Load()})
+			json.NewEncoder(writer).Encode(map[string]any{"dispatches": dispatched.Load(), "turns": loggedTurns()})
 			return
 		}
 		if request.Method == "GET" && request.URL.Path == "/v1/models" {
@@ -61,16 +100,15 @@ func consoleJourneyAtWidth(width int) error {
 			return
 		}
 		var input struct {
-			Stream   bool `json:"stream"`
-			Messages []struct {
-				Content string `json:"content"`
-			} `json:"messages"`
+			Stream   bool             `json:"stream"`
+			Messages []fixtureMessage `json:"messages"`
 		}
 		if json.NewDecoder(request.Body).Decode(&input) != nil {
 			writer.WriteHeader(400)
 			return
 		}
 		dispatched.Add(1)
+		recordTurn(input.Messages)
 		if len(input.Messages) > 0 && (input.Messages[0].Content == "controlled double normal" || input.Messages[0].Content == "controlled double SSE") {
 			select {
 			case <-time.After(350 * time.Millisecond):
@@ -82,6 +120,9 @@ func consoleJourneyAtWidth(width int) error {
 			writer.Header().Set("Content-Type", "text/event-stream")
 			fmt.Fprint(writer, "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"controlled SSE response\"}}]}\r\n\r\n")
 			writer.(http.Flusher).Flush()
+			if len(input.Messages) > 0 && input.Messages[0].Content == "controlled interrupt input" && interruptSeen.Add(1)%2 == 1 {
+				return
+			}
 			if len(input.Messages) > 0 && input.Messages[0].Content == "controlled cancel input" {
 				select {
 				case <-request.Context().Done():
