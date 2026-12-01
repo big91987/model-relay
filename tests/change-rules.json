@@ -11,9 +11,10 @@
     },
     "go-relay": {
       "commands": [
-        ["go", "test", "-race", "-count=1", "./internal/relay", "-parallel=4"]
+        ["go", "test", "-race", "-count=1", "-v", "-timeout=0", "./internal/relay", "-parallel=4"]
       ],
-      "budget_ms": 600000
+      "uncapped": true,
+      "budget_ms": 0
     },
     "go-tests-verify": {
       "commands": [
@@ -124,7 +125,8 @@
         "internal/relay/billing.go",
         "internal/relay/accounting.go",
         "internal/relay/legacy_accounting.go",
-        "internal/relay/web.go"
+        "internal/relay/web.go",
+        "internal/relay/video*.go"
       ],
       "exclude": [
         "internal/relay/*_test.go"
@@ -133,7 +135,7 @@
         "go-relay",
         "browser-console-quick"
       ],
-      "note": "Go files on the serving path of the real-service console journey also run that journey"
+      "note": "Go files on the serving path of the real-service console journey also run that journey; video*.go registers the console video task module boundary"
     },
     {
       "id": "relay-go-local",

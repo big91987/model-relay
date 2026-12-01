@@ -1,0 +1,33 @@
+# 研发定向检查记录（issue #153，2026-12-01T20:11:48Z）
+
+## 一、本沙箱可运行的定向检查（全部实际执行）
+
+1. gofmt -l internal tests cmd → 空（格式通过）
+2. go vet ./... → 无输出（通过）
+3. go mod verify → all modules verified
+4. go test -race -count=1 ./internal/relay -run 'TestVideo' → ok（11 个视频用例，含 TestVideoWorkerLifecycle）
+ok  	model-relay/internal/relay	16.695s
+5. go test -count=1 ./internal/relay -run 'TestConsoleMigrationConservation|TestModelFavoritesMigrationFromConsoleSchemas|TestModelKindUpgradeFromSchemaFour|TestLocation' → ok（迁移链 1/2/3/4/5→6 守恒与失败保留）
+ok  	model-relay/internal/relay	1.698s
+6. make console-test → errorcodes 111 码全覆盖、tsc 通过、vitest 70/70（含 videos.test.tsx 11 例）
+7. node --test tests/browser/*.test.mjs → 70 pass / 0 fail
+8. make build → bin/model-relay 构建成功；deployment-contract 实测：
+{"binary_version":"dev","contract_version":1,"storage":{"backup_schemas":[1,2,3,4,5,6],"explicit_upgrade":true,"init_schema":6,"restore_schemas":[1,2,3,4,5,6],"serve_schemas":[6],"sqlite_path":true,"upgrade_from":[1,2,3,4,5]}}
+
+## 二、宿主浏览器试验（平台浏览器工具，受控上游，非真实供应商）
+
+- 修复 worker 生命周期后：go run ./tests/browser -quick -console-width=1280/390/1440 全部 exit 0、正常退出（BROWSER_PHASE ok=true）；视频旅程段覆盖：文生/首帧提交、同操作重放（video_creates 计数断言）、成功→预览（blob 源）→下载字节 sha256 一致、非法图片拒绝、失败映射+纠正重提、刷新查回、费用未知；schema=6、video_poll=1s（仅受控夹具加速）。
+- 基线对照：还原 main 前端后同工具实跑 1280/390（ten-pages，无视频任务入口）→ before-console-*.png；候选 → after-videos-*.png / after-console-*.png。
+
+## 三、受限环境证据（非产品缺陷，不作为通过，交固定回归/独立 QA 宿主执行）
+
+本执行环境的原生 Bash 沙箱禁止本地端口绑定（listen tcp 127.0.0.1:0 → bind: operation not permitted），因此依赖真实监听的用例在本环境必然失败。已保留的证据：
+--- FAIL: TestMeteringTerminalActualHTTP (1.23s)
+    --- FAIL: TestMeteringTerminalActualHTTP/ordinary_known (0.17s)
+        metering_regression_test.go:264: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+    --- FAIL: TestMeteringTerminalActualHTTP/sse_known (0.15s)
+…（同因失败组：全部 Real*HTTP/ActualHTTP/进程类用例，失败输出均含 'bind: operation not permitted'）；此前 03:23 的未过滤包检查回执与 03:45 的浏览器工具挂起（worker 生命周期缺陷，已修复并用 1280/390/1440 正常退出验证）均如实记录于 implementation.md，未删改。
+
+## 四、修复后的单次复验（2026-12-01T20:15:12Z）
+
+按用户指示：以上一条保留的挂起故障证据为准（03:45，worker 无退出信号致 ui.stop 永久阻塞），不再对未修候选发起检查；修复（console.go 专用可取消 worker ctx + video_worker.go 以 worker ctx 为父的 provider 调用 + TestVideoWorkerLifecycle）就位并对当前候选仅复验一次：go run ./tests/browser -quick -console-width=1280 → exit 0、BROWSER_PHASE ok=true、21.4s 正常退出，eleven-pages + 视频全旅程 passed。390/1440 的上一轮全绿回执（修复后同代码）仍作为双/宽视口证据保留。

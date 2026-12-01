@@ -26,6 +26,10 @@ flowchart TD
 
 各组去重，格式检查、`go vet` 和构建保留。规则之外的改动会触发整套快测，仍保留快测未覆盖的已命中检查，例如 Relay 包回归和浏览器工具的 Go 测试。整套快测先构建控制台，后续 Go 测试引用本次构建生成的前端产物。回执会列出规则之外的文件和实际执行的测试组。Git 无法比较起点或没有检测到改动时，程序给出失败原因。纯文档改动只跑基础检查，回执注明产品用例数为 0。
 
+组命令默认带固定预算（`budget_ms`）；`"uncapped": true`（且 `budget_ms` 为 0）表示不设固定总时长上限。`go-relay` 组为 uncapped：Relay race 全量回归按实际时长跑完，不在固定上限处切断正常运行。它只受显式取消（Ctrl-C、平台停止）约束；定位能力由两层保留证据承担——组命令带 `-v` 输出用例级进度（`=== RUN`/`--- PASS`/`--- FAIL`），超过 30 秒的组命令由选测器每 30 秒写入一条 `PROGRESS`（`elapsed_ms`/`quiet_ms`），取消或失败时可在 `verify.log` 定位到最后开始的用例并保留完整日志。go-relay 组命令显式 `-timeout=0`：Go 测试二进制默认 10 分钟包级超时（`go help testflag`）在高负载窗口会再次切断正常运行，该组去除包级超时，真实挂住时由显式取消终止。
+
+其余组保持各自固定预算，并按每组自己的预算计时：`make verify-change` 流程没有整门固定墙钟（回执 `gate_timeout_ms=0`、`GATE_START timeout_ms=0`），长 uncapped 组耗时不影响后续组执行。显式取消是 uncapped 组唯一的提前终止方式，取消时保留已完成组的回执与未完成组的部分日志。`make verify`、`make verify-quick` 与浏览器重检入口仍保留 25 分钟门级超时（2026-10-25 授权）。此语义源自 2026-12-01 两轮回执（`20261201T214243Z`、`20261201T221005Z`）：同一候选在 600s 整点 `cancelled=true` 且无断言失败，同命令常态负载下 504–521s 正常绿。
+
 新增用例放到已有分组，例如 `internal/relay/*_test.go`、`web/tests/` 或 `tests/browser/*.test.mjs`。新模块和跨模块依赖在规则表登记。合入前可用 `make verify-change-selftest` 在临时检出中验证样式和 Go 两类真实改动。
 
 在输出的 `verification_receipt` 目录打开 `state.json` 和 `verify.log`，查看比较起点、改动文件、选测原因、实际执行命令、退出码和耗时。选测结果覆盖回执里实际执行的检查。

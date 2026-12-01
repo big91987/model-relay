@@ -47,6 +47,17 @@ export async function modelEditor(c: ConsoleContextValue, model?: any): Promise<
     fields: [
       { name: 'alias', label: '公共模型名', value: model?.alias, required: true },
       {
+        name: 'kind',
+        label: '能力类型',
+        options: [
+          { value: 'chat', label: '对话（chat）' },
+          { value: 'embeddings', label: '文本向量（embeddings）' },
+          { value: 'video', label: '视频生成（video）' },
+        ],
+        value: model?.kind ?? 'chat',
+        help: 'chat/embeddings 经网关端点调用；video 仅在视频任务页经管理 API 提交，网关调用会被能力错配拒绝。',
+      },
+      {
         name: 'routing_strategy',
         label: '路由策略',
         options: [
@@ -100,6 +111,7 @@ export async function modelEditor(c: ConsoleContextValue, model?: any): Promise<
       ];
       return c.api.request(`models${model ? `/${encodeURIComponent(model.alias)}` : ''}`, model ? 'PATCH' : 'POST', {
         ...(model ? { expected_revision: model.revision } : { alias: values.alias }),
+        kind: values.kind,
         enabled: values.enabled,
         routing_strategy: values.routing_strategy,
         candidates,

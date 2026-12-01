@@ -232,7 +232,7 @@ func TestCLIInstallationCommands(t *testing.T) {
 		Version       string
 		StorageSchema int `json:"storage_schema"`
 	}
-	if response.StatusCode != 200 || json.NewDecoder(response.Body).Decode(&health) != nil || health.Status != "ok" || health.Version != buildVersion || health.StorageSchema != 5 {
+	if response.StatusCode != 200 || json.NewDecoder(response.Body).Decode(&health) != nil || health.Status != "ok" || health.Version != buildVersion || health.StorageSchema != 6 {
 		t.Fatal("CLI health did not report the running version")
 	}
 	response.Body.Close()
@@ -445,4 +445,32 @@ func TestCLISQLitePathLifecycle(t *testing.T) {
 		t.Fatalf("deployment contract changed: %v %s", err, output)
 	}
 	_ = password
+}
+
+// TestCLIServeVideoWorkerShutdownContract pins the production wiring of the
+// video poll worker at the cheapest layer that catches a regression: serve
+// must start the worker on the cancelable root context (never
+// context.Background — that exact defect hung the controlled harness on
+// 2026-12-02) and must register the stop as a defer at the exact start site,
+// so every return path — including a serve error — unwinds the worker before
+// the deferred store close. StopVideoWorker cancels the worker's own derived
+// context, so the deferred call is the complete teardown; a second inline
+// stop would hide which path owns the lifecycle. The runtime counterpart is
+// relay.TestVideoWorkerLifecycle; the source-contract pattern follows
+// tests/health-history.
+func TestCLIServeVideoWorkerShutdownContract(t *testing.T) {
+	source, err := os.ReadFile("main.go")
+	if err != nil {
+		t.Fatal("read main.go")
+	}
+	text := string(source)
+	if !strings.Contains(text, "relayServer.StartVideoWorker(root)\n\t\tdefer relayServer.StopVideoWorker()") {
+		t.Fatal("serve must start the video worker on the cancelable root context and defer the stop at the same site, so any early return unwinds the worker before the store close")
+	}
+	if strings.Contains(text, "StartVideoWorker(context.Background())") {
+		t.Fatal("the video worker must never start on a non-cancelable context")
+	}
+	if strings.Count(text, "relayServer.StopVideoWorker()") != 1 {
+		t.Fatal("the deferred start-site stop must be the only teardown call")
+	}
 }

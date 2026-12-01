@@ -325,9 +325,13 @@ func usageFrom(value map[string]json.RawMessage) Usage {
 
 // Endpoint contracts share one gateway lifecycle; the value selects the
 // request validator, upstream path, response validator and usage parser.
+// endpointVideo is a management-plane capability only: it has no gateway
+// contract, and the gateway's existing kind checks reject video aliases
+// for every endpoint (model_not_chat / model_not_embeddings).
 const (
 	endpointChat       = "chat"
 	endpointEmbeddings = "embeddings"
+	endpointVideo      = "video"
 )
 
 // embeddingsRequestFields is the single owner of the embeddings request

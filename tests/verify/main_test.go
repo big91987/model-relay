@@ -457,6 +457,96 @@ func TestCaptureCommandTiming(test *testing.T) {
 // remains 25 minutes (gateTimeout in main.go) and is not affected.
 const timeoutGateFixtureBudget = 5 * time.Second
 
+func TestCaptureUncappedRunsPastZeroBudgetAndRecordsReceipt(test *testing.T) {
+	var output bytes.Buffer
+	log := newLog(&output, "", "", "")
+	var state receipt
+	stdout, err := captureCommandBudget(context.Background(), "uncapped-fixture", exec.Command("/bin/sh", "-c", "printf 'uncapped-stdout\\n'"), 0, log, &state)
+	if err != nil || string(stdout) != "uncapped-stdout\n" {
+		test.Fatalf("uncapped command did not run: %v %q", err, stdout)
+	}
+	entry := state.AuxiliaryCommands[0]
+	if !entry.Uncapped || entry.BudgetMilliseconds != 0 || entry.Cancelled || entry.Exit != 0 {
+		test.Fatalf("uncapped receipt: %+v", entry)
+	}
+	if flushErr := log.flush(); flushErr != nil {
+		test.Fatal(flushErr)
+	}
+	for _, marker := range []string{"COMMAND_START stage=uncapped-fixture", "budget_ms=0 uncapped=true", "COMMAND_END stage=uncapped-fixture exit=0"} {
+		if !strings.Contains(output.String(), marker) {
+			test.Fatal("missing uncapped marker: " + marker)
+		}
+	}
+}
+
+// TestCaptureUncappedHonorsExplicitCancellationWithPartialLog pins the safety
+// contract that replaced the reproduced fixed-duration cut: an uncapped group
+// command is still ended promptly by explicit cancellation, its owned process
+// group is closed, and the partial per-test output stays in the log.
+func TestCaptureUncappedHonorsExplicitCancellationWithPartialLog(test *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 150*time.Millisecond)
+	defer cancel()
+	var output bytes.Buffer
+	log := newLog(&output, "", "", "")
+	var state receipt
+	started := time.Now()
+	_, err := captureCommandBudget(ctx, "uncapped-cancel", exec.Command("/bin/sh", "-c", "printf 'uncapped-partial\\n'; sleep 30"), 0, log, &state)
+	if err == nil || time.Since(started) > 8*time.Second {
+		test.Fatalf("explicit cancellation err=%v elapsed=%s", err, time.Since(started))
+	}
+	entry := state.AuxiliaryCommands[0]
+	if !entry.Cancelled || entry.Exit != -1 || !entry.Uncapped {
+		test.Fatalf("cancelled uncapped receipt: %+v", entry)
+	}
+	if entry.GroupAbsent == nil || !*entry.GroupAbsent {
+		test.Fatal("uncapped cancellation left the owned process group")
+	}
+	if flushErr := log.flush(); flushErr != nil {
+		test.Fatal(flushErr)
+	}
+	if !strings.Contains(output.String(), "uncapped-partial") {
+		test.Fatal("partial output lost on uncapped cancellation")
+	}
+}
+
+func TestProgressMarkersAnchorQuietCommandWithoutLosingOutput(test *testing.T) {
+	original := progressInterval
+	progressInterval = 20 * time.Millisecond
+	defer func() { progressInterval = original }()
+	var output bytes.Buffer
+	log := newLog(&output, "", "", "")
+	var state receipt
+	stdout, err := captureCommandBudget(context.Background(), "progress-fixture", exec.Command("/bin/sh", "-c", "printf 'child-marker-line\\n'; sleep 0.3"), 2*time.Minute, log, &state)
+	if err != nil || string(stdout) != "child-marker-line\n" {
+		test.Fatalf("progress fixture: %v %q", err, stdout)
+	}
+	if flushErr := log.flush(); flushErr != nil {
+		test.Fatal(flushErr)
+	}
+	text := output.String()
+	if strings.Count(text, "PROGRESS stage=progress-fixture elapsed_ms=") < 3 {
+		test.Fatalf("progress markers missing: %s", text)
+	}
+	previousElapsed := int64(-1)
+	for _, line := range strings.Split(text, "\n") {
+		marker, found := strings.CutPrefix(line, "PROGRESS stage=progress-fixture ")
+		if !found {
+			continue
+		}
+		var elapsed, quiet int64
+		if _, err := fmt.Sscanf(marker, "elapsed_ms=%d quiet_ms=%d", &elapsed, &quiet); err != nil {
+			test.Fatalf("malformed progress marker %q: %v", line, err)
+		}
+		if elapsed < previousElapsed || quiet < 0 {
+			test.Fatalf("non-monotonic or negative progress %q", line)
+		}
+		previousElapsed = elapsed
+	}
+	if state.AuxiliaryCommands[0].Uncapped {
+		test.Fatal("capped command marked uncapped")
+	}
+}
+
 func TestFixedRunnerReceipts(test *testing.T) {
 	for _, scenario := range []string{"green_fixture", "quick_fixture", "failed_fixture", "prerequisite_failed_fixture", "evidence_failed_fixture", "probe_failed_fixture", "copy_failed_fixture", "cancel_inventory", "cancel_git_directory", "cancel_evidence", "cancel_prerequisite", "cancel_probe", "cancel_gate", "timeout_gate"} {
 		test.Run(scenario, func(test *testing.T) {

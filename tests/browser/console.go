@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"context"
 	"encoding/json"
 	"fmt"
 	"net"
@@ -25,14 +26,42 @@ type fixtureMessage struct {
 	Content string `json:"content"`
 }
 
+// videoArtifactPayload is the fixed controlled artifact served for every
+// succeeded video task; the journey asserts byte identity against it.
+const videoArtifactPayload = "controlled-video-artifact-mp4-bytes-for-journey"
+
+// videoTask mirrors one controlled MiniMax v2 task: the ordered query answers
+// advance deterministically (queued → running → succeeded) on each poll.
+type videoTask struct {
+	states    []string
+	queryHits int
+}
+
 // turnLog keeps the most recent dispatched message arrays under a mutex; the
 // /test/facts endpoint exposes them as a superset next to the dispatch count.
 var (
-	turnMutex sync.Mutex
-	turnLog   [][]fixtureMessage
+	turnMutex    sync.Mutex
+	turnLog      [][]fixtureMessage
+	videoTasks   = map[string]*videoTask{}
+	videoCreates atomic.Int64
+	videoOrder   atomic.Int64
 )
 
 const maxLoggedTurns = 20
+
+// resetVideoFixture zeroes the shared fixture state between viewport
+// journeys. One test process serves every width over one upstream, and the
+// journey asserts absolute provider-create counts (AC-4.1), so each width
+// must start from zero instead of inheriting the previous viewport's calls
+// (the 1440 run read 4+1 creates and failed video_creates==1 in the fixed
+// regression of 2026-12-01).
+func resetVideoFixture() {
+	turnMutex.Lock()
+	videoTasks = map[string]*videoTask{}
+	turnMutex.Unlock()
+	videoCreates.Store(0)
+	videoOrder.Store(0)
+}
 
 func recordTurn(messages []fixtureMessage) {
 	turnMutex.Lock()
@@ -48,6 +77,75 @@ func loggedTurns() [][]fixtureMessage {
 	turnMutex.Lock()
 	defer turnMutex.Unlock()
 	return append([][]fixtureMessage(nil), turnLog...)
+}
+
+// videoCreate handles POST /v1/video_generation on the controlled fixture:
+// a fixed task id per create, deterministic query progression, and rejection
+// paths for the failure-mapping assertions.
+func videoCreate(writer http.ResponseWriter, request *http.Request) {
+	var input struct {
+		Model   string `json:"model"`
+		Content []struct {
+			Type string `json:"type"`
+			Text string `json:"text"`
+		} `json:"content"`
+	}
+	if err := json.NewDecoder(request.Body).Decode(&input); err != nil || input.Model == "" {
+		writer.Header().Set("Content-Type", "application/json")
+		writer.WriteHeader(400)
+		fmt.Fprint(writer, `{"error":{"type":"bad_request_error","message":"invalid body (2013)","http_code":"400"}}`)
+		return
+	}
+	prompt := ""
+	for _, item := range input.Content {
+		if item.Type == "text" && item.Text != "" {
+			prompt = item.Text
+		}
+	}
+	if prompt == "" {
+		writer.Header().Set("Content-Type", "application/json")
+		writer.WriteHeader(422)
+		fmt.Fprint(writer, `{"error":{"type":"unprocessable_entity_error","message":"video description contains sensitive content (1026)","http_code":"422"}}`)
+		return
+	}
+	if strings.HasPrefix(prompt, "controlled rejected") {
+		writer.Header().Set("Content-Type", "application/json")
+		writer.WriteHeader(422)
+		fmt.Fprint(writer, `{"error":{"type":"unprocessable_entity_error","message":"video description contains sensitive content (1026)","http_code":"422"}}`)
+		return
+	}
+	id := fmt.Sprintf("fixture-task-%d", videoOrder.Add(1))
+	videoTasks[id] = &videoTask{states: []string{"queued", "running", "succeeded"}}
+	writer.Header().Set("Content-Type", "application/json")
+	fmt.Fprintf(writer, `{"task_id":%q}`, id)
+}
+
+// videoQuery handles GET /v1/query/video_generation/{task_id}: each hit pops
+// one deterministic answer; exhausted tasks keep answering their terminal
+// state, and window-expired tasks answer the documented invalid task_id shell.
+func videoQuery(writer http.ResponseWriter, request *http.Request, taskID string) {
+	turnMutex.Lock()
+	defer turnMutex.Unlock()
+	task, ok := videoTasks[taskID]
+	if !ok || strings.HasPrefix(taskID, "window-") {
+		writer.Header().Set("Content-Type", "application/json")
+		writer.WriteHeader(400)
+		fmt.Fprint(writer, `{"type":"error","error":{"type":"bad_request_error","message":"invalid task_id: outside the 7 day window","http_code":"400"}}`)
+		return
+	}
+	task.queryHits++
+	state := "queued"
+	if len(task.states) > 0 {
+		state = task.states[0]
+		task.states = task.states[1:]
+	}
+	writer.Header().Set("Content-Type", "application/json")
+	payload := map[string]any{"status": state}
+	if state == "succeeded" {
+		payload["content"] = map[string]any{"url": "http://" + request.Host + "/v1/artifact/" + taskID}
+		payload["usage"] = map[string]any{"total_seconds": 6}
+	}
+	json.NewEncoder(writer).Encode(payload)
 }
 
 // consoleJourney runs one isolated installation per viewport. The database is
@@ -81,18 +179,40 @@ func consoleJourneyAtWidth(width int) error {
 	// fixture process serves every width deterministically.
 	var interruptSeen atomic.Int64
 	upstream := &http.Server{ReadHeaderTimeout: 5 * time.Second, Handler: http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
-		if request.Header.Get("Authorization") != "Bearer controlled-console-upstream" {
+		// The artifact link is pre-signed (no Authorization header by v2
+		// contract); every other fixture route requires the controlled bearer.
+		if !strings.HasPrefix(request.URL.Path, "/v1/artifact/") && request.Header.Get("Authorization") != "Bearer controlled-console-upstream" {
 			writer.WriteHeader(401)
 			return
 		}
 		if request.Method == "GET" && request.URL.Path == "/test/facts" {
 			writer.Header().Set("Content-Type", "application/json")
-			json.NewEncoder(writer).Encode(map[string]any{"dispatches": dispatched.Load(), "turns": loggedTurns()})
+			json.NewEncoder(writer).Encode(map[string]any{"dispatches": dispatched.Load(), "turns": loggedTurns(), "video_creates": videoCreates.Load()})
 			return
 		}
 		if request.Method == "GET" && request.URL.Path == "/v1/models" {
 			writer.Header().Set("Content-Type", "application/json")
 			fmt.Fprint(writer, `{"object":"list","data":[{"id":"controlled-model","object":"model"}]}`)
+			return
+		}
+		// Controlled MiniMax v2 video surface. The artifact link is signed and
+		// time-limited by contract, so it carries no Authorization header.
+		if request.Method == "GET" && strings.HasPrefix(request.URL.Path, "/v1/artifact/") {
+			if request.Header.Get("Authorization") != "" {
+				writer.WriteHeader(401)
+				return
+			}
+			writer.Header().Set("Content-Type", "video/mp4")
+			fmt.Fprint(writer, videoArtifactPayload)
+			return
+		}
+		if strings.HasPrefix(request.URL.Path, "/v1/query/video_generation/") {
+			videoQuery(writer, request, strings.TrimPrefix(request.URL.Path, "/v1/query/video_generation/"))
+			return
+		}
+		if request.Method == "POST" && request.URL.Path == "/v1/video_generation" {
+			videoCreates.Add(1)
+			videoCreate(writer, request)
 			return
 		}
 		if request.Method != "POST" || request.URL.Path != "/v1/chat/completions" {
@@ -146,6 +266,7 @@ func consoleJourneyAtWidth(width int) error {
 		widths = []int{width}
 	}
 	for _, width := range widths {
+		resetVideoFixture()
 		root, err := os.MkdirTemp("", fmt.Sprintf("relay-console-%d-", width))
 		if err != nil {
 			return err
@@ -220,7 +341,7 @@ func consoleJourneyAtWidth(width int) error {
 			if err != nil {
 				return fmt.Errorf("console UI %d: %w", width, err)
 			}
-			fmt.Fprintf(os.Stdout, "BROWSER_CONSOLE_SETUP width=%d schema=5 sqlite=custom serve=in-process-production-handler policy=controlled-loopback\n", width)
+			fmt.Fprintf(os.Stdout, "BROWSER_CONSOLE_SETUP width=%d schema=6 sqlite=custom serve=in-process-production-handler policy=controlled-loopback video_poll=1s\n", width)
 			journey := exec.Command("node", "tests/browser/console.mjs")
 			journey.Env = append(os.Environ(),
 				"RELAY_CONSOLE_ORIGIN="+ui.origin,
@@ -274,16 +395,31 @@ func openConsoleHandler(location relay.Location, authority, testAuthority string
 	if err != nil {
 		return nil, nil, fmt.Errorf("open SQLITE_PATH installation: %w", err)
 	}
-	if store.Schema != 5 {
+	if store.Schema != 6 {
 		store.Close()
-		return nil, nil, fmt.Errorf("installation schema %d is not 5", store.Schema)
+		return nil, nil, fmt.Errorf("installation schema %d is not 6", store.Schema)
 	}
-	handler := relay.New(store, relay.Config{
+	var handler http.Handler = relay.New(store, relay.Config{
 		Authority: authority,
 		Version:   "console-controlled-verification",
 		Policy:    relay.Policy{TestAuthority: testAuthority},
+		// The journey still exercises the real poll worker; only the cadence
+		// is accelerated so three deterministic transitions complete in
+		// seconds instead of the production 10-second ticks.
+		VideoPollInterval: time.Second,
 	})
-	return handler, store.Close, nil
+	// The worker owns a dedicated cancelable context: ui.stop cancels it
+	// before waiting, so the poll loop and any in-flight provider call release
+	// deterministically and the SQLite store closes uncontended. A
+	// context.Background start here is exactly the shutdown defect this
+	// harness must not reintroduce — serve itself cancels the root context.
+	workerContext, cancelWorker := context.WithCancel(context.Background())
+	handler.(*relay.Server).StartVideoWorker(workerContext)
+	return handler, func() error {
+		cancelWorker()
+		handler.(*relay.Server).StopVideoWorker()
+		return store.Close()
+	}, nil
 }
 
 func startConsoleUI(location relay.Location, testAuthority string) (*consoleUI, error) {

@@ -85,7 +85,13 @@ func TestChangeSelectionFixtures(test *testing.T) {
 				test.Fatalf("test_group_count=%d", selection.TestGroupCount)
 			}
 			for _, group := range selection.Groups {
-				if len(group.Commands) == 0 || group.BudgetMilliseconds <= 0 || group.Reason == "" {
+				if len(group.Commands) == 0 || group.Reason == "" {
+					test.Fatalf("group missing auditable fields: %+v", group)
+				}
+				if group.Uncapped && group.BudgetMilliseconds != 0 {
+					test.Fatalf("uncapped group kept a budget: %+v", group)
+				}
+				if !group.Uncapped && group.BudgetMilliseconds <= 0 {
 					test.Fatalf("group missing auditable fields: %+v", group)
 				}
 			}
@@ -99,6 +105,214 @@ func TestChangeSelectionFixtures(test *testing.T) {
 			}
 		})
 	}
+}
+
+// TestProjectRulesKeepRelayUncappedWithProgress pins the maintenance decision
+// behind the two reproduced go-relay cancellations (host receipts
+// 20261201T214243Z and 20261201T221005Z: cancelled=true at the 600s boundary
+// with no assertion failure, while the same command completes green in
+// 504-521s under normal load). The relay race package runs uncapped with -v
+// per-test progress instead of a fixed duration cut; uncapped execution stays
+// auditable and explicitly cancellable.
+func TestProjectRulesKeepRelayUncappedWithProgress(test *testing.T) {
+	rules := loadProjectChangeRules(test)
+	group, ok := rules.Groups["go-relay"]
+	if !ok {
+		test.Fatal("go-relay group missing")
+	}
+	if !group.Uncapped || group.BudgetMilliseconds != 0 {
+		test.Fatalf("go-relay lost the uncapped contract: %+v", group)
+	}
+	expected := [][]string{{"go", "test", "-race", "-count=1", "-v", "-timeout=0", "./internal/relay", "-parallel=4"}}
+	if !reflect.DeepEqual(group.Commands, expected) {
+		test.Fatalf("go-relay commands: %v", group.Commands)
+	}
+	if err := validateChangeRules(rules); err != nil {
+		test.Fatal(err)
+	}
+}
+
+func TestUncappedRelaySelectionCarriesThrough(test *testing.T) {
+	rules := loadProjectChangeRules(test)
+	selection := selectChangeGroups(rules, []changedFile{{Path: "internal/relay/backup.go", Status: "M"}})
+	if ids := selectionGroupIDs(selection); !reflect.DeepEqual(ids, []string{"core", "go-relay"}) {
+		test.Fatalf("groups=%v", ids)
+	}
+	group := selection.Groups[1]
+	if !group.Uncapped || group.BudgetMilliseconds != 0 || group.Reason == "" {
+		test.Fatalf("selected go-relay lost the uncapped contract: %+v", group)
+	}
+}
+
+func TestChangeRulesUncappedValidation(test *testing.T) {
+	base := func() *changeRulesFile {
+		return &changeRulesFile{
+			Version:  1,
+			Groups:   map[string]changeGroup{"core": {Commands: [][]string{{"make", "vet"}}, BudgetMilliseconds: 1}, "relay": {Commands: [][]string{{"go", "test"}}, Uncapped: true}},
+			Rules:    []changeRule{{ID: "docs", Match: []string{"docs/**"}, Groups: []string{"relay"}}},
+			Fallback: changeFallback{Groups: []string{"core"}, Reason: "widen"},
+		}
+	}
+	if err := validateChangeRules(base()); err != nil {
+		test.Fatal(err)
+	}
+	invalid := map[string]func(*changeRulesFile){
+		"uncapped_with_budget": func(rules *changeRulesFile) {
+			group := rules.Groups["relay"]
+			group.BudgetMilliseconds = 600000
+			rules.Groups["relay"] = group
+		},
+		"missing_budget_without_uncapped": func(rules *changeRulesFile) {
+			group := rules.Groups["core"]
+			group.BudgetMilliseconds = 0
+			rules.Groups["core"] = group
+		},
+		"negative_budget_without_uncapped": func(rules *changeRulesFile) {
+			group := rules.Groups["core"]
+			group.BudgetMilliseconds = -1
+			rules.Groups["core"] = group
+		},
+	}
+	for name, mutate := range invalid {
+		rules := base()
+		mutate(rules)
+		if err := validateChangeRules(rules); err == nil {
+			test.Fatalf("%s accepted", name)
+		}
+	}
+}
+
+// changeFlowFixture builds a minimal real git repo whose selection runs one
+// uncapped group and one capped group, with fake go/node/npm prerequisites so
+// the change flow executes end to end without a real toolchain while every
+// stage still runs for real in the standard isolated candidate.
+func changeFlowFixture(test *testing.T, uncappedScript string) string {
+	test.Helper()
+	root := test.TempDir()
+	tools := filepath.Join(root, "tools")
+	if err := os.Mkdir(tools, 0700); err != nil {
+		test.Fatal(err)
+	}
+	for name, script := range map[string]string{
+		"go":   "#!/bin/sh\ncase \"$1\" in version) echo go-fixture;; run) echo '{\"head\":\"fixture\",\"working_tree_sha256\":\"fixture\"}';; *) exit 19;; esac\n",
+		"node": "#!/bin/sh\nif [ \"$1\" = --version ]; then echo node-fixture; else exit 19; fi\n",
+		"npm":  "#!/bin/sh\necho npm-fixture\n",
+	} {
+		if err := os.WriteFile(filepath.Join(tools, name), []byte(script), 0700); err != nil {
+			test.Fatal(err)
+		}
+	}
+	test.Setenv("PATH", tools+string(os.PathListSeparator)+os.Getenv("PATH"))
+	repo := filepath.Join(root, "repo")
+	if err := os.MkdirAll(filepath.Join(repo, "tests"), 0700); err != nil {
+		test.Fatal(err)
+	}
+	changeTestGit(test, repo, "init", "-q", ".")
+	changeTestGit(test, repo, "config", "user.email", "change-fixture@example.invalid")
+	changeTestGit(test, repo, "config", "user.name", "change-fixture")
+	rules := `{"version":1,"groups":{` +
+		`"core":{"commands":[["/usr/bin/true"]],"budget_ms":60000},` +
+		`"go-a-long":{"commands":[["/bin/sh","-c","` + uncappedScript + `"]],"uncapped":true,"budget_ms":0},` +
+		`"go-b-after":{"commands":[["/bin/sh","-c","echo after-capped-marker"]],"budget_ms":60000}},` +
+		`"rules":[{"id":"fixture-input","match":["input.txt"],"groups":["go-a-long","go-b-after"]}],` +
+		`"fallback":{"groups":["go-b-after"],"reason":"widen"}}`
+	if err := os.WriteFile(filepath.Join(repo, "tests", "change-rules.json"), []byte(rules), 0600); err != nil {
+		test.Fatal(err)
+	}
+	for name, content := range map[string]string{".gitignore": "test-results/\n", "input.txt": "base\n"} {
+		if err := os.WriteFile(filepath.Join(repo, name), []byte(content), 0600); err != nil {
+			test.Fatal(err)
+		}
+	}
+	changeTestGit(test, repo, "add", ".")
+	changeTestGit(test, repo, "commit", "-qm", "base")
+	if err := os.WriteFile(filepath.Join(repo, "input.txt"), []byte("candidate change\n"), 0600); err != nil {
+		test.Fatal(err)
+	}
+	return repo
+}
+
+func findChangeStage(test *testing.T, state receipt, prefix string) commandReceipt {
+	test.Helper()
+	for _, entry := range state.AuxiliaryCommands {
+		if strings.HasPrefix(entry.Stage, prefix) {
+			return entry
+		}
+	}
+	test.Fatalf("stage %q missing from receipt", prefix)
+	return commandReceipt{}
+}
+
+func changeFlowLog(test *testing.T, repo string) string {
+	test.Helper()
+	logData, err := os.ReadFile(filepath.Join(filepath.Dir(changeReceiptPath(test, repo)), "verify.log"))
+	if err != nil {
+		test.Fatal(err)
+	}
+	return string(logData)
+}
+
+// TestChangeUncappedLongGroupThenCappedGroups is the short equivalent of the
+// reproduced go-relay path inside the same runChangeVerification flow. It
+// pins the maintainer decision that removed every fixed wall clock from the
+// change gate: a long uncapped group completes, the subsequent original
+// capped groups still execute for real instead of inheriting a cancelled
+// context, and explicit cancellation remains the only early terminator while
+// still preserving the receipt.
+func TestChangeUncappedLongGroupThenCappedGroups(test *testing.T) {
+	test.Run("long_uncapped_group_completes_and_capped_groups_execute", func(test *testing.T) {
+		repo := changeFlowFixture(test, "echo long-uncapped-marker; sleep 1")
+		test.Chdir(repo)
+		if err := runChangeVerification(context.Background(), "HEAD"); err != nil {
+			test.Fatal(err)
+		}
+		state := readChangeReceipt(test, repo)
+		if state.Exit != 0 || state.GateExit != 0 || state.GateCancelled || state.GateTimeoutMilliseconds != 0 {
+			test.Fatalf("gate receipt: exit=%d gate=%d cancelled=%t timeout=%d", state.Exit, state.GateExit, state.GateCancelled, state.GateTimeoutMilliseconds)
+		}
+		long, after := findChangeStage(test, state, "go-a-long:"), findChangeStage(test, state, "go-b-after:")
+		if !long.Uncapped || long.BudgetMilliseconds != 0 || long.Cancelled || long.Exit != 0 || long.ExecuteMilliseconds < 900 {
+			test.Fatalf("uncapped long group did not run to completion: %+v", long)
+		}
+		if after.Uncapped || after.BudgetMilliseconds <= 0 || after.Cancelled || after.Exit != 0 || after.ExecuteMilliseconds <= 0 {
+			test.Fatalf("subsequent capped group did not really execute: %+v", after)
+		}
+		if state.Change == nil || len(state.Change.Selection.Groups) != 3 || state.Change.Selection.Groups[1].ID != "go-a-long" || !state.Change.Selection.Groups[1].Uncapped {
+			test.Fatalf("selection lost uncapped carry: %+v", state.Change.Selection)
+		}
+		logData := changeFlowLog(test, repo)
+		for _, marker := range []string{"long-uncapped-marker", "after-capped-marker", "budget_ms=0 uncapped=true", "GATE_START timeout_ms=0"} {
+			if !strings.Contains(logData, marker) {
+				test.Fatal("missing flow marker: " + marker)
+			}
+		}
+	})
+	test.Run("explicit_stop_cancels_and_preserves_receipt", func(test *testing.T) {
+		repo := changeFlowFixture(test, "echo uncapped-stop-marker; sleep 30")
+		test.Chdir(repo)
+		ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+		defer cancel()
+		if err := runChangeVerification(ctx, "HEAD"); err == nil {
+			test.Fatal("explicit stop did not fail the gate")
+		}
+		state := readChangeReceipt(test, repo)
+		if state.Exit == 0 || !state.GateCancelled || state.GateFinishedUTC == "" {
+			test.Fatalf("stop not recorded in receipt: %+v", state)
+		}
+		long, after := findChangeStage(test, state, "go-a-long:"), findChangeStage(test, state, "go-b-after:")
+		if !long.Cancelled || long.Exit != -1 || !long.Uncapped {
+			test.Fatalf("uncapped group ignored explicit stop: %+v", long)
+		}
+		if long.GroupAbsent == nil || !*long.GroupAbsent {
+			test.Fatal("stopped uncapped group left its process group")
+		}
+		if !after.Cancelled || after.Exit != -1 {
+			test.Fatalf("post-stop capped group receipt: %+v", after)
+		}
+		if !strings.Contains(changeFlowLog(test, repo), "uncapped-stop-marker") {
+			test.Fatal("partial log lost on explicit stop")
+		}
+	})
 }
 
 func TestChangeSelectionTestFiles(test *testing.T) {
@@ -388,7 +602,7 @@ func TestChangeBlockedReceipts(test *testing.T) {
 	test.Run("missing_baseline", func(test *testing.T) {
 		repo, _ := changeTestRepo(test)
 		test.Chdir(repo)
-		err := runChangeVerification(context.Background(), gateTimeout, "")
+		err := runChangeVerification(context.Background(), "")
 		if err == nil {
 			test.Fatal("missing baseline did not fail")
 		}
@@ -405,7 +619,7 @@ func TestChangeBlockedReceipts(test *testing.T) {
 	test.Run("empty_diff", func(test *testing.T) {
 		repo, base := changeTestRepo(test)
 		test.Chdir(repo)
-		err := runChangeVerification(context.Background(), gateTimeout, base)
+		err := runChangeVerification(context.Background(), base)
 		if err == nil {
 			test.Fatal("empty diff did not fail")
 		}
@@ -421,7 +635,7 @@ func TestChangeBlockedReceipts(test *testing.T) {
 		repo, _ := changeTestRepo(test)
 		test.Chdir(repo)
 		test.Setenv("HARNESS_BASE_COMMIT", "missing-task-start")
-		if err := runChangeVerification(context.Background(), gateTimeout, ""); err == nil {
+		if err := runChangeVerification(context.Background(), ""); err == nil {
 			test.Fatal("invalid comparison did not fail")
 		}
 		state := readChangeReceipt(test, repo)
@@ -524,7 +738,7 @@ func TestChangeEndToEnd(test *testing.T) {
 			append:       "\n// verify-change selftest fixture\n",
 			groups:       []string{"core", "go-relay"},
 			forbidden:    []string{"node --test", "verification-deps", "tests/browser -quick", "verify-quick-gates"},
-			requiredCmds: []string{"core: make format-check", "core: make vet", "core: make build", "go-relay: go test -race -count=1 ./internal/relay -parallel=4"},
+			requiredCmds: []string{"core: make format-check", "core: make vet", "core: make build", "go-relay: go test -race -count=1 -v -timeout=0 ./internal/relay -parallel=4"},
 		},
 	} {
 		test.Run(fixture.name, func(test *testing.T) {
@@ -541,7 +755,7 @@ func TestChangeEndToEnd(test *testing.T) {
 			}
 			test.Chdir(clone)
 			started := time.Now()
-			if err := runChangeVerification(context.Background(), gateTimeout, "HEAD"); err != nil {
+			if err := runChangeVerification(context.Background(), "HEAD"); err != nil {
 				test.Fatalf("verify-change %s: %v", fixture.name, err)
 			}
 			state := readChangeReceipt(test, clone)

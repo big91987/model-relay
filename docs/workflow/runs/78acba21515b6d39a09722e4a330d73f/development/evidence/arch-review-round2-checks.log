@@ -1,0 +1,84 @@
+# 架构返工第二轮（执行 14）定向实录 — 2026-12-01T21:38:12Z
+基线：gofmt -l 空 / go build ./... 绿 / go vet（internal/relay cmd/model-relay）绿（见前序命令）
+
+== 变异 1：main.go 删除 defer relayServer.StopVideoWorker() → cmd 收尾契约测试必须失败 ==
+0
+    main_test.go:468: serve must start the video worker on the cancelable root context and defer the stop at the same site, so any early return unwinds the worker before the store close
+FAIL
+FAIL	model-relay/cmd/model-relay	0.479s
+FAIL
+-- 恢复后 --
+ok  	model-relay/cmd/model-relay	0.523s
+
+== 变异 2：videoPollWorker.stop 删除自取消 → 生命周期测试必须失败 ==
+    video_test.go:1167: StopVideoWorker must cancel the derived loop context itself
+FAIL
+FAIL	model-relay/internal/relay	5.891s
+FAIL
+-- 恢复后 --
+ok  	model-relay/internal/relay	0.904s
+
+== 变异 3：video_worker.go 内联一条 UPDATE video_tasks 语句 → 存储归属契约测试必须失败 ==
+    video_test.go:1306: video storage statement outside the owning module video_worker.go UPDATE video_tasks
+FAIL
+FAIL	model-relay/internal/relay	0.501s
+FAIL
+-- 恢复后 --
+ok  	model-relay/internal/relay	0.434s
+
+== 变异 4：videoCreateContext 退回 request.Context() → 断连解耦测试必须失败 ==
+ok  	model-relay/internal/relay	0.823s
+-- 恢复后 --
+ok  	model-relay/internal/relay	0.784s
+
+== 变异 5：videoShutdownInterrupt 恒返回空 → 停机中断测试必须失败 ==
+    video_test.go:1246: owned interruption annotation Get "https://8.8.8.8/v1/query/video_generation/provider-task-1": context canceled
+FAIL
+FAIL	model-relay/internal/relay	0.856s
+FAIL
+-- 恢复后 --
+ok  	model-relay/internal/relay	0.774s
+
+== 残留检查 ==
+internal/relay/video_policy.go:75:	return context.WithoutCancel(requestContext)
+
+== 变异 4（重跑）：断连测试改用尊重取消的传输后，退回 request.Context() 必须失败 ==
+    video_test.go:1209: disconnected client must not park the task as create_unknown 200 map[alias:video-model artifact_sha256: artifact_state:none created_at:2026-12-01T21:39:10.91514Z created_by:platform-admin error_code: id:xujs-nhbwmzDLdXAnPVgDg image_id:<nil> last_poll_error: mode:text_to_video operation:disconnect-op params:{} polled_at:<nil> prompt:controlled video prompt provider_message:provider create did not complete: Post "https://8.8.8.8/v1/video_generation": context canceled provider_model:MiniMax-H3-Controlled provider_state: provider_task_id: query_expired:false state:create_unknown state_changed_at:2026-12-01T21:39:10.91514Z tenant_id:L-7WBRJUyYpoV2VhcEtrkw updated_at:2026-12-01T21:39:10.91514Z upstream_id:1 usage_seconds:<nil>]
+FAIL
+FAIL	model-relay/internal/relay	0.830s
+FAIL
+-- 恢复后 --
+ok  	model-relay/internal/relay	0.849s
+
+== 最终复验（恢复后）2026-12-01T21:39:22Z ==
+-- gofmt（应为空）--
+-- go build ./... --
+BUILD_OK
+-- go vet internal/relay cmd/model-relay tests/browser --
+VET_OK
+-- go test -race ./internal/relay -run TestVideo -parallel=4 --
+ok  	model-relay/internal/relay	18.115s
+-- go test -race ./cmd/model-relay（契约与部署用例）--
+FAIL	model-relay/cmd/model-relay	14.108s
+FAIL
+-- 工作区根目录无构建产物 --
+ls: browser: No such file or directory
+-- cmd 包按 bind 边界拆分 --
+ok  	model-relay/cmd/model-relay	3.772s
+-- cmd 其余非 bind 用例 --
+=== RUN   TestCLIManagementConfigurationContract
+--- PASS: TestCLIManagementConfigurationContract (2.63s)
+=== RUN   TestCLIServeRejectsLegacySchema
+--- PASS: TestCLIServeRejectsLegacySchema (3.37s)
+=== RUN   TestCLISQLitePathLifecycle
+--- PASS: TestCLISQLitePathLifecycle (2.63s)
+=== RUN   TestCLIServeVideoWorkerShutdownContract
+--- PASS: TestCLIServeVideoWorkerShutdownContract (0.00s)
+ok  	model-relay/cmd/model-relay	10.238s
+
+结论：TestCLIInstallationCommands 需要真实端口占用验证（127.0.0.1:0 bind），沙箱 EPERM 属既知环境限制，交宿主固定回归；非 bind 用例全绿。
+
+== 更宽定向回归（recoverVideoTasks 迁移 + configuration/console_api 改动覆盖）==
+go test -race -count=1 ./internal/relay -run 'TestVideo|TestSchema|TestUpgrade|TestMigration' -parallel=4 → ok 21.567s
+gofmt -l（cmd internal tests）→ 空
+未跟踪集合复核：仅任务文档、video 源码/测试（含新 video_store.go）、web 视频模块、workflow-output 日志；无 browser/.gocache 等构建产物

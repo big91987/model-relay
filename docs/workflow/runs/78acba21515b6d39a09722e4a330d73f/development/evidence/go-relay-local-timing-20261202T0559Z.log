@@ -1,0 +1,1772 @@
+=== RUN   TestSpecialInstallationPath
+--- PASS: TestSpecialInstallationPath (2.66s)
+=== RUN   TestHeaderBoundaryAndFailureContract
+2026/12/02 06:00:30 storage_write_failed
+--- PASS: TestHeaderBoundaryAndFailureContract (2.69s)
+=== RUN   TestConnectionCheckDoesNotGenerateAndScopesLateResults
+--- PASS: TestConnectionCheckDoesNotGenerateAndScopesLateResults (2.80s)
+=== RUN   TestCandidateWriteRejectsDuplicatesAtomically
+--- PASS: TestCandidateWriteRejectsDuplicatesAtomically (2.65s)
+=== RUN   TestConnectionCancelDeduplicatesAndPreservesRouting
+--- PASS: TestConnectionCancelDeduplicatesAndPreservesRouting (2.68s)
+=== RUN   TestConnectionRealHTTPHeaderAndBodyBudget
+=== RUN   TestConnectionRealHTTPHeaderAndBodyBudget/headers
+=== PAUSE TestConnectionRealHTTPHeaderAndBodyBudget/headers
+=== RUN   TestConnectionRealHTTPHeaderAndBodyBudget/body
+=== PAUSE TestConnectionRealHTTPHeaderAndBodyBudget/body
+=== CONT  TestConnectionRealHTTPHeaderAndBodyBudget/headers
+=== CONT  TestConnectionRealHTTPHeaderAndBodyBudget/body
+=== NAME  TestConnectionRealHTTPHeaderAndBodyBudget/headers
+    connection_lifecycle_test.go:76: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+=== NAME  TestConnectionRealHTTPHeaderAndBodyBudget/body
+    connection_lifecycle_test.go:76: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+--- FAIL: TestConnectionRealHTTPHeaderAndBodyBudget (0.00s)
+    --- FAIL: TestConnectionRealHTTPHeaderAndBodyBudget/headers (1.51s)
+    --- FAIL: TestConnectionRealHTTPHeaderAndBodyBudget/body (1.51s)
+=== RUN   TestConsoleAssetsMatchSources
+--- PASS: TestConsoleAssetsMatchSources (0.01s)
+=== RUN   TestConsoleIndexCSP
+--- PASS: TestConsoleIndexCSP (0.00s)
+=== RUN   TestConsoleServesOnlyReactAssets
+--- PASS: TestConsoleServesOnlyReactAssets (1.36s)
+=== RUN   TestConsoleUnavailableBeforeSchemaThree
+--- PASS: TestConsoleUnavailableBeforeSchemaThree (1.33s)
+=== RUN   TestConsoleClockQueuedDeadlineInProcess
+=== PAUSE TestConsoleClockQueuedDeadlineInProcess
+=== RUN   TestConsoleClockQueuedDeadlineActualHTTP
+=== PAUSE TestConsoleClockQueuedDeadlineActualHTTP
+=== RUN   TestConsoleClockRecoveryInProcess
+=== PAUSE TestConsoleClockRecoveryInProcess
+=== RUN   TestConsoleClockRecoveryActualHTTP
+=== PAUSE TestConsoleClockRecoveryActualHTTP
+=== RUN   TestConsoleClockRecoveryWorker
+    console_clock_recovery_test.go:156: isolated recovery subprocess only
+--- SKIP: TestConsoleClockRecoveryWorker (0.00s)
+=== RUN   TestConsoleGovernanceActualHTTP
+=== PAUSE TestConsoleGovernanceActualHTTP
+=== RUN   TestConsoleGovernanceInProcess
+=== PAUSE TestConsoleGovernanceInProcess
+=== RUN   TestConsoleInvitationRateLimit
+--- PASS: TestConsoleInvitationRateLimit (1.34s)
+=== RUN   TestConsoleGenerationExactDeadline
+--- PASS: TestConsoleGenerationExactDeadline (2.81s)
+=== RUN   TestConsoleResourceDimensionsInProcess
+=== PAUSE TestConsoleResourceDimensionsInProcess
+=== RUN   TestConsoleResourceDimensionsActualHTTP
+=== PAUSE TestConsoleResourceDimensionsActualHTTP
+=== RUN   TestConsolePeopleScopeInProcess
+=== PAUSE TestConsolePeopleScopeInProcess
+=== RUN   TestConsolePeopleScopeActualHTTP
+=== PAUSE TestConsolePeopleScopeActualHTTP
+=== RUN   TestConsolePauseUsageInProcess
+=== PAUSE TestConsolePauseUsageInProcess
+=== RUN   TestConsolePauseUsageActualHTTP
+=== PAUSE TestConsolePauseUsageActualHTTP
+=== RUN   TestModelFavoritesContractAndIdempotency
+=== PAUSE TestModelFavoritesContractAndIdempotency
+=== RUN   TestModelFavoritesScopeIsolationAndRevocation
+=== PAUSE TestModelFavoritesScopeIsolationAndRevocation
+=== RUN   TestModelFavoritesRestart
+=== PAUSE TestModelFavoritesRestart
+=== RUN   TestModelFavoritesMigrationFromConsoleSchemas
+=== PAUSE TestModelFavoritesMigrationFromConsoleSchemas
+=== RUN   TestConsoleActualHTTPQuotaBillingAndSSE
+=== PAUSE TestConsoleActualHTTPQuotaBillingAndSSE
+=== RUN   TestConsoleAccountingInProcess
+=== PAUSE TestConsoleAccountingInProcess
+=== RUN   TestConsoleMigrationConservation
+=== RUN   TestConsoleMigrationConservation/schema1
+=== RUN   TestConsoleMigrationConservation/schema2
+--- PASS: TestConsoleMigrationConservation (4.14s)
+    --- PASS: TestConsoleMigrationConservation/schema1 (0.07s)
+    --- PASS: TestConsoleMigrationConservation/schema2 (4.08s)
+=== RUN   TestConsoleRecoveryWorker
+--- PASS: TestConsoleRecoveryWorker (0.00s)
+=== RUN   TestConsoleRealProcessCrashRecovery
+    console_process_test.go:51: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+--- FAIL: TestConsoleRealProcessCrashRecovery (1.33s)
+=== RUN   TestConsoleResourceMatrixInProcess
+=== RUN   TestConsoleResourceMatrixInProcess/tenant/calls
+=== PAUSE TestConsoleResourceMatrixInProcess/tenant/calls
+=== RUN   TestConsoleResourceMatrixInProcess/tenant/rpm
+=== PAUSE TestConsoleResourceMatrixInProcess/tenant/rpm
+=== RUN   TestConsoleResourceMatrixInProcess/tenant/tpm
+=== PAUSE TestConsoleResourceMatrixInProcess/tenant/tpm
+=== RUN   TestConsoleResourceMatrixInProcess/tenant/concurrency
+=== PAUSE TestConsoleResourceMatrixInProcess/tenant/concurrency
+=== RUN   TestConsoleResourceMatrixInProcess/tenant/budget
+=== PAUSE TestConsoleResourceMatrixInProcess/tenant/budget
+=== RUN   TestConsoleResourceMatrixInProcess/key/calls
+=== PAUSE TestConsoleResourceMatrixInProcess/key/calls
+=== RUN   TestConsoleResourceMatrixInProcess/key/rpm
+=== PAUSE TestConsoleResourceMatrixInProcess/key/rpm
+=== RUN   TestConsoleResourceMatrixInProcess/key/tpm
+=== PAUSE TestConsoleResourceMatrixInProcess/key/tpm
+=== RUN   TestConsoleResourceMatrixInProcess/key/concurrency
+=== PAUSE TestConsoleResourceMatrixInProcess/key/concurrency
+=== RUN   TestConsoleResourceMatrixInProcess/key/budget
+=== PAUSE TestConsoleResourceMatrixInProcess/key/budget
+=== CONT  TestConsoleResourceMatrixInProcess/tenant/calls
+=== CONT  TestConsoleResourceMatrixInProcess/key/tpm
+=== CONT  TestConsoleResourceMatrixInProcess/key/budget
+=== CONT  TestConsoleResourceMatrixInProcess/key/concurrency
+=== CONT  TestConsoleResourceMatrixInProcess/tenant/tpm
+=== CONT  TestConsoleResourceMatrixInProcess/tenant/budget
+=== CONT  TestConsoleResourceMatrixInProcess/tenant/concurrency
+=== CONT  TestConsoleResourceMatrixInProcess/tenant/rpm
+=== CONT  TestConsoleResourceMatrixInProcess/key/rpm
+=== CONT  TestConsoleResourceMatrixInProcess/key/calls
+--- PASS: TestConsoleResourceMatrixInProcess (0.00s)
+    --- PASS: TestConsoleResourceMatrixInProcess/key/budget (2.86s)
+    --- PASS: TestConsoleResourceMatrixInProcess/key/concurrency (2.87s)
+    --- PASS: TestConsoleResourceMatrixInProcess/key/tpm (2.88s)
+    --- PASS: TestConsoleResourceMatrixInProcess/tenant/calls (2.88s)
+    --- PASS: TestConsoleResourceMatrixInProcess/tenant/tpm (3.19s)
+    --- PASS: TestConsoleResourceMatrixInProcess/tenant/rpm (3.19s)
+    --- PASS: TestConsoleResourceMatrixInProcess/tenant/concurrency (3.20s)
+    --- PASS: TestConsoleResourceMatrixInProcess/tenant/budget (3.22s)
+    --- PASS: TestConsoleResourceMatrixInProcess/key/rpm (2.93s)
+    --- PASS: TestConsoleResourceMatrixInProcess/key/calls (2.93s)
+=== RUN   TestConsoleResourceMatrixActualHTTP
+=== RUN   TestConsoleResourceMatrixActualHTTP/tenant/calls
+=== PAUSE TestConsoleResourceMatrixActualHTTP/tenant/calls
+=== RUN   TestConsoleResourceMatrixActualHTTP/tenant/rpm
+=== PAUSE TestConsoleResourceMatrixActualHTTP/tenant/rpm
+=== RUN   TestConsoleResourceMatrixActualHTTP/tenant/tpm
+=== PAUSE TestConsoleResourceMatrixActualHTTP/tenant/tpm
+=== RUN   TestConsoleResourceMatrixActualHTTP/tenant/concurrency
+=== PAUSE TestConsoleResourceMatrixActualHTTP/tenant/concurrency
+=== RUN   TestConsoleResourceMatrixActualHTTP/tenant/budget
+=== PAUSE TestConsoleResourceMatrixActualHTTP/tenant/budget
+=== RUN   TestConsoleResourceMatrixActualHTTP/key/calls
+=== PAUSE TestConsoleResourceMatrixActualHTTP/key/calls
+=== RUN   TestConsoleResourceMatrixActualHTTP/key/rpm
+=== PAUSE TestConsoleResourceMatrixActualHTTP/key/rpm
+=== RUN   TestConsoleResourceMatrixActualHTTP/key/tpm
+=== PAUSE TestConsoleResourceMatrixActualHTTP/key/tpm
+=== RUN   TestConsoleResourceMatrixActualHTTP/key/concurrency
+=== PAUSE TestConsoleResourceMatrixActualHTTP/key/concurrency
+=== RUN   TestConsoleResourceMatrixActualHTTP/key/budget
+=== PAUSE TestConsoleResourceMatrixActualHTTP/key/budget
+=== CONT  TestConsoleResourceMatrixActualHTTP/tenant/calls
+=== CONT  TestConsoleResourceMatrixActualHTTP/tenant/budget
+=== CONT  TestConsoleResourceMatrixActualHTTP/key/tpm
+=== CONT  TestConsoleResourceMatrixActualHTTP/tenant/tpm
+=== NAME  TestConsoleResourceMatrixActualHTTP/tenant/calls
+    console_resource_matrix_test.go:110: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+=== CONT  TestConsoleResourceMatrixActualHTTP/key/rpm
+=== NAME  TestConsoleResourceMatrixActualHTTP/tenant/budget
+    console_resource_matrix_test.go:110: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+=== CONT  TestConsoleResourceMatrixActualHTTP/key/budget
+=== NAME  TestConsoleResourceMatrixActualHTTP/tenant/tpm
+    console_resource_matrix_test.go:110: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+=== NAME  TestConsoleResourceMatrixActualHTTP/key/tpm
+    console_resource_matrix_test.go:110: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+=== CONT  TestConsoleResourceMatrixActualHTTP/key/concurrency
+=== CONT  TestConsoleResourceMatrixActualHTTP/key/calls
+=== NAME  TestConsoleResourceMatrixActualHTTP/key/rpm
+    console_resource_matrix_test.go:110: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+=== CONT  TestConsoleResourceMatrixActualHTTP/tenant/concurrency
+=== NAME  TestConsoleResourceMatrixActualHTTP/key/budget
+    console_resource_matrix_test.go:110: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+=== CONT  TestConsoleResourceMatrixActualHTTP/tenant/rpm
+=== NAME  TestConsoleResourceMatrixActualHTTP/key/concurrency
+    console_resource_matrix_test.go:110: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+=== NAME  TestConsoleResourceMatrixActualHTTP/key/calls
+    console_resource_matrix_test.go:110: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+=== NAME  TestConsoleResourceMatrixActualHTTP/tenant/concurrency
+    console_resource_matrix_test.go:110: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+=== NAME  TestConsoleResourceMatrixActualHTTP/tenant/rpm
+    console_resource_matrix_test.go:110: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+--- FAIL: TestConsoleResourceMatrixActualHTTP (0.00s)
+    --- FAIL: TestConsoleResourceMatrixActualHTTP/tenant/calls (1.49s)
+    --- FAIL: TestConsoleResourceMatrixActualHTTP/tenant/budget (1.50s)
+    --- FAIL: TestConsoleResourceMatrixActualHTTP/key/tpm (1.51s)
+    --- FAIL: TestConsoleResourceMatrixActualHTTP/tenant/tpm (1.51s)
+    --- FAIL: TestConsoleResourceMatrixActualHTTP/key/rpm (1.57s)
+    --- FAIL: TestConsoleResourceMatrixActualHTTP/key/budget (1.57s)
+    --- FAIL: TestConsoleResourceMatrixActualHTTP/key/concurrency (1.57s)
+    --- FAIL: TestConsoleResourceMatrixActualHTTP/key/calls (1.58s)
+    --- FAIL: TestConsoleResourceMatrixActualHTTP/tenant/concurrency (1.48s)
+    --- FAIL: TestConsoleResourceMatrixActualHTTP/tenant/rpm (1.48s)
+=== RUN   TestLatencyResourceMatrixActualHTTP
+=== RUN   TestLatencyResourceMatrixActualHTTP/tenant/calls
+=== PAUSE TestLatencyResourceMatrixActualHTTP/tenant/calls
+=== RUN   TestLatencyResourceMatrixActualHTTP/tenant/rpm
+=== PAUSE TestLatencyResourceMatrixActualHTTP/tenant/rpm
+=== RUN   TestLatencyResourceMatrixActualHTTP/tenant/tpm
+=== PAUSE TestLatencyResourceMatrixActualHTTP/tenant/tpm
+=== RUN   TestLatencyResourceMatrixActualHTTP/tenant/concurrency
+=== PAUSE TestLatencyResourceMatrixActualHTTP/tenant/concurrency
+=== RUN   TestLatencyResourceMatrixActualHTTP/tenant/budget
+=== PAUSE TestLatencyResourceMatrixActualHTTP/tenant/budget
+=== RUN   TestLatencyResourceMatrixActualHTTP/key/calls
+=== PAUSE TestLatencyResourceMatrixActualHTTP/key/calls
+=== RUN   TestLatencyResourceMatrixActualHTTP/key/rpm
+=== PAUSE TestLatencyResourceMatrixActualHTTP/key/rpm
+=== RUN   TestLatencyResourceMatrixActualHTTP/key/tpm
+=== PAUSE TestLatencyResourceMatrixActualHTTP/key/tpm
+=== RUN   TestLatencyResourceMatrixActualHTTP/key/concurrency
+=== PAUSE TestLatencyResourceMatrixActualHTTP/key/concurrency
+=== RUN   TestLatencyResourceMatrixActualHTTP/key/budget
+=== PAUSE TestLatencyResourceMatrixActualHTTP/key/budget
+=== CONT  TestLatencyResourceMatrixActualHTTP/tenant/tpm
+=== CONT  TestLatencyResourceMatrixActualHTTP/key/concurrency
+=== CONT  TestLatencyResourceMatrixActualHTTP/tenant/budget
+=== CONT  TestLatencyResourceMatrixActualHTTP/key/budget
+    console_resource_matrix_test.go:110: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+=== NAME  TestLatencyResourceMatrixActualHTTP/key/concurrency
+    console_resource_matrix_test.go:110: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+=== CONT  TestLatencyResourceMatrixActualHTTP/key/tpm
+=== CONT  TestLatencyResourceMatrixActualHTTP/tenant/concurrency
+=== NAME  TestLatencyResourceMatrixActualHTTP/tenant/tpm
+    console_resource_matrix_test.go:110: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+=== NAME  TestLatencyResourceMatrixActualHTTP/tenant/budget
+    console_resource_matrix_test.go:110: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+=== CONT  TestLatencyResourceMatrixActualHTTP/key/rpm
+=== CONT  TestLatencyResourceMatrixActualHTTP/tenant/rpm
+=== NAME  TestLatencyResourceMatrixActualHTTP/tenant/concurrency
+    console_resource_matrix_test.go:110: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+=== CONT  TestLatencyResourceMatrixActualHTTP/tenant/calls
+=== NAME  TestLatencyResourceMatrixActualHTTP/key/tpm
+    console_resource_matrix_test.go:110: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+=== CONT  TestLatencyResourceMatrixActualHTTP/key/calls
+=== NAME  TestLatencyResourceMatrixActualHTTP/key/rpm
+    console_resource_matrix_test.go:110: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+=== NAME  TestLatencyResourceMatrixActualHTTP/tenant/rpm
+    console_resource_matrix_test.go:110: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+=== NAME  TestLatencyResourceMatrixActualHTTP/tenant/calls
+    console_resource_matrix_test.go:110: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+=== NAME  TestLatencyResourceMatrixActualHTTP/key/calls
+    console_resource_matrix_test.go:110: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+--- FAIL: TestLatencyResourceMatrixActualHTTP (0.00s)
+    --- FAIL: TestLatencyResourceMatrixActualHTTP/key/budget (1.54s)
+    --- FAIL: TestLatencyResourceMatrixActualHTTP/key/concurrency (1.54s)
+    --- FAIL: TestLatencyResourceMatrixActualHTTP/tenant/tpm (1.56s)
+    --- FAIL: TestLatencyResourceMatrixActualHTTP/tenant/budget (1.56s)
+    --- FAIL: TestLatencyResourceMatrixActualHTTP/tenant/concurrency (1.62s)
+    --- FAIL: TestLatencyResourceMatrixActualHTTP/key/tpm (1.64s)
+    --- FAIL: TestLatencyResourceMatrixActualHTTP/key/rpm (1.64s)
+    --- FAIL: TestLatencyResourceMatrixActualHTTP/tenant/rpm (1.64s)
+    --- FAIL: TestLatencyResourceMatrixActualHTTP/tenant/calls (1.52s)
+    --- FAIL: TestLatencyResourceMatrixActualHTTP/key/calls (1.51s)
+=== RUN   TestConsoleSharedResourcesInProcess
+=== PAUSE TestConsoleSharedResourcesInProcess
+=== RUN   TestConsoleSharedResourcesActualHTTP
+=== PAUSE TestConsoleSharedResourcesActualHTTP
+=== RUN   TestConsoleReviewZeroSoftBudgetInProcess
+=== PAUSE TestConsoleReviewZeroSoftBudgetInProcess
+=== RUN   TestConsoleReviewZeroSoftBudgetActualHTTP
+=== PAUSE TestConsoleReviewZeroSoftBudgetActualHTTP
+=== RUN   TestConsoleReviewClockRollbackInProcess
+=== PAUSE TestConsoleReviewClockRollbackInProcess
+=== RUN   TestConsoleReviewClockRollbackActualHTTP
+=== PAUSE TestConsoleReviewClockRollbackActualHTTP
+=== RUN   TestConsoleSummariesInProcess
+=== PAUSE TestConsoleSummariesInProcess
+=== RUN   TestConsoleSummariesActualHTTP
+=== PAUSE TestConsoleSummariesActualHTTP
+=== RUN   TestConsoleOverviewAndExactRecords
+=== PAUSE TestConsoleOverviewAndExactRecords
+=== RUN   TestConsoleEvidenceConfigurationRace
+=== PAUSE TestConsoleEvidenceConfigurationRace
+=== RUN   TestConsoleDeniedMetadataAndStorage
+=== PAUSE TestConsoleDeniedMetadataAndStorage
+=== RUN   TestConsoleRealHTTP
+=== PAUSE TestConsoleRealHTTP
+=== RUN   TestConsoleFreshInstallationEmptyCollections
+=== RUN   TestConsoleFreshInstallationEmptyCollections/upstreams
+=== RUN   TestConsoleFreshInstallationEmptyCollections/models
+=== RUN   TestConsoleFreshInstallationEmptyCollections/tenants
+--- PASS: TestConsoleFreshInstallationEmptyCollections (2.72s)
+    --- PASS: TestConsoleFreshInstallationEmptyCollections/upstreams (0.00s)
+    --- PASS: TestConsoleFreshInstallationEmptyCollections/models (0.00s)
+    --- PASS: TestConsoleFreshInstallationEmptyCollections/tenants (0.00s)
+=== RUN   TestConsoleServiceCheckRevisionContract
+--- PASS: TestConsoleServiceCheckRevisionContract (2.68s)
+=== RUN   TestConsoleIdentityAndKeys
+--- PASS: TestConsoleIdentityAndKeys (5.31s)
+=== RUN   TestConsoleKeyCollectionContract
+--- PASS: TestConsoleKeyCollectionContract (2.69s)
+=== RUN   TestMicroDollarPrecision
+--- PASS: TestMicroDollarPrecision (0.00s)
+=== RUN   TestCrashProcessHelper
+--- PASS: TestCrashProcessHelper (0.00s)
+=== RUN   TestProcessCrashRecovery
+    crash_test.go:40: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+--- FAIL: TestProcessCrashRecovery (1.33s)
+=== RUN   TestEmbeddingsContractInProcess
+=== PAUSE TestEmbeddingsContractInProcess
+=== RUN   TestEmbeddingsContractActualHTTP
+    embeddings_test.go:252: local listener unavailable in this sandbox (listen tcp 127.0.0.1:0: bind: operation not permitted); the fixed connector runs this case on the host
+--- SKIP: TestEmbeddingsContractActualHTTP (0.00s)
+=== RUN   TestEmbeddingsRejectsInProcess
+=== PAUSE TestEmbeddingsRejectsInProcess
+=== RUN   TestEmbeddingsRejectsActualHTTP
+    embeddings_test.go:252: local listener unavailable in this sandbox (listen tcp 127.0.0.1:0: bind: operation not permitted); the fixed connector runs this case on the host
+--- SKIP: TestEmbeddingsRejectsActualHTTP (0.00s)
+=== RUN   TestEmbeddingsCapabilityInProcess
+=== PAUSE TestEmbeddingsCapabilityInProcess
+=== RUN   TestEmbeddingsCapabilityActualHTTP
+    embeddings_test.go:252: local listener unavailable in this sandbox (listen tcp 127.0.0.1:0: bind: operation not permitted); the fixed connector runs this case on the host
+--- SKIP: TestEmbeddingsCapabilityActualHTTP (0.00s)
+=== RUN   TestEmbeddingsLedgerInProcess
+=== PAUSE TestEmbeddingsLedgerInProcess
+=== RUN   TestEmbeddingsLedgerActualHTTP
+    embeddings_test.go:252: local listener unavailable in this sandbox (listen tcp 127.0.0.1:0: bind: operation not permitted); the fixed connector runs this case on the host
+--- SKIP: TestEmbeddingsLedgerActualHTTP (0.00s)
+=== RUN   TestEmbeddingsBoundedInProcess
+=== PAUSE TestEmbeddingsBoundedInProcess
+=== RUN   TestEmbeddingsBoundedActualHTTP
+    embeddings_test.go:252: local listener unavailable in this sandbox (listen tcp 127.0.0.1:0: bind: operation not permitted); the fixed connector runs this case on the host
+--- SKIP: TestEmbeddingsBoundedActualHTTP (0.00s)
+=== RUN   TestEmbeddingsLimitsMixedInProcess
+=== PAUSE TestEmbeddingsLimitsMixedInProcess
+=== RUN   TestEmbeddingsLimitsMixedActualHTTP
+    embeddings_test.go:252: local listener unavailable in this sandbox (listen tcp 127.0.0.1:0: bind: operation not permitted); the fixed connector runs this case on the host
+--- SKIP: TestEmbeddingsLimitsMixedActualHTTP (0.00s)
+=== RUN   TestEmbeddingsRateDimensionsInProcess
+=== PAUSE TestEmbeddingsRateDimensionsInProcess
+=== RUN   TestEmbeddingsRateDimensionsActualHTTP
+    embeddings_test.go:252: local listener unavailable in this sandbox (listen tcp 127.0.0.1:0: bind: operation not permitted); the fixed connector runs this case on the host
+--- SKIP: TestEmbeddingsRateDimensionsActualHTTP (0.00s)
+=== RUN   TestEmbeddingsWindowRecoveryInProcess
+=== PAUSE TestEmbeddingsWindowRecoveryInProcess
+=== RUN   TestEmbeddingsWindowRecoveryActualHTTP
+    embeddings_test.go:252: local listener unavailable in this sandbox (listen tcp 127.0.0.1:0: bind: operation not permitted); the fixed connector runs this case on the host
+--- SKIP: TestEmbeddingsWindowRecoveryActualHTTP (0.00s)
+=== RUN   TestEmbeddingsCompetitionInProcess
+=== PAUSE TestEmbeddingsCompetitionInProcess
+=== RUN   TestEmbeddingsCompetitionActualHTTP
+    embeddings_test.go:252: local listener unavailable in this sandbox (listen tcp 127.0.0.1:0: bind: operation not permitted); the fixed connector runs this case on the host
+--- SKIP: TestEmbeddingsCompetitionActualHTTP (0.00s)
+=== RUN   TestEmbeddingsKeyIsolationInProcess
+=== PAUSE TestEmbeddingsKeyIsolationInProcess
+=== RUN   TestEmbeddingsKeyIsolationActualHTTP
+    embeddings_test.go:252: local listener unavailable in this sandbox (listen tcp 127.0.0.1:0: bind: operation not permitted); the fixed connector runs this case on the host
+--- SKIP: TestEmbeddingsKeyIsolationActualHTTP (0.00s)
+=== RUN   TestEmbeddingsRotationNonResetInProcess
+=== PAUSE TestEmbeddingsRotationNonResetInProcess
+=== RUN   TestEmbeddingsRotationNonResetActualHTTP
+    embeddings_test.go:252: local listener unavailable in this sandbox (listen tcp 127.0.0.1:0: bind: operation not permitted); the fixed connector runs this case on the host
+--- SKIP: TestEmbeddingsRotationNonResetActualHTTP (0.00s)
+=== RUN   TestEmbeddingsFailureAccountingInProcess
+=== PAUSE TestEmbeddingsFailureAccountingInProcess
+=== RUN   TestEmbeddingsFailureAccountingActualHTTP
+    embeddings_test.go:252: local listener unavailable in this sandbox (listen tcp 127.0.0.1:0: bind: operation not permitted); the fixed connector runs this case on the host
+--- SKIP: TestEmbeddingsFailureAccountingActualHTTP (0.00s)
+=== RUN   TestEmbeddingsAuthorizationInProcess
+=== PAUSE TestEmbeddingsAuthorizationInProcess
+=== RUN   TestEmbeddingsAuthorizationActualHTTP
+    embeddings_test.go:252: local listener unavailable in this sandbox (listen tcp 127.0.0.1:0: bind: operation not permitted); the fixed connector runs this case on the host
+--- SKIP: TestEmbeddingsAuthorizationActualHTTP (0.00s)
+=== RUN   TestEmbeddingsUpstreamViolationsInProcess
+=== PAUSE TestEmbeddingsUpstreamViolationsInProcess
+=== RUN   TestEmbeddingsUpstreamViolationsActualHTTP
+    embeddings_test.go:252: local listener unavailable in this sandbox (listen tcp 127.0.0.1:0: bind: operation not permitted); the fixed connector runs this case on the host
+--- SKIP: TestEmbeddingsUpstreamViolationsActualHTTP (0.00s)
+=== RUN   TestModelKindSchemaFiveRoundTrip
+=== PAUSE TestModelKindSchemaFiveRoundTrip
+=== RUN   TestModelKindUpgradeFromSchemaFour
+=== PAUSE TestModelKindUpgradeFromSchemaFour
+=== RUN   TestHealthMethodsHTTP
+=== RUN   TestHealthMethodsHTTP/healthy
+    health_test.go:29: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+=== RUN   TestHealthMethodsHTTP/degraded
+    health_test.go:29: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+=== RUN   TestHealthMethodsHTTP/database_closed
+    health_test.go:29: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+--- FAIL: TestHealthMethodsHTTP (4.00s)
+    --- FAIL: TestHealthMethodsHTTP/healthy (1.34s)
+    --- FAIL: TestHealthMethodsHTTP/degraded (1.33s)
+    --- FAIL: TestHealthMethodsHTTP/database_closed (1.33s)
+=== RUN   TestHealthMethodsHandler
+=== RUN   TestHealthMethodsHandler/healthy
+=== RUN   TestHealthMethodsHandler/healthy/GET
+=== RUN   TestHealthMethodsHandler/healthy/HEAD
+=== RUN   TestHealthMethodsHandler/healthy/POST
+=== RUN   TestHealthMethodsHandler/healthy/PUT
+=== RUN   TestHealthMethodsHandler/healthy/PATCH
+=== RUN   TestHealthMethodsHandler/healthy/DELETE
+=== RUN   TestHealthMethodsHandler/healthy/OPTIONS
+=== RUN   TestHealthMethodsHandler/healthy/TRACE
+=== RUN   TestHealthMethodsHandler/healthy/CUSTOM
+=== RUN   TestHealthMethodsHandler/healthy/recovered_GET
+=== RUN   TestHealthMethodsHandler/healthy/recovered_HEAD
+=== RUN   TestHealthMethodsHandler/degraded
+=== RUN   TestHealthMethodsHandler/degraded/GET
+=== RUN   TestHealthMethodsHandler/degraded/HEAD
+=== RUN   TestHealthMethodsHandler/degraded/POST
+=== RUN   TestHealthMethodsHandler/degraded/PUT
+=== RUN   TestHealthMethodsHandler/degraded/PATCH
+=== RUN   TestHealthMethodsHandler/degraded/DELETE
+=== RUN   TestHealthMethodsHandler/degraded/OPTIONS
+=== RUN   TestHealthMethodsHandler/degraded/TRACE
+=== RUN   TestHealthMethodsHandler/degraded/CUSTOM
+=== RUN   TestHealthMethodsHandler/degraded/recovered_GET
+=== RUN   TestHealthMethodsHandler/degraded/recovered_HEAD
+=== RUN   TestHealthMethodsHandler/database_closed
+=== RUN   TestHealthMethodsHandler/database_closed/GET
+=== RUN   TestHealthMethodsHandler/database_closed/HEAD
+=== RUN   TestHealthMethodsHandler/database_closed/POST
+=== RUN   TestHealthMethodsHandler/database_closed/PUT
+=== RUN   TestHealthMethodsHandler/database_closed/PATCH
+=== RUN   TestHealthMethodsHandler/database_closed/DELETE
+=== RUN   TestHealthMethodsHandler/database_closed/OPTIONS
+=== RUN   TestHealthMethodsHandler/database_closed/TRACE
+=== RUN   TestHealthMethodsHandler/database_closed/CUSTOM
+=== RUN   TestHealthMethodsHandler/database_closed/recovered_GET
+=== RUN   TestHealthMethodsHandler/database_closed/recovered_HEAD
+--- PASS: TestHealthMethodsHandler (4.04s)
+    --- PASS: TestHealthMethodsHandler/healthy (1.34s)
+        --- PASS: TestHealthMethodsHandler/healthy/GET (0.00s)
+        --- PASS: TestHealthMethodsHandler/healthy/HEAD (0.00s)
+        --- PASS: TestHealthMethodsHandler/healthy/POST (0.00s)
+        --- PASS: TestHealthMethodsHandler/healthy/PUT (0.00s)
+        --- PASS: TestHealthMethodsHandler/healthy/PATCH (0.00s)
+        --- PASS: TestHealthMethodsHandler/healthy/DELETE (0.00s)
+        --- PASS: TestHealthMethodsHandler/healthy/OPTIONS (0.00s)
+        --- PASS: TestHealthMethodsHandler/healthy/TRACE (0.00s)
+        --- PASS: TestHealthMethodsHandler/healthy/CUSTOM (0.00s)
+        --- PASS: TestHealthMethodsHandler/healthy/recovered_GET (0.00s)
+        --- PASS: TestHealthMethodsHandler/healthy/recovered_HEAD (0.00s)
+    --- PASS: TestHealthMethodsHandler/degraded (1.33s)
+        --- PASS: TestHealthMethodsHandler/degraded/GET (0.00s)
+        --- PASS: TestHealthMethodsHandler/degraded/HEAD (0.00s)
+        --- PASS: TestHealthMethodsHandler/degraded/POST (0.00s)
+        --- PASS: TestHealthMethodsHandler/degraded/PUT (0.00s)
+        --- PASS: TestHealthMethodsHandler/degraded/PATCH (0.00s)
+        --- PASS: TestHealthMethodsHandler/degraded/DELETE (0.00s)
+        --- PASS: TestHealthMethodsHandler/degraded/OPTIONS (0.00s)
+        --- PASS: TestHealthMethodsHandler/degraded/TRACE (0.00s)
+        --- PASS: TestHealthMethodsHandler/degraded/CUSTOM (0.00s)
+        --- PASS: TestHealthMethodsHandler/degraded/recovered_GET (0.00s)
+        --- PASS: TestHealthMethodsHandler/degraded/recovered_HEAD (0.00s)
+    --- PASS: TestHealthMethodsHandler/database_closed (1.37s)
+        --- PASS: TestHealthMethodsHandler/database_closed/GET (0.00s)
+        --- PASS: TestHealthMethodsHandler/database_closed/HEAD (0.00s)
+        --- PASS: TestHealthMethodsHandler/database_closed/POST (0.00s)
+        --- PASS: TestHealthMethodsHandler/database_closed/PUT (0.00s)
+        --- PASS: TestHealthMethodsHandler/database_closed/PATCH (0.00s)
+        --- PASS: TestHealthMethodsHandler/database_closed/DELETE (0.00s)
+        --- PASS: TestHealthMethodsHandler/database_closed/OPTIONS (0.00s)
+        --- PASS: TestHealthMethodsHandler/database_closed/TRACE (0.00s)
+        --- PASS: TestHealthMethodsHandler/database_closed/CUSTOM (0.00s)
+        --- PASS: TestHealthMethodsHandler/database_closed/recovered_GET (0.00s)
+        --- PASS: TestHealthMethodsHandler/database_closed/recovered_HEAD (0.00s)
+=== RUN   TestInProcessContract
+--- PASS: TestInProcessContract (2.65s)
+=== RUN   TestHTTPConfigurationChangesAndReenable
+    lifecycle_test.go:21: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+--- FAIL: TestHTTPConfigurationChangesAndReenable (1.34s)
+=== RUN   TestResolveLocationDefault
+--- PASS: TestResolveLocationDefault (0.00s)
+=== RUN   TestResolveLocationCustomRules
+--- PASS: TestResolveLocationCustomRules (0.00s)
+=== RUN   TestCustomInitIsExclusiveAndPreservesSiblings
+--- PASS: TestCustomInitIsExclusiveAndPreservesSiblings (1.34s)
+=== RUN   TestOpenTightensExistingPermissions
+--- PASS: TestOpenTightensExistingPermissions (1.34s)
+=== RUN   TestCustomInitFailureCleansThisRunOnly
+--- PASS: TestCustomInitFailureCleansThisRunOnly (0.00s)
+=== RUN   TestDefaultInitFailureRestoresEmptyDirectory
+--- PASS: TestDefaultInitFailureRestoresEmptyDirectory (0.00s)
+=== RUN   TestLockIsBoundToTheDatabaseFile
+--- PASS: TestLockIsBoundToTheDatabaseFile (2.67s)
+=== RUN   TestBackupRefusesProtectedDestinations
+--- PASS: TestBackupRefusesProtectedDestinations (1.33s)
+=== RUN   TestSQLitePathLifecycle
+--- PASS: TestSQLitePathLifecycle (5.33s)
+=== RUN   TestMeteringSafetyInProcess
+=== PAUSE TestMeteringSafetyInProcess
+=== RUN   TestMeteringSafetyActualHTTP
+=== PAUSE TestMeteringSafetyActualHTTP
+=== RUN   TestMeteringTerminalInProcess
+=== PAUSE TestMeteringTerminalInProcess
+=== RUN   TestMeteringTerminalActualHTTP
+=== PAUSE TestMeteringTerminalActualHTTP
+=== RUN   TestMeteringWindowsInProcess
+=== PAUSE TestMeteringWindowsInProcess
+=== RUN   TestMeteringWindowsActualHTTP
+=== PAUSE TestMeteringWindowsActualHTTP
+=== RUN   TestMeteringCompetitionInProcess
+=== PAUSE TestMeteringCompetitionInProcess
+=== RUN   TestMeteringCompetitionActualHTTP
+=== PAUSE TestMeteringCompetitionActualHTTP
+=== RUN   TestMeteringBoundViolationInProcess
+=== PAUSE TestMeteringBoundViolationInProcess
+=== RUN   TestMeteringBoundViolationActualHTTP
+=== PAUSE TestMeteringBoundViolationActualHTTP
+=== RUN   TestMeteringUndispatchedInProcess
+=== PAUSE TestMeteringUndispatchedInProcess
+=== RUN   TestMeteringTimeoutInProcess
+=== PAUSE TestMeteringTimeoutInProcess
+=== RUN   TestMeteringTimeoutActualHTTP
+=== PAUSE TestMeteringTimeoutActualHTTP
+=== RUN   TestMeteringCancellationInProcess
+=== PAUSE TestMeteringCancellationInProcess
+=== RUN   TestMeteringCancellationActualHTTP
+=== PAUSE TestMeteringCancellationActualHTTP
+=== RUN   TestMeteringMonthWindowInProcess
+=== PAUSE TestMeteringMonthWindowInProcess
+=== RUN   TestMeteringMonthWindowActualHTTP
+=== PAUSE TestMeteringMonthWindowActualHTTP
+=== RUN   TestHTTPRestartAndBackup
+    persistence_test.go:14: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+--- FAIL: TestHTTPRestartAndBackup (1.33s)
+=== RUN   TestInterruptedActualRequest
+    persistence_test.go:86: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+--- FAIL: TestInterruptedActualRequest (1.33s)
+=== RUN   TestUsageSnapshots
+--- PASS: TestUsageSnapshots (0.00s)
+=== RUN   TestCompletionAssistantRoleContract
+=== RUN   TestCompletionAssistantRoleContract/missing_role_known
+=== RUN   TestCompletionAssistantRoleContract/missing_role_unknown
+=== RUN   TestCompletionAssistantRoleContract/wrong_role
+=== RUN   TestCompletionAssistantRoleContract/assistant_known
+=== RUN   TestCompletionAssistantRoleContract/assistant_unknown
+--- PASS: TestCompletionAssistantRoleContract (0.00s)
+    --- PASS: TestCompletionAssistantRoleContract/missing_role_known (0.00s)
+    --- PASS: TestCompletionAssistantRoleContract/missing_role_unknown (0.00s)
+    --- PASS: TestCompletionAssistantRoleContract/wrong_role (0.00s)
+    --- PASS: TestCompletionAssistantRoleContract/assistant_known (0.00s)
+    --- PASS: TestCompletionAssistantRoleContract/assistant_unknown (0.00s)
+=== RUN   TestQAConnectionCheckTenSecondBudget
+--- PASS: TestQAConnectionCheckTenSecondBudget (2.65s)
+=== RUN   TestQAConnectionCheckProtocolAndFailureStates
+=== RUN   TestQAConnectionCheckProtocolAndFailureStates/valid_empty_list
+=== RUN   TestQAConnectionCheckProtocolAndFailureStates/wrong_content_type
+=== RUN   TestQAConnectionCheckProtocolAndFailureStates/missing_list_object
+=== RUN   TestQAConnectionCheckProtocolAndFailureStates/wrong_list_object
+=== RUN   TestQAConnectionCheckProtocolAndFailureStates/missing_model_id
+=== RUN   TestQAConnectionCheckProtocolAndFailureStates/empty_model_id
+=== RUN   TestQAConnectionCheckProtocolAndFailureStates/malformed_json
+=== RUN   TestQAConnectionCheckProtocolAndFailureStates/authentication_failure
+=== RUN   TestQAConnectionCheckProtocolAndFailureStates/rate_limit_failure
+=== RUN   TestQAConnectionCheckProtocolAndFailureStates/server_failure
+=== RUN   TestQAConnectionCheckProtocolAndFailureStates/network_failure
+--- PASS: TestQAConnectionCheckProtocolAndFailureStates (2.68s)
+    --- PASS: TestQAConnectionCheckProtocolAndFailureStates/valid_empty_list (0.00s)
+    --- PASS: TestQAConnectionCheckProtocolAndFailureStates/wrong_content_type (0.00s)
+    --- PASS: TestQAConnectionCheckProtocolAndFailureStates/missing_list_object (0.00s)
+    --- PASS: TestQAConnectionCheckProtocolAndFailureStates/wrong_list_object (0.00s)
+    --- PASS: TestQAConnectionCheckProtocolAndFailureStates/missing_model_id (0.00s)
+    --- PASS: TestQAConnectionCheckProtocolAndFailureStates/empty_model_id (0.00s)
+    --- PASS: TestQAConnectionCheckProtocolAndFailureStates/malformed_json (0.00s)
+    --- PASS: TestQAConnectionCheckProtocolAndFailureStates/authentication_failure (0.00s)
+    --- PASS: TestQAConnectionCheckProtocolAndFailureStates/rate_limit_failure (0.00s)
+    --- PASS: TestQAConnectionCheckProtocolAndFailureStates/server_failure (0.00s)
+    --- PASS: TestQAConnectionCheckProtocolAndFailureStates/network_failure (0.00s)
+=== RUN   TestInstallationRecovery
+=== PAUSE TestInstallationRecovery
+=== RUN   TestInterruptedAndVersion
+=== PAUSE TestInterruptedAndVersion
+=== RUN   TestSourceAndLoginLimits
+=== PAUSE TestSourceAndLoginLimits
+=== RUN   TestDestinationAndProtocol
+--- PASS: TestDestinationAndProtocol (0.00s)
+=== RUN   TestHTTPManagementAndOrdinary
+=== PAUSE TestHTTPManagementAndOrdinary
+=== RUN   TestTransparentParametersAndLocalReject
+=== PAUSE TestTransparentParametersAndLocalReject
+=== RUN   TestSSEBarrierAndUsage
+=== PAUSE TestSSEBarrierAndUsage
+=== RUN   TestCancellation
+=== RUN   TestCancellation/false
+    relay_test.go:512: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+=== RUN   TestCancellation/true
+    relay_test.go:512: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+--- FAIL: TestCancellation (2.66s)
+    --- FAIL: TestCancellation/false (1.33s)
+    --- FAIL: TestCancellation/true (1.33s)
+=== RUN   TestUpstreamFailures
+=== RUN   TestUpstreamFailures/auth
+=== PAUSE TestUpstreamFailures/auth
+=== RUN   TestUpstreamFailures/rate
+=== PAUSE TestUpstreamFailures/rate
+=== RUN   TestUpstreamFailures/server
+=== PAUSE TestUpstreamFailures/server
+=== RUN   TestUpstreamFailures/bad_type
+=== PAUSE TestUpstreamFailures/bad_type
+=== RUN   TestUpstreamFailures/bad_json
+=== PAUSE TestUpstreamFailures/bad_json
+=== RUN   TestUpstreamFailures/bad_stream_type
+=== PAUSE TestUpstreamFailures/bad_stream_type
+=== RUN   TestUpstreamFailures/stream_error
+=== PAUSE TestUpstreamFailures/stream_error
+=== RUN   TestUpstreamFailures/stream_eof
+=== PAUSE TestUpstreamFailures/stream_eof
+=== RUN   TestUpstreamFailures/stream_extension
+=== PAUSE TestUpstreamFailures/stream_extension
+=== CONT  TestUpstreamFailures/server
+=== CONT  TestUpstreamFailures/bad_json
+=== CONT  TestUpstreamFailures/bad_type
+=== CONT  TestUpstreamFailures/rate
+    relay_test.go:582: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+=== CONT  TestUpstreamFailures/stream_eof
+=== NAME  TestUpstreamFailures/bad_json
+    relay_test.go:582: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+=== NAME  TestUpstreamFailures/bad_type
+    relay_test.go:582: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+=== NAME  TestUpstreamFailures/server
+    relay_test.go:582: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+=== CONT  TestUpstreamFailures/auth
+=== CONT  TestUpstreamFailures/stream_error
+=== CONT  TestUpstreamFailures/stream_extension
+=== NAME  TestUpstreamFailures/stream_eof
+    relay_test.go:582: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+=== CONT  TestUpstreamFailures/bad_stream_type
+=== NAME  TestUpstreamFailures/stream_extension
+    relay_test.go:582: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+=== NAME  TestUpstreamFailures/stream_error
+    relay_test.go:582: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+=== NAME  TestUpstreamFailures/auth
+    relay_test.go:582: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+=== NAME  TestUpstreamFailures/bad_stream_type
+    relay_test.go:582: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+--- FAIL: TestUpstreamFailures (0.00s)
+    --- FAIL: TestUpstreamFailures/rate (1.35s)
+    --- FAIL: TestUpstreamFailures/bad_json (1.36s)
+    --- FAIL: TestUpstreamFailures/bad_type (1.36s)
+    --- FAIL: TestUpstreamFailures/server (1.36s)
+    --- FAIL: TestUpstreamFailures/stream_eof (1.43s)
+    --- FAIL: TestUpstreamFailures/stream_extension (1.45s)
+    --- FAIL: TestUpstreamFailures/stream_error (1.46s)
+    --- FAIL: TestUpstreamFailures/auth (1.46s)
+    --- FAIL: TestUpstreamFailures/bad_stream_type (1.38s)
+=== RUN   TestTimeoutRedirectAndNetwork
+=== RUN   TestTimeoutRedirectAndNetwork/header_timeout
+=== PAUSE TestTimeoutRedirectAndNetwork/header_timeout
+=== RUN   TestTimeoutRedirectAndNetwork/idle_timeout
+=== PAUSE TestTimeoutRedirectAndNetwork/idle_timeout
+=== RUN   TestTimeoutRedirectAndNetwork/redirect
+=== PAUSE TestTimeoutRedirectAndNetwork/redirect
+=== RUN   TestTimeoutRedirectAndNetwork/network
+=== PAUSE TestTimeoutRedirectAndNetwork/network
+=== CONT  TestTimeoutRedirectAndNetwork/redirect
+=== CONT  TestTimeoutRedirectAndNetwork/network
+=== CONT  TestTimeoutRedirectAndNetwork/header_timeout
+=== NAME  TestTimeoutRedirectAndNetwork/redirect
+    relay_test.go:613: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+=== NAME  TestTimeoutRedirectAndNetwork/network
+    relay_test.go:613: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+=== CONT  TestTimeoutRedirectAndNetwork/idle_timeout
+=== NAME  TestTimeoutRedirectAndNetwork/header_timeout
+    relay_test.go:613: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+=== NAME  TestTimeoutRedirectAndNetwork/idle_timeout
+    relay_test.go:613: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+--- FAIL: TestTimeoutRedirectAndNetwork (0.00s)
+    --- FAIL: TestTimeoutRedirectAndNetwork/redirect (0.00s)
+    --- FAIL: TestTimeoutRedirectAndNetwork/network (0.00s)
+    --- FAIL: TestTimeoutRedirectAndNetwork/header_timeout (0.00s)
+    --- FAIL: TestTimeoutRedirectAndNetwork/idle_timeout (0.00s)
+=== RUN   TestStorageFailClosed
+=== PAUSE TestStorageFailClosed
+=== RUN   TestManagementResponseReleasesConfigurationLock
+--- PASS: TestManagementResponseReleasesConfigurationLock (2.65s)
+=== RUN   TestRoutingDeadlineAndCancellationNeverRestart
+--- PASS: TestRoutingDeadlineAndCancellationNeverRestart (5.35s)
+=== RUN   TestRoutingPrecommitTimeoutCanSwitchOnce
+--- PASS: TestRoutingPrecommitTimeoutCanSwitchOnce (2.68s)
+=== RUN   TestAttemptOutputStopsTimerOnFirstCommit
+--- PASS: TestAttemptOutputStopsTimerOnFirstCommit (0.03s)
+=== RUN   TestCandidateIntegerAndReferenceBoundariesAreAtomic
+=== RUN   TestCandidateIntegerAndReferenceBoundariesAreAtomic/negative_priority
+=== RUN   TestCandidateIntegerAndReferenceBoundariesAreAtomic/large_priority
+=== RUN   TestCandidateIntegerAndReferenceBoundariesAreAtomic/fraction_priority
+=== RUN   TestCandidateIntegerAndReferenceBoundariesAreAtomic/zero_weight
+=== RUN   TestCandidateIntegerAndReferenceBoundariesAreAtomic/large_weight
+=== RUN   TestCandidateIntegerAndReferenceBoundariesAreAtomic/fraction_weight
+=== RUN   TestCandidateIntegerAndReferenceBoundariesAreAtomic/empty_remote
+=== RUN   TestCandidateIntegerAndReferenceBoundariesAreAtomic/unknown_upstream
+=== RUN   TestCandidateIntegerAndReferenceBoundariesAreAtomic/missing_priority
+--- PASS: TestCandidateIntegerAndReferenceBoundariesAreAtomic (2.68s)
+    --- PASS: TestCandidateIntegerAndReferenceBoundariesAreAtomic/negative_priority (0.00s)
+    --- PASS: TestCandidateIntegerAndReferenceBoundariesAreAtomic/large_priority (0.00s)
+    --- PASS: TestCandidateIntegerAndReferenceBoundariesAreAtomic/fraction_priority (0.00s)
+    --- PASS: TestCandidateIntegerAndReferenceBoundariesAreAtomic/zero_weight (0.00s)
+    --- PASS: TestCandidateIntegerAndReferenceBoundariesAreAtomic/large_weight (0.00s)
+    --- PASS: TestCandidateIntegerAndReferenceBoundariesAreAtomic/fraction_weight (0.00s)
+    --- PASS: TestCandidateIntegerAndReferenceBoundariesAreAtomic/empty_remote (0.00s)
+    --- PASS: TestCandidateIntegerAndReferenceBoundariesAreAtomic/unknown_upstream (0.00s)
+    --- PASS: TestCandidateIntegerAndReferenceBoundariesAreAtomic/missing_priority (0.00s)
+=== RUN   TestRoutingHealthEpochSequenceDisableAndRestart
+--- PASS: TestRoutingHealthEpochSequenceDisableAndRestart (2.67s)
+=== RUN   TestRoutingRealHTTPCommittedToolsStopBoundaries
+=== RUN   TestRoutingRealHTTPCommittedToolsStopBoundaries/eof
+    routing_http_test.go:21: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+=== RUN   TestRoutingRealHTTPCommittedToolsStopBoundaries/idle
+    routing_http_test.go:21: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+=== RUN   TestRoutingRealHTTPCommittedToolsStopBoundaries/cancel
+    routing_http_test.go:21: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+--- FAIL: TestRoutingRealHTTPCommittedToolsStopBoundaries (4.06s)
+    --- FAIL: TestRoutingRealHTTPCommittedToolsStopBoundaries/eof (1.34s)
+    --- FAIL: TestRoutingRealHTTPCommittedToolsStopBoundaries/idle (1.37s)
+    --- FAIL: TestRoutingRealHTTPCommittedToolsStopBoundaries/cancel (1.35s)
+=== RUN   TestRoutingRealHTTPSelectionFailoverAndRecovery
+    routing_http_test.go:88: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+--- FAIL: TestRoutingRealHTTPSelectionFailoverAndRecovery (1.33s)
+=== RUN   TestRoutingRealHTTPTemporaryAllowlist
+=== RUN   TestRoutingRealHTTPTemporaryAllowlist/Moved_Permanently
+=== PAUSE TestRoutingRealHTTPTemporaryAllowlist/Moved_Permanently
+=== RUN   TestRoutingRealHTTPTemporaryAllowlist/Bad_Request
+=== PAUSE TestRoutingRealHTTPTemporaryAllowlist/Bad_Request
+=== RUN   TestRoutingRealHTTPTemporaryAllowlist/Unauthorized
+=== PAUSE TestRoutingRealHTTPTemporaryAllowlist/Unauthorized
+=== RUN   TestRoutingRealHTTPTemporaryAllowlist/Forbidden
+=== PAUSE TestRoutingRealHTTPTemporaryAllowlist/Forbidden
+=== RUN   TestRoutingRealHTTPTemporaryAllowlist/Not_Found
+=== PAUSE TestRoutingRealHTTPTemporaryAllowlist/Not_Found
+=== RUN   TestRoutingRealHTTPTemporaryAllowlist/Request_Timeout
+=== PAUSE TestRoutingRealHTTPTemporaryAllowlist/Request_Timeout
+=== RUN   TestRoutingRealHTTPTemporaryAllowlist/Too_Many_Requests
+=== PAUSE TestRoutingRealHTTPTemporaryAllowlist/Too_Many_Requests
+=== RUN   TestRoutingRealHTTPTemporaryAllowlist/Internal_Server_Error
+=== PAUSE TestRoutingRealHTTPTemporaryAllowlist/Internal_Server_Error
+=== RUN   TestRoutingRealHTTPTemporaryAllowlist/Not_Implemented
+=== PAUSE TestRoutingRealHTTPTemporaryAllowlist/Not_Implemented
+=== RUN   TestRoutingRealHTTPTemporaryAllowlist/Bad_Gateway
+=== PAUSE TestRoutingRealHTTPTemporaryAllowlist/Bad_Gateway
+=== RUN   TestRoutingRealHTTPTemporaryAllowlist/Service_Unavailable
+=== PAUSE TestRoutingRealHTTPTemporaryAllowlist/Service_Unavailable
+=== RUN   TestRoutingRealHTTPTemporaryAllowlist/Gateway_Timeout
+=== PAUSE TestRoutingRealHTTPTemporaryAllowlist/Gateway_Timeout
+=== RUN   TestRoutingRealHTTPTemporaryAllowlist/HTTP_Version_Not_Supported
+=== PAUSE TestRoutingRealHTTPTemporaryAllowlist/HTTP_Version_Not_Supported
+=== CONT  TestRoutingRealHTTPTemporaryAllowlist/Moved_Permanently
+=== CONT  TestRoutingRealHTTPTemporaryAllowlist/Internal_Server_Error
+=== CONT  TestRoutingRealHTTPTemporaryAllowlist/Request_Timeout
+=== CONT  TestRoutingRealHTTPTemporaryAllowlist/Too_Many_Requests
+=== NAME  TestRoutingRealHTTPTemporaryAllowlist/Internal_Server_Error
+    routing_http_test.go:153: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+=== CONT  TestRoutingRealHTTPTemporaryAllowlist/Forbidden
+=== NAME  TestRoutingRealHTTPTemporaryAllowlist/Too_Many_Requests
+    routing_http_test.go:153: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+=== CONT  TestRoutingRealHTTPTemporaryAllowlist/Unauthorized
+=== NAME  TestRoutingRealHTTPTemporaryAllowlist/Moved_Permanently
+    routing_http_test.go:153: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+=== NAME  TestRoutingRealHTTPTemporaryAllowlist/Request_Timeout
+    routing_http_test.go:153: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+=== CONT  TestRoutingRealHTTPTemporaryAllowlist/Bad_Request
+=== CONT  TestRoutingRealHTTPTemporaryAllowlist/Not_Found
+=== NAME  TestRoutingRealHTTPTemporaryAllowlist/Forbidden
+    routing_http_test.go:153: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+=== CONT  TestRoutingRealHTTPTemporaryAllowlist/Service_Unavailable
+=== NAME  TestRoutingRealHTTPTemporaryAllowlist/Unauthorized
+    routing_http_test.go:153: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+=== CONT  TestRoutingRealHTTPTemporaryAllowlist/HTTP_Version_Not_Supported
+=== NAME  TestRoutingRealHTTPTemporaryAllowlist/Not_Found
+    routing_http_test.go:153: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+=== CONT  TestRoutingRealHTTPTemporaryAllowlist/Gateway_Timeout
+=== NAME  TestRoutingRealHTTPTemporaryAllowlist/Bad_Request
+    routing_http_test.go:153: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+=== CONT  TestRoutingRealHTTPTemporaryAllowlist/Not_Implemented
+=== NAME  TestRoutingRealHTTPTemporaryAllowlist/Service_Unavailable
+    routing_http_test.go:153: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+=== CONT  TestRoutingRealHTTPTemporaryAllowlist/Bad_Gateway
+=== NAME  TestRoutingRealHTTPTemporaryAllowlist/HTTP_Version_Not_Supported
+    routing_http_test.go:153: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+=== NAME  TestRoutingRealHTTPTemporaryAllowlist/Gateway_Timeout
+    routing_http_test.go:153: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+=== NAME  TestRoutingRealHTTPTemporaryAllowlist/Not_Implemented
+    routing_http_test.go:153: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+=== NAME  TestRoutingRealHTTPTemporaryAllowlist/Bad_Gateway
+    routing_http_test.go:153: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+--- FAIL: TestRoutingRealHTTPTemporaryAllowlist (0.00s)
+    --- FAIL: TestRoutingRealHTTPTemporaryAllowlist/Internal_Server_Error (1.38s)
+    --- FAIL: TestRoutingRealHTTPTemporaryAllowlist/Too_Many_Requests (1.41s)
+    --- FAIL: TestRoutingRealHTTPTemporaryAllowlist/Moved_Permanently (1.41s)
+    --- FAIL: TestRoutingRealHTTPTemporaryAllowlist/Request_Timeout (1.41s)
+    --- FAIL: TestRoutingRealHTTPTemporaryAllowlist/Forbidden (1.41s)
+    --- FAIL: TestRoutingRealHTTPTemporaryAllowlist/Unauthorized (1.42s)
+    --- FAIL: TestRoutingRealHTTPTemporaryAllowlist/Not_Found (1.43s)
+    --- FAIL: TestRoutingRealHTTPTemporaryAllowlist/Bad_Request (1.44s)
+    --- FAIL: TestRoutingRealHTTPTemporaryAllowlist/Service_Unavailable (1.53s)
+    --- FAIL: TestRoutingRealHTTPTemporaryAllowlist/HTTP_Version_Not_Supported (1.53s)
+    --- FAIL: TestRoutingRealHTTPTemporaryAllowlist/Gateway_Timeout (1.54s)
+    --- FAIL: TestRoutingRealHTTPTemporaryAllowlist/Not_Implemented (1.53s)
+    --- FAIL: TestRoutingRealHTTPTemporaryAllowlist/Bad_Gateway (1.40s)
+=== RUN   TestRoutingRealHTTPFourCandidatesStopAfterThree
+    routing_http_test.go:179: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+--- FAIL: TestRoutingRealHTTPFourCandidatesStopAfterThree (1.33s)
+=== RUN   TestRoutingRealHTTPDisableBeforeFallback
+    routing_http_test.go:206: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+--- FAIL: TestRoutingRealHTTPDisableBeforeFallback (1.34s)
+=== RUN   TestRoutingRealHTTPCommittedStreamNeverReplays
+    routing_http_test.go:231: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+--- FAIL: TestRoutingRealHTTPCommittedStreamNeverReplays (1.36s)
+=== RUN   TestLatencyRealHTTPFailureWatermark
+=== RUN   TestLatencyRealHTTPFailureWatermark/stream=false/failure_stream=false/prior_success=false
+    routing_latency_recovery_test.go:33: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+=== RUN   TestLatencyRealHTTPFailureWatermark/stream=false/failure_stream=false/prior_success=true
+    routing_latency_recovery_test.go:33: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+=== RUN   TestLatencyRealHTTPFailureWatermark/stream=false/failure_stream=true/prior_success=false
+    routing_latency_recovery_test.go:33: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+=== RUN   TestLatencyRealHTTPFailureWatermark/stream=false/failure_stream=true/prior_success=true
+    routing_latency_recovery_test.go:33: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+=== RUN   TestLatencyRealHTTPFailureWatermark/stream=true/failure_stream=false/prior_success=false
+    routing_latency_recovery_test.go:33: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+=== RUN   TestLatencyRealHTTPFailureWatermark/stream=true/failure_stream=false/prior_success=true
+    routing_latency_recovery_test.go:33: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+=== RUN   TestLatencyRealHTTPFailureWatermark/stream=true/failure_stream=true/prior_success=false
+    routing_latency_recovery_test.go:33: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+=== RUN   TestLatencyRealHTTPFailureWatermark/stream=true/failure_stream=true/prior_success=true
+    routing_latency_recovery_test.go:33: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+--- FAIL: TestLatencyRealHTTPFailureWatermark (10.70s)
+    --- FAIL: TestLatencyRealHTTPFailureWatermark/stream=false/failure_stream=false/prior_success=false (1.33s)
+    --- FAIL: TestLatencyRealHTTPFailureWatermark/stream=false/failure_stream=false/prior_success=true (1.35s)
+    --- FAIL: TestLatencyRealHTTPFailureWatermark/stream=false/failure_stream=true/prior_success=false (1.34s)
+    --- FAIL: TestLatencyRealHTTPFailureWatermark/stream=false/failure_stream=true/prior_success=true (1.34s)
+    --- FAIL: TestLatencyRealHTTPFailureWatermark/stream=true/failure_stream=false/prior_success=false (1.33s)
+    --- FAIL: TestLatencyRealHTTPFailureWatermark/stream=true/failure_stream=false/prior_success=true (1.34s)
+    --- FAIL: TestLatencyRealHTTPFailureWatermark/stream=true/failure_stream=true/prior_success=false (1.34s)
+    --- FAIL: TestLatencyRealHTTPFailureWatermark/stream=true/failure_stream=true/prior_success=true (1.34s)
+=== RUN   TestLatencyOutputDeltaContract
+--- PASS: TestLatencyOutputDeltaContract (0.00s)
+=== RUN   TestLatencySamplesExpireFromMeasurement
+--- PASS: TestLatencySamplesExpireFromMeasurement (0.00s)
+=== RUN   TestLatencyExplorationBoundAndModeIsolation
+--- PASS: TestLatencyExplorationBoundAndModeIsolation (0.26s)
+=== RUN   TestLatencyRealHTTPMeasurementAgeAndLateConfiguration
+=== RUN   TestLatencyRealHTTPMeasurementAgeAndLateConfiguration/stream=false/age=59
+    routing_latency_test.go:116: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+=== RUN   TestLatencyRealHTTPMeasurementAgeAndLateConfiguration/stream=false/age=60
+    routing_latency_test.go:116: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+=== RUN   TestLatencyRealHTTPMeasurementAgeAndLateConfiguration/stream=false/age=61
+    routing_latency_test.go:116: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+=== RUN   TestLatencyRealHTTPMeasurementAgeAndLateConfiguration/stream=true/age=59
+    routing_latency_test.go:116: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+=== RUN   TestLatencyRealHTTPMeasurementAgeAndLateConfiguration/stream=true/age=60
+    routing_latency_test.go:116: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+=== RUN   TestLatencyRealHTTPMeasurementAgeAndLateConfiguration/stream=true/age=61
+    routing_latency_test.go:116: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+=== RUN   TestLatencyRealHTTPMeasurementAgeAndLateConfiguration/late_configuration
+    routing_latency_test.go:187: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+--- FAIL: TestLatencyRealHTTPMeasurementAgeAndLateConfiguration (9.35s)
+    --- FAIL: TestLatencyRealHTTPMeasurementAgeAndLateConfiguration/stream=false/age=59 (1.33s)
+    --- FAIL: TestLatencyRealHTTPMeasurementAgeAndLateConfiguration/stream=false/age=60 (1.33s)
+    --- FAIL: TestLatencyRealHTTPMeasurementAgeAndLateConfiguration/stream=false/age=61 (1.34s)
+    --- FAIL: TestLatencyRealHTTPMeasurementAgeAndLateConfiguration/stream=true/age=59 (1.33s)
+    --- FAIL: TestLatencyRealHTTPMeasurementAgeAndLateConfiguration/stream=true/age=60 (1.33s)
+    --- FAIL: TestLatencyRealHTTPMeasurementAgeAndLateConfiguration/stream=true/age=61 (1.33s)
+    --- FAIL: TestLatencyRealHTTPMeasurementAgeAndLateConfiguration/late_configuration (1.36s)
+=== RUN   TestLatencyRealHTTPHeartbeatCancellation
+    routing_latency_test.go:212: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+--- FAIL: TestLatencyRealHTTPHeartbeatCancellation (1.33s)
+=== RUN   TestLatencyPolicyMigrationAndCompatibility
+--- PASS: TestLatencyPolicyMigrationAndCompatibility (2.65s)
+=== RUN   TestLatencyRealHTTPConcurrentGenerationAndSequence
+=== RUN   TestLatencyRealHTTPConcurrentGenerationAndSequence/sixteen_inflight_configuration/stream=false/strategy
+    routing_latency_test.go:294: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+=== RUN   TestLatencyRealHTTPConcurrentGenerationAndSequence/sixteen_inflight_configuration/stream=false/disable
+    routing_latency_test.go:294: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+=== RUN   TestLatencyRealHTTPConcurrentGenerationAndSequence/sixteen_inflight_configuration/stream=false/remote
+    routing_latency_test.go:294: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+=== RUN   TestLatencyRealHTTPConcurrentGenerationAndSequence/sixteen_inflight_configuration/stream=false/credential
+    routing_latency_test.go:294: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+=== RUN   TestLatencyRealHTTPConcurrentGenerationAndSequence/sixteen_inflight_configuration/stream=false/candidate_recreate
+    routing_latency_test.go:294: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+=== RUN   TestLatencyRealHTTPConcurrentGenerationAndSequence/older_dispatch_completes_last/stream=false
+    routing_latency_test.go:365: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+=== RUN   TestLatencyRealHTTPConcurrentGenerationAndSequence/sixteen_inflight_configuration/stream=true/strategy
+    routing_latency_test.go:294: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+=== RUN   TestLatencyRealHTTPConcurrentGenerationAndSequence/sixteen_inflight_configuration/stream=true/disable
+    routing_latency_test.go:294: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+=== RUN   TestLatencyRealHTTPConcurrentGenerationAndSequence/sixteen_inflight_configuration/stream=true/remote
+    routing_latency_test.go:294: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+=== RUN   TestLatencyRealHTTPConcurrentGenerationAndSequence/sixteen_inflight_configuration/stream=true/credential
+    routing_latency_test.go:294: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+=== RUN   TestLatencyRealHTTPConcurrentGenerationAndSequence/sixteen_inflight_configuration/stream=true/candidate_recreate
+    routing_latency_test.go:294: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+=== RUN   TestLatencyRealHTTPConcurrentGenerationAndSequence/older_dispatch_completes_last/stream=true
+    routing_latency_test.go:365: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+--- FAIL: TestLatencyRealHTTPConcurrentGenerationAndSequence (16.05s)
+    --- FAIL: TestLatencyRealHTTPConcurrentGenerationAndSequence/sixteen_inflight_configuration/stream=false/strategy (1.33s)
+    --- FAIL: TestLatencyRealHTTPConcurrentGenerationAndSequence/sixteen_inflight_configuration/stream=false/disable (1.34s)
+    --- FAIL: TestLatencyRealHTTPConcurrentGenerationAndSequence/sixteen_inflight_configuration/stream=false/remote (1.33s)
+    --- FAIL: TestLatencyRealHTTPConcurrentGenerationAndSequence/sixteen_inflight_configuration/stream=false/credential (1.33s)
+    --- FAIL: TestLatencyRealHTTPConcurrentGenerationAndSequence/sixteen_inflight_configuration/stream=false/candidate_recreate (1.34s)
+    --- FAIL: TestLatencyRealHTTPConcurrentGenerationAndSequence/older_dispatch_completes_last/stream=false (1.37s)
+    --- FAIL: TestLatencyRealHTTPConcurrentGenerationAndSequence/sixteen_inflight_configuration/stream=true/strategy (1.34s)
+    --- FAIL: TestLatencyRealHTTPConcurrentGenerationAndSequence/sixteen_inflight_configuration/stream=true/disable (1.34s)
+    --- FAIL: TestLatencyRealHTTPConcurrentGenerationAndSequence/sixteen_inflight_configuration/stream=true/remote (1.34s)
+    --- FAIL: TestLatencyRealHTTPConcurrentGenerationAndSequence/sixteen_inflight_configuration/stream=true/credential (1.33s)
+    --- FAIL: TestLatencyRealHTTPConcurrentGenerationAndSequence/sixteen_inflight_configuration/stream=true/candidate_recreate (1.34s)
+    --- FAIL: TestLatencyRealHTTPConcurrentGenerationAndSequence/older_dispatch_completes_last/stream=true (1.34s)
+=== RUN   TestLatencyTerminalWriteNeverScoresFailure
+=== RUN   TestLatencyTerminalWriteNeverScoresFailure/success
+=== RUN   TestLatencyTerminalWriteNeverScoresFailure/write_failure
+=== RUN   TestLatencyTerminalWriteNeverScoresFailure/cancel_after_write
+--- PASS: TestLatencyTerminalWriteNeverScoresFailure (8.09s)
+    --- PASS: TestLatencyTerminalWriteNeverScoresFailure/success (2.72s)
+    --- PASS: TestLatencyTerminalWriteNeverScoresFailure/write_failure (2.68s)
+    --- PASS: TestLatencyTerminalWriteNeverScoresFailure/cancel_after_write (2.69s)
+=== RUN   TestLatencyMigrationOldSchemaAndCorruption
+--- PASS: TestLatencyMigrationOldSchemaAndCorruption (1.35s)
+=== RUN   TestLatencyRealHTTPCooldownRecoverySamples
+=== RUN   TestLatencyRealHTTPCooldownRecoverySamples/stream=false/weighted
+    routing_latency_test.go:479: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+=== RUN   TestLatencyRealHTTPCooldownRecoverySamples/stream=false/low_latency
+    routing_latency_test.go:479: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+=== RUN   TestLatencyRealHTTPCooldownRecoverySamples/stream=true/weighted
+    routing_latency_test.go:479: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+=== RUN   TestLatencyRealHTTPCooldownRecoverySamples/stream=true/low_latency
+    routing_latency_test.go:479: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+--- FAIL: TestLatencyRealHTTPCooldownRecoverySamples (6.21s)
+    --- FAIL: TestLatencyRealHTTPCooldownRecoverySamples/stream=false/weighted (2.11s)
+    --- FAIL: TestLatencyRealHTTPCooldownRecoverySamples/stream=false/low_latency (1.39s)
+    --- FAIL: TestLatencyRealHTTPCooldownRecoverySamples/stream=true/weighted (1.37s)
+    --- FAIL: TestLatencyRealHTTPCooldownRecoverySamples/stream=true/low_latency (1.34s)
+=== RUN   TestLatencyStorageFailureNeverScoresSuccess
+=== RUN   TestLatencyStorageFailureNeverScoresSuccess/false
+    routing_latency_test.go:543: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+=== RUN   TestLatencyStorageFailureNeverScoresSuccess/true
+    routing_latency_test.go:543: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+--- FAIL: TestLatencyStorageFailureNeverScoresSuccess (2.69s)
+    --- FAIL: TestLatencyStorageFailureNeverScoresSuccess/false (1.36s)
+    --- FAIL: TestLatencyStorageFailureNeverScoresSuccess/true (1.33s)
+=== RUN   TestLatencyRealHTTPNoOutputAndNewCandidate
+=== RUN   TestLatencyRealHTTPNoOutputAndNewCandidate/false
+    routing_latency_test.go:580: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+=== RUN   TestLatencyRealHTTPNoOutputAndNewCandidate/true
+    routing_latency_test.go:580: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+--- FAIL: TestLatencyRealHTTPNoOutputAndNewCandidate (2.66s)
+    --- FAIL: TestLatencyRealHTTPNoOutputAndNewCandidate/false (1.33s)
+    --- FAIL: TestLatencyRealHTTPNoOutputAndNewCandidate/true (1.33s)
+=== RUN   TestRoutingSelectionAndEvidence
+=== PAUSE TestRoutingSelectionAndEvidence
+=== RUN   TestRoutingTemporaryAllowlistAndUnknownTotals
+=== RUN   TestRoutingTemporaryAllowlistAndUnknownTotals/Moved_Permanently
+=== PAUSE TestRoutingTemporaryAllowlistAndUnknownTotals/Moved_Permanently
+=== RUN   TestRoutingTemporaryAllowlistAndUnknownTotals/Bad_Request
+=== PAUSE TestRoutingTemporaryAllowlistAndUnknownTotals/Bad_Request
+=== RUN   TestRoutingTemporaryAllowlistAndUnknownTotals/Unauthorized
+=== PAUSE TestRoutingTemporaryAllowlistAndUnknownTotals/Unauthorized
+=== RUN   TestRoutingTemporaryAllowlistAndUnknownTotals/Forbidden
+=== PAUSE TestRoutingTemporaryAllowlistAndUnknownTotals/Forbidden
+=== RUN   TestRoutingTemporaryAllowlistAndUnknownTotals/Not_Found
+=== PAUSE TestRoutingTemporaryAllowlistAndUnknownTotals/Not_Found
+=== RUN   TestRoutingTemporaryAllowlistAndUnknownTotals/Request_Timeout
+=== PAUSE TestRoutingTemporaryAllowlistAndUnknownTotals/Request_Timeout
+=== RUN   TestRoutingTemporaryAllowlistAndUnknownTotals/Too_Many_Requests
+=== PAUSE TestRoutingTemporaryAllowlistAndUnknownTotals/Too_Many_Requests
+=== RUN   TestRoutingTemporaryAllowlistAndUnknownTotals/Internal_Server_Error
+=== PAUSE TestRoutingTemporaryAllowlistAndUnknownTotals/Internal_Server_Error
+=== RUN   TestRoutingTemporaryAllowlistAndUnknownTotals/Not_Implemented
+=== PAUSE TestRoutingTemporaryAllowlistAndUnknownTotals/Not_Implemented
+=== RUN   TestRoutingTemporaryAllowlistAndUnknownTotals/Bad_Gateway
+=== PAUSE TestRoutingTemporaryAllowlistAndUnknownTotals/Bad_Gateway
+=== RUN   TestRoutingTemporaryAllowlistAndUnknownTotals/Service_Unavailable
+=== PAUSE TestRoutingTemporaryAllowlistAndUnknownTotals/Service_Unavailable
+=== RUN   TestRoutingTemporaryAllowlistAndUnknownTotals/Gateway_Timeout
+=== PAUSE TestRoutingTemporaryAllowlistAndUnknownTotals/Gateway_Timeout
+=== RUN   TestRoutingTemporaryAllowlistAndUnknownTotals/HTTP_Version_Not_Supported
+=== PAUSE TestRoutingTemporaryAllowlistAndUnknownTotals/HTTP_Version_Not_Supported
+=== CONT  TestRoutingTemporaryAllowlistAndUnknownTotals/Bad_Request
+=== CONT  TestRoutingTemporaryAllowlistAndUnknownTotals/HTTP_Version_Not_Supported
+=== CONT  TestRoutingTemporaryAllowlistAndUnknownTotals/Too_Many_Requests
+=== CONT  TestRoutingTemporaryAllowlistAndUnknownTotals/Service_Unavailable
+=== CONT  TestRoutingTemporaryAllowlistAndUnknownTotals/Bad_Gateway
+=== CONT  TestRoutingTemporaryAllowlistAndUnknownTotals/Not_Implemented
+=== CONT  TestRoutingTemporaryAllowlistAndUnknownTotals/Unauthorized
+=== CONT  TestRoutingTemporaryAllowlistAndUnknownTotals/Internal_Server_Error
+=== CONT  TestRoutingTemporaryAllowlistAndUnknownTotals/Request_Timeout
+=== CONT  TestRoutingTemporaryAllowlistAndUnknownTotals/Forbidden
+=== CONT  TestRoutingTemporaryAllowlistAndUnknownTotals/Moved_Permanently
+=== CONT  TestRoutingTemporaryAllowlistAndUnknownTotals/Gateway_Timeout
+=== CONT  TestRoutingTemporaryAllowlistAndUnknownTotals/Not_Found
+--- PASS: TestRoutingTemporaryAllowlistAndUnknownTotals (0.00s)
+    --- PASS: TestRoutingTemporaryAllowlistAndUnknownTotals/HTTP_Version_Not_Supported (2.84s)
+    --- PASS: TestRoutingTemporaryAllowlistAndUnknownTotals/Too_Many_Requests (2.87s)
+    --- PASS: TestRoutingTemporaryAllowlistAndUnknownTotals/Bad_Request (2.88s)
+    --- PASS: TestRoutingTemporaryAllowlistAndUnknownTotals/Service_Unavailable (2.88s)
+    --- PASS: TestRoutingTemporaryAllowlistAndUnknownTotals/Bad_Gateway (3.07s)
+    --- PASS: TestRoutingTemporaryAllowlistAndUnknownTotals/Not_Implemented (3.07s)
+    --- PASS: TestRoutingTemporaryAllowlistAndUnknownTotals/Unauthorized (3.09s)
+    --- PASS: TestRoutingTemporaryAllowlistAndUnknownTotals/Internal_Server_Error (3.11s)
+    --- PASS: TestRoutingTemporaryAllowlistAndUnknownTotals/Request_Timeout (3.97s)
+    --- PASS: TestRoutingTemporaryAllowlistAndUnknownTotals/Forbidden (3.97s)
+    --- PASS: TestRoutingTemporaryAllowlistAndUnknownTotals/Moved_Permanently (3.99s)
+    --- PASS: TestRoutingTemporaryAllowlistAndUnknownTotals/Gateway_Timeout (3.98s)
+    --- PASS: TestRoutingTemporaryAllowlistAndUnknownTotals/Not_Found (2.79s)
+=== RUN   TestRoutingBoundedAndStop
+=== PAUSE TestRoutingBoundedAndStop
+=== RUN   TestRoutingPassiveCooldown
+--- PASS: TestRoutingPassiveCooldown (2.66s)
+=== RUN   TestSSERealHTTPOverlongLineNeverSwitchesOrCools
+=== RUN   TestSSERealHTTPOverlongLineNeverSwitchesOrCools/before_commit
+    sse_terminal_regression_test.go:27: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+=== RUN   TestSSERealHTTPOverlongLineNeverSwitchesOrCools/after_commit
+    sse_terminal_regression_test.go:27: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+--- FAIL: TestSSERealHTTPOverlongLineNeverSwitchesOrCools (2.67s)
+    --- FAIL: TestSSERealHTTPOverlongLineNeverSwitchesOrCools/before_commit (1.33s)
+    --- FAIL: TestSSERealHTTPOverlongLineNeverSwitchesOrCools/after_commit (1.34s)
+=== RUN   TestSSEOverlongLineNeverSwitchesOrCools
+=== RUN   TestSSEOverlongLineNeverSwitchesOrCools/before_commit
+=== RUN   TestSSEOverlongLineNeverSwitchesOrCools/after_commit
+--- PASS: TestSSEOverlongLineNeverSwitchesOrCools (5.36s)
+    --- PASS: TestSSEOverlongLineNeverSwitchesOrCools/before_commit (2.65s)
+    --- PASS: TestSSEOverlongLineNeverSwitchesOrCools/after_commit (2.71s)
+=== RUN   TestSSEDoneTerminalAttribution
+=== RUN   TestSSEDoneTerminalAttribution/success
+=== PAUSE TestSSEDoneTerminalAttribution/success
+=== RUN   TestSSEDoneTerminalAttribution/write_failure
+=== PAUSE TestSSEDoneTerminalAttribution/write_failure
+=== RUN   TestSSEDoneTerminalAttribution/cancel_with_error
+=== PAUSE TestSSEDoneTerminalAttribution/cancel_with_error
+=== RUN   TestSSEDoneTerminalAttribution/cancel_after_write
+=== PAUSE TestSSEDoneTerminalAttribution/cancel_after_write
+=== CONT  TestSSEDoneTerminalAttribution/success
+=== CONT  TestSSEDoneTerminalAttribution/cancel_after_write
+=== CONT  TestSSEDoneTerminalAttribution/cancel_with_error
+=== CONT  TestSSEDoneTerminalAttribution/write_failure
+--- PASS: TestSSEDoneTerminalAttribution (0.00s)
+    --- PASS: TestSSEDoneTerminalAttribution/cancel_after_write (2.80s)
+    --- PASS: TestSSEDoneTerminalAttribution/cancel_with_error (2.82s)
+    --- PASS: TestSSEDoneTerminalAttribution/write_failure (2.83s)
+    --- PASS: TestSSEDoneTerminalAttribution/success (2.83s)
+=== RUN   TestExplicitUpgradeConservation
+=== RUN   TestExplicitUpgradeConservation/mapped
+=== RUN   TestExplicitUpgradeConservation/orphan
+--- PASS: TestExplicitUpgradeConservation (0.05s)
+    --- PASS: TestExplicitUpgradeConservation/mapped (0.03s)
+    --- PASS: TestExplicitUpgradeConservation/orphan (0.02s)
+=== RUN   TestUpgradeRefusalIsNonMigrating
+=== RUN   TestUpgradeRefusalIsNonMigrating/wrong_key
+=== RUN   TestUpgradeRefusalIsNonMigrating/existing_output
+=== RUN   TestUpgradeRefusalIsNonMigrating/locked
+=== RUN   TestUpgradeRefusalIsNonMigrating/unknown_version
+--- PASS: TestUpgradeRefusalIsNonMigrating (0.03s)
+    --- PASS: TestUpgradeRefusalIsNonMigrating/wrong_key (0.01s)
+    --- PASS: TestUpgradeRefusalIsNonMigrating/existing_output (0.01s)
+    --- PASS: TestUpgradeRefusalIsNonMigrating/locked (0.01s)
+    --- PASS: TestUpgradeRefusalIsNonMigrating/unknown_version (0.01s)
+=== RUN   TestUpgradeAtomicFailureAndSchemaValidation
+--- PASS: TestUpgradeAtomicFailureAndSchemaValidation (1.38s)
+=== RUN   TestHealthVersionContract
+=== RUN   TestHealthVersionContract/dev
+=== RUN   TestHealthVersionContract/v1.2.3-build
+=== RUN   TestHealthVersionContract/__raw-version__
+--- PASS: TestHealthVersionContract (3.99s)
+    --- PASS: TestHealthVersionContract/dev (1.33s)
+    --- PASS: TestHealthVersionContract/v1.2.3-build (1.33s)
+    --- PASS: TestHealthVersionContract/__raw-version__ (1.33s)
+=== RUN   TestHTTPHealthVersion
+=== RUN   TestHTTPHealthVersion/dev
+    version_test.go:35: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+=== RUN   TestHTTPHealthVersion/v1.2.3-build
+    version_test.go:35: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+--- FAIL: TestHTTPHealthVersion (2.70s)
+    --- FAIL: TestHTTPHealthVersion/dev (1.37s)
+    --- FAIL: TestHTTPHealthVersion/v1.2.3-build (1.33s)
+=== RUN   TestVideoFreshInstallAndKindGates
+=== PAUSE TestVideoFreshInstallAndKindGates
+=== RUN   TestVideoSchemaFiveGates
+=== PAUSE TestVideoSchemaFiveGates
+=== RUN   TestVideoSchemaSixMigrationConservesData
+=== PAUSE TestVideoSchemaSixMigrationConservesData
+=== RUN   TestVideoTextJourneyIdempotencyArtifactAndFees
+=== PAUSE TestVideoTextJourneyIdempotencyArtifactAndFees
+=== RUN   TestVideoFirstFrameJourneyAndInputValidation
+=== PAUSE TestVideoFirstFrameJourneyAndInputValidation
+=== RUN   TestVideoFailureMappingRestartAndPollSemantics
+=== PAUSE TestVideoFailureMappingRestartAndPollSemantics
+=== RUN   TestVideoRestartConservation
+--- PASS: TestVideoRestartConservation (4.03s)
+=== RUN   TestVideoTenantIsolation
+=== PAUSE TestVideoTenantIsolation
+=== RUN   TestVideoMultipartContract
+=== PAUSE TestVideoMultipartContract
+=== RUN   TestVideoWorkerLifecycle
+--- PASS: TestVideoWorkerLifecycle (2.73s)
+=== RUN   TestVideoCreateSurvivesClientDisconnect
+=== PAUSE TestVideoCreateSurvivesClientDisconnect
+=== RUN   TestVideoWorkerShutdownInterruptKeepsState
+=== PAUSE TestVideoWorkerShutdownInterruptKeepsState
+=== RUN   TestVideoStorageOwnershipContract
+--- PASS: TestVideoStorageOwnershipContract (0.01s)
+=== CONT  TestConsoleClockQueuedDeadlineInProcess
+=== CONT  TestMeteringMonthWindowInProcess
+=== CONT  TestConsoleSharedResourcesActualHTTP
+=== RUN   TestMeteringMonthWindowInProcess/tenant
+=== RUN   TestConsoleSharedResourcesActualHTTP/multi_key
+=== RUN   TestConsoleClockQueuedDeadlineInProcess/models
+=== CONT  TestEmbeddingsRotationNonResetInProcess
+=== NAME  TestConsoleSharedResourcesActualHTTP/multi_key
+    console_resource_matrix_test.go:205: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+=== RUN   TestConsoleSharedResourcesActualHTTP/old_new_generation
+=== RUN   TestConsoleClockQueuedDeadlineInProcess/invitation
+=== NAME  TestConsoleSharedResourcesActualHTTP/old_new_generation
+    console_resource_matrix_test.go:205: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+=== NAME  TestMeteringMonthWindowInProcess/tenant
+    metering_regression_test.go:757: METERING_SNAPSHOT {"budget_remaining_micro_usd":"9986","dispatches":2,"effective_utc":"2026-10-01T00:01:00Z","limits":{"budget_micro_usd":10000,"calls":2,"concurrency":null,"hard":true,"revision":2,"rpm":null,"tpm":10000},"period":"2026-10","phase":"month_exact","scope":"tenants/rl9nFyyMc0cvL-MIF-x_zg","usage":{"calls":2,"rpm":2,"tpm":14,"concurrency":0,"fee_micro_usd":"14","reserved_micro_usd":"0","pending":0},"window_source":"committed Store.now test seam; not an API minute field","window_utc":"2026-10-01T00:01"}
+--- FAIL: TestConsoleSharedResourcesActualHTTP (2.94s)
+    --- FAIL: TestConsoleSharedResourcesActualHTTP/multi_key (1.49s)
+    --- FAIL: TestConsoleSharedResourcesActualHTTP/old_new_generation (1.45s)
+=== CONT  TestVideoFailureMappingRestartAndPollSemantics
+=== NAME  TestMeteringMonthWindowInProcess/tenant
+    metering_regression_test.go:757: METERING_SNAPSHOT {"budget_remaining_micro_usd":null,"dispatches":2,"effective_utc":"2026-10-01T00:01:00Z","limits":{"budget_micro_usd":null,"calls":null,"concurrency":null,"hard":true,"revision":1,"rpm":null,"tpm":null},"period":"2026-10","phase":"month_exact","scope":"tenants/rl9nFyyMc0cvL-MIF-x_zg/keys/0S7oDvO-R_aLph7-bbKRjA","usage":{"calls":2,"rpm":2,"tpm":14,"concurrency":0,"fee_micro_usd":"14","reserved_micro_usd":"0","pending":0},"window_source":"committed Store.now test seam; not an API minute field","window_utc":"2026-10-01T00:01"}
+    metering_regression_test.go:758: METERING_REJECT request_id=OHgzt4tti3wjwTpsfGCb-Q status=429 code=tenant_calls_exceeded dispatch_delta=0
+    metering_regression_test.go:765: METERING_SNAPSHOT {"budget_remaining_micro_usd":"9993","dispatches":3,"effective_utc":"2026-11-01T00:02:00Z","limits":{"budget_micro_usd":10000,"calls":2,"concurrency":null,"hard":true,"revision":2,"rpm":null,"tpm":10000},"period":"2026-11","phase":"new_month_reset","scope":"tenants/rl9nFyyMc0cvL-MIF-x_zg","usage":{"calls":1,"rpm":1,"tpm":7,"concurrency":0,"fee_micro_usd":"7","reserved_micro_usd":"0","pending":0},"window_source":"committed Store.now test seam; not an API minute field","window_utc":"2026-11-01T00:02"}
+    metering_regression_test.go:765: METERING_SNAPSHOT {"budget_remaining_micro_usd":null,"dispatches":3,"effective_utc":"2026-11-01T00:02:00Z","limits":{"budget_micro_usd":null,"calls":null,"concurrency":null,"hard":true,"revision":1,"rpm":null,"tpm":null},"period":"2026-11","phase":"new_month_reset","scope":"tenants/rl9nFyyMc0cvL-MIF-x_zg/keys/0S7oDvO-R_aLph7-bbKRjA","usage":{"calls":1,"rpm":1,"tpm":7,"concurrency":0,"fee_micro_usd":"7","reserved_micro_usd":"0","pending":0},"window_source":"committed Store.now test seam; not an API minute field","window_utc":"2026-11-01T00:02"}
+=== NAME  TestEmbeddingsRotationNonResetInProcess
+    embeddings_test.go:1041: VECTOR_REJECT request_id=Kp5wjddseVg0BCgfMn-z5w status=429 code=key_rpm_exceeded dispatch_delta=0
+=== NAME  TestMeteringMonthWindowInProcess/tenant
+    metering_regression_test.go:769: METERING_SNAPSHOT {"budget_remaining_micro_usd":"9986","dispatches":4,"effective_utc":"2026-11-01T00:02:00Z","limits":{"budget_micro_usd":10000,"calls":2,"concurrency":null,"hard":true,"revision":2,"rpm":null,"tpm":10000},"period":"2026-11","phase":"new_month_exact","scope":"tenants/rl9nFyyMc0cvL-MIF-x_zg","usage":{"calls":2,"rpm":2,"tpm":14,"concurrency":0,"fee_micro_usd":"14","reserved_micro_usd":"0","pending":0},"window_source":"committed Store.now test seam; not an API minute field","window_utc":"2026-11-01T00:02"}
+    metering_regression_test.go:769: METERING_SNAPSHOT {"budget_remaining_micro_usd":null,"dispatches":4,"effective_utc":"2026-11-01T00:02:00Z","limits":{"budget_micro_usd":null,"calls":null,"concurrency":null,"hard":true,"revision":1,"rpm":null,"tpm":null},"period":"2026-11","phase":"new_month_exact","scope":"tenants/rl9nFyyMc0cvL-MIF-x_zg/keys/0S7oDvO-R_aLph7-bbKRjA","usage":{"calls":2,"rpm":2,"tpm":14,"concurrency":0,"fee_micro_usd":"14","reserved_micro_usd":"0","pending":0},"window_source":"committed Store.now test seam; not an API minute field","window_utc":"2026-11-01T00:02"}
+=== NAME  TestEmbeddingsRotationNonResetInProcess
+    embeddings_test.go:1058: VECTOR_ROTATION generations=2 shared_window=2 both_generations_rejected=true real_http=false
+--- PASS: TestEmbeddingsRotationNonResetInProcess (2.97s)
+=== CONT  TestVideoWorkerShutdownInterruptKeepsState
+=== NAME  TestMeteringMonthWindowInProcess/tenant
+    metering_regression_test.go:771: METERING_REJECT request_id=-iOSmTP8xZ0DuG2ixJemOQ status=429 code=tenant_calls_exceeded dispatch_delta=0
+    metering_regression_test.go:772: METERING_MONTH scope=tenant re-armed_after_month_rollover real_http=false
+=== RUN   TestMeteringMonthWindowInProcess/key
+--- PASS: TestConsoleClockQueuedDeadlineInProcess (6.11s)
+    --- PASS: TestConsoleClockQueuedDeadlineInProcess/models (2.92s)
+    --- PASS: TestConsoleClockQueuedDeadlineInProcess/invitation (3.19s)
+=== CONT  TestVideoMultipartContract
+=== NAME  TestMeteringMonthWindowInProcess/key
+    metering_regression_test.go:757: METERING_SNAPSHOT {"budget_remaining_micro_usd":"9986","dispatches":2,"effective_utc":"2026-10-01T00:01:00Z","limits":{"budget_micro_usd":10000,"calls":null,"concurrency":null,"hard":true,"revision":1,"rpm":null,"tpm":10000},"period":"2026-10","phase":"month_exact","scope":"tenants/3gz2Mzqf1jjH936mR7_tUQ","usage":{"calls":2,"rpm":2,"tpm":14,"concurrency":0,"fee_micro_usd":"14","reserved_micro_usd":"0","pending":0},"window_source":"committed Store.now test seam; not an API minute field","window_utc":"2026-10-01T00:01"}
+    metering_regression_test.go:757: METERING_SNAPSHOT {"budget_remaining_micro_usd":null,"dispatches":2,"effective_utc":"2026-10-01T00:01:00Z","limits":{"budget_micro_usd":null,"calls":2,"concurrency":null,"hard":true,"revision":2,"rpm":null,"tpm":10000},"period":"2026-10","phase":"month_exact","scope":"tenants/3gz2Mzqf1jjH936mR7_tUQ/keys/1oOIAiqJJFqx6NFOTEL8rA","usage":{"calls":2,"rpm":2,"tpm":14,"concurrency":0,"fee_micro_usd":"14","reserved_micro_usd":"0","pending":0},"window_source":"committed Store.now test seam; not an API minute field","window_utc":"2026-10-01T00:01"}
+    metering_regression_test.go:758: METERING_REJECT request_id=RTppBp00U7O1qdSsfGjjBw status=429 code=key_calls_exceeded dispatch_delta=0
+    metering_regression_test.go:765: METERING_SNAPSHOT {"budget_remaining_micro_usd":"9993","dispatches":3,"effective_utc":"2026-11-01T00:02:00Z","limits":{"budget_micro_usd":10000,"calls":null,"concurrency":null,"hard":true,"revision":1,"rpm":null,"tpm":10000},"period":"2026-11","phase":"new_month_reset","scope":"tenants/3gz2Mzqf1jjH936mR7_tUQ","usage":{"calls":1,"rpm":1,"tpm":7,"concurrency":0,"fee_micro_usd":"7","reserved_micro_usd":"0","pending":0},"window_source":"committed Store.now test seam; not an API minute field","window_utc":"2026-11-01T00:02"}
+    metering_regression_test.go:765: METERING_SNAPSHOT {"budget_remaining_micro_usd":null,"dispatches":3,"effective_utc":"2026-11-01T00:02:00Z","limits":{"budget_micro_usd":null,"calls":2,"concurrency":null,"hard":true,"revision":2,"rpm":null,"tpm":10000},"period":"2026-11","phase":"new_month_reset","scope":"tenants/3gz2Mzqf1jjH936mR7_tUQ/keys/1oOIAiqJJFqx6NFOTEL8rA","usage":{"calls":1,"rpm":1,"tpm":7,"concurrency":0,"fee_micro_usd":"7","reserved_micro_usd":"0","pending":0},"window_source":"committed Store.now test seam; not an API minute field","window_utc":"2026-11-01T00:02"}
+--- PASS: TestVideoWorkerShutdownInterruptKeepsState (3.17s)
+=== CONT  TestVideoCreateSurvivesClientDisconnect
+=== NAME  TestMeteringMonthWindowInProcess/key
+    metering_regression_test.go:769: METERING_SNAPSHOT {"budget_remaining_micro_usd":"9986","dispatches":4,"effective_utc":"2026-11-01T00:02:00Z","limits":{"budget_micro_usd":10000,"calls":null,"concurrency":null,"hard":true,"revision":1,"rpm":null,"tpm":10000},"period":"2026-11","phase":"new_month_exact","scope":"tenants/3gz2Mzqf1jjH936mR7_tUQ","usage":{"calls":2,"rpm":2,"tpm":14,"concurrency":0,"fee_micro_usd":"14","reserved_micro_usd":"0","pending":0},"window_source":"committed Store.now test seam; not an API minute field","window_utc":"2026-11-01T00:02"}
+    metering_regression_test.go:769: METERING_SNAPSHOT {"budget_remaining_micro_usd":null,"dispatches":4,"effective_utc":"2026-11-01T00:02:00Z","limits":{"budget_micro_usd":null,"calls":2,"concurrency":null,"hard":true,"revision":2,"rpm":null,"tpm":10000},"period":"2026-11","phase":"new_month_exact","scope":"tenants/3gz2Mzqf1jjH936mR7_tUQ/keys/1oOIAiqJJFqx6NFOTEL8rA","usage":{"calls":2,"rpm":2,"tpm":14,"concurrency":0,"fee_micro_usd":"14","reserved_micro_usd":"0","pending":0},"window_source":"committed Store.now test seam; not an API minute field","window_utc":"2026-11-01T00:02"}
+    metering_regression_test.go:771: METERING_REJECT request_id=zbNgxvoL0TX0yrgfTPtOkg status=429 code=key_calls_exceeded dispatch_delta=0
+    metering_regression_test.go:772: METERING_MONTH scope=key re-armed_after_month_rollover real_http=false
+--- PASS: TestMeteringMonthWindowInProcess (6.19s)
+    --- PASS: TestMeteringMonthWindowInProcess/tenant (2.98s)
+    --- PASS: TestMeteringMonthWindowInProcess/key (3.22s)
+=== CONT  TestVideoTenantIsolation
+--- PASS: TestVideoFailureMappingRestartAndPollSemantics (5.29s)
+=== CONT  TestVideoFirstFrameJourneyAndInputValidation
+--- PASS: TestVideoCreateSurvivesClientDisconnect (4.10s)
+=== CONT  TestVideoTextJourneyIdempotencyArtifactAndFees
+--- PASS: TestVideoMultipartContract (5.21s)
+=== CONT  TestVideoSchemaSixMigrationConservesData
+--- PASS: TestVideoFirstFrameJourneyAndInputValidation (4.58s)
+=== CONT  TestVideoSchemaFiveGates
+--- PASS: TestVideoSchemaSixMigrationConservesData (2.17s)
+=== CONT  TestVideoFreshInstallAndKindGates
+--- PASS: TestVideoTextJourneyIdempotencyArtifactAndFees (4.24s)
+=== CONT  TestMeteringCancellationActualHTTP
+--- PASS: TestVideoTenantIsolation (8.32s)
+=== CONT  TestMeteringCancellationInProcess
+=== NAME  TestMeteringCancellationActualHTTP
+    metering_regression_test.go:644: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+--- FAIL: TestMeteringCancellationActualHTTP (2.12s)
+=== CONT  TestStorageFailClosed
+=== RUN   TestStorageFailClosed/start
+--- PASS: TestVideoSchemaFiveGates (4.24s)
+=== CONT  TestInstallationRecovery
+--- PASS: TestVideoFreshInstallAndKindGates (4.30s)
+=== CONT  TestRoutingBoundedAndStop
+=== NAME  TestStorageFailClosed/start
+    relay_test.go:658: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+=== RUN   TestStorageFailClosed/finish
+=== NAME  TestMeteringCancellationInProcess
+    metering_regression_test.go:687: METERING_SNAPSHOT {"budget_remaining_micro_usd":"9800","dispatches":1,"effective_utc":"2026-10-01T00:01:00Z","limits":{"budget_micro_usd":10000,"calls":null,"concurrency":null,"hard":true,"revision":1,"rpm":null,"tpm":10000},"period":"2026-10","phase":"sse_before_cancel","scope":"tenants/QV9py_g5o4SY5Mr1uHY3Sw","usage":{"calls":1,"rpm":1,"tpm":200,"concurrency":1,"fee_micro_usd":"0","reserved_micro_usd":"200","pending":0},"window_source":"committed Store.now test seam; not an API minute field","window_utc":"2026-10-01T00:01"}
+    metering_regression_test.go:687: METERING_SNAPSHOT {"budget_remaining_micro_usd":null,"dispatches":1,"effective_utc":"2026-10-01T00:01:00Z","limits":{"budget_micro_usd":null,"calls":null,"concurrency":null,"hard":true,"revision":1,"rpm":null,"tpm":null},"period":"2026-10","phase":"sse_before_cancel","scope":"tenants/QV9py_g5o4SY5Mr1uHY3Sw/keys/NbKr9i9Qy1yoDsSq_6m7jA","usage":{"calls":1,"rpm":1,"tpm":200,"concurrency":1,"fee_micro_usd":"0","reserved_micro_usd":"200","pending":0},"window_source":"committed Store.now test seam; not an API minute field","window_utc":"2026-10-01T00:01"}
+    metering_regression_test.go:713: METERING_SNAPSHOT {"budget_remaining_micro_usd":"9800","dispatches":1,"effective_utc":"2026-10-01T00:01:00Z","limits":{"budget_micro_usd":10000,"calls":null,"concurrency":null,"hard":true,"revision":1,"rpm":null,"tpm":10000},"period":"2026-10","phase":"sse_cancel_unknown","scope":"tenants/QV9py_g5o4SY5Mr1uHY3Sw","usage":{"calls":1,"rpm":1,"tpm":200,"concurrency":0,"fee_micro_usd":"0","reserved_micro_usd":"200","pending":1},"window_source":"committed Store.now test seam; not an API minute field","window_utc":"2026-10-01T00:01"}
+    metering_regression_test.go:713: METERING_SNAPSHOT {"budget_remaining_micro_usd":null,"dispatches":1,"effective_utc":"2026-10-01T00:01:00Z","limits":{"budget_micro_usd":null,"calls":null,"concurrency":null,"hard":true,"revision":1,"rpm":null,"tpm":null},"period":"2026-10","phase":"sse_cancel_unknown","scope":"tenants/QV9py_g5o4SY5Mr1uHY3Sw/keys/NbKr9i9Qy1yoDsSq_6m7jA","usage":{"calls":1,"rpm":1,"tpm":200,"concurrency":0,"fee_micro_usd":"0","reserved_micro_usd":"200","pending":1},"window_source":"committed Store.now test seam; not an API minute field","window_utc":"2026-10-01T00:01"}
+    metering_regression_test.go:718: METERING_SNAPSHOT {"budget_remaining_micro_usd":"9800","dispatches":1,"effective_utc":"2026-10-01T00:02:00Z","limits":{"budget_micro_usd":10000,"calls":null,"concurrency":null,"hard":true,"revision":1,"rpm":null,"tpm":10000},"period":"2026-10","phase":"cancel_next_minute","scope":"tenants/QV9py_g5o4SY5Mr1uHY3Sw","usage":{"calls":1,"rpm":0,"tpm":200,"concurrency":0,"fee_micro_usd":"0","reserved_micro_usd":"200","pending":1},"window_source":"committed Store.now test seam; not an API minute field","window_utc":"2026-10-01T00:02"}
+    metering_regression_test.go:718: METERING_SNAPSHOT {"budget_remaining_micro_usd":null,"dispatches":1,"effective_utc":"2026-10-01T00:02:00Z","limits":{"budget_micro_usd":null,"calls":null,"concurrency":null,"hard":true,"revision":1,"rpm":null,"tpm":null},"period":"2026-10","phase":"cancel_next_minute","scope":"tenants/QV9py_g5o4SY5Mr1uHY3Sw/keys/NbKr9i9Qy1yoDsSq_6m7jA","usage":{"calls":1,"rpm":0,"tpm":200,"concurrency":0,"fee_micro_usd":"0","reserved_micro_usd":"200","pending":1},"window_source":"committed Store.now test seam; not an API minute field","window_utc":"2026-10-01T00:02"}
+    metering_regression_test.go:719: METERING_CANCEL request_id=uKxvmytp5GnJ7mP5q05mew first_output_observed=false upstream_prefix_written=true upstream_context_canceled=true attempts=1 real_http=false
+--- PASS: TestMeteringCancellationInProcess (4.34s)
+=== CONT  TestRoutingSelectionAndEvidence
+=== NAME  TestStorageFailClosed/finish
+    relay_test.go:658: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+=== RUN   TestStorageFailClosed/stream_finish
+    relay_test.go:658: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+=== CONT  TestConsolePauseUsageActualHTTP
+--- FAIL: TestStorageFailClosed (6.48s)
+    --- FAIL: TestStorageFailClosed/start (2.20s)
+    --- FAIL: TestStorageFailClosed/finish (2.10s)
+    --- FAIL: TestStorageFailClosed/stream_finish (2.17s)
+--- PASS: TestRoutingSelectionAndEvidence (4.32s)
+=== CONT  TestMeteringTimeoutInProcess
+=== NAME  TestConsolePauseUsageActualHTTP
+    console_contract_test.go:471: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+--- FAIL: TestConsolePauseUsageActualHTTP (2.12s)
+=== CONT  TestSSEBarrierAndUsage
+--- PASS: TestInstallationRecovery (8.44s)
+=== CONT  TestMeteringUndispatchedInProcess
+--- PASS: TestRoutingBoundedAndStop (8.48s)
+=== CONT  TestTransparentParametersAndLocalReject
+=== NAME  TestSSEBarrierAndUsage
+    relay_test.go:478: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+--- FAIL: TestSSEBarrierAndUsage (2.14s)
+=== CONT  TestMeteringTimeoutActualHTTP
+=== NAME  TestTransparentParametersAndLocalReject
+    relay_test.go:449: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+--- FAIL: TestTransparentParametersAndLocalReject (1.97s)
+=== CONT  TestConsoleSharedResourcesInProcess
+=== RUN   TestConsoleSharedResourcesInProcess/multi_key
+=== NAME  TestMeteringTimeoutActualHTTP
+    metering_regression_test.go:602: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+--- FAIL: TestMeteringTimeoutActualHTTP (1.75s)
+=== CONT  TestConsolePeopleScopeInProcess
+=== NAME  TestMeteringUndispatchedInProcess
+    metering_regression_test.go:570: METERING_SNAPSHOT {"budget_remaining_micro_usd":"9800","dispatches":0,"effective_utc":"2026-10-01T00:01:00Z","limits":{"budget_micro_usd":10000,"calls":null,"concurrency":null,"hard":true,"revision":1,"rpm":null,"tpm":10000},"period":"2026-10","phase":"admitted_before_dispatch","scope":"tenants/tVonlfV-UcjOLDQFW31z6Q","usage":{"calls":1,"rpm":1,"tpm":200,"concurrency":1,"fee_micro_usd":"0","reserved_micro_usd":"200","pending":0},"window_source":"committed Store.now test seam; not an API minute field","window_utc":"2026-10-01T00:01"}
+    metering_regression_test.go:570: METERING_SNAPSHOT {"budget_remaining_micro_usd":null,"dispatches":0,"effective_utc":"2026-10-01T00:01:00Z","limits":{"budget_micro_usd":null,"calls":null,"concurrency":null,"hard":true,"revision":1,"rpm":null,"tpm":null},"period":"2026-10","phase":"admitted_before_dispatch","scope":"tenants/tVonlfV-UcjOLDQFW31z6Q/keys/eGZqV5TAKExBv6iHvcdXLg","usage":{"calls":1,"rpm":1,"tpm":200,"concurrency":1,"fee_micro_usd":"0","reserved_micro_usd":"200","pending":0},"window_source":"committed Store.now test seam; not an API minute field","window_utc":"2026-10-01T00:01"}
+    metering_regression_test.go:579: METERING_SNAPSHOT {"budget_remaining_micro_usd":"10000","dispatches":0,"effective_utc":"2026-10-01T00:01:00Z","limits":{"budget_micro_usd":10000,"calls":null,"concurrency":null,"hard":true,"revision":1,"rpm":null,"tpm":10000},"period":"2026-10","phase":"undispatched_settled","scope":"tenants/tVonlfV-UcjOLDQFW31z6Q","usage":{"calls":1,"rpm":1,"tpm":0,"concurrency":0,"fee_micro_usd":"0","reserved_micro_usd":"0","pending":0},"window_source":"committed Store.now test seam; not an API minute field","window_utc":"2026-10-01T00:01"}
+    metering_regression_test.go:579: METERING_SNAPSHOT {"budget_remaining_micro_usd":null,"dispatches":0,"effective_utc":"2026-10-01T00:01:00Z","limits":{"budget_micro_usd":null,"calls":null,"concurrency":null,"hard":true,"revision":1,"rpm":null,"tpm":null},"period":"2026-10","phase":"undispatched_settled","scope":"tenants/tVonlfV-UcjOLDQFW31z6Q/keys/eGZqV5TAKExBv6iHvcdXLg","usage":{"calls":1,"rpm":1,"tpm":0,"concurrency":0,"fee_micro_usd":"0","reserved_micro_usd":"0","pending":0},"window_source":"committed Store.now test seam; not an API minute field","window_utc":"2026-10-01T00:01"}
+    metering_regression_test.go:584: METERING_SNAPSHOT {"budget_remaining_micro_usd":"10000","dispatches":0,"effective_utc":"2026-10-01T00:01:00Z","limits":{"budget_micro_usd":10000,"calls":null,"concurrency":null,"hard":true,"revision":1,"rpm":null,"tpm":10000},"period":"2026-10","phase":"late_finish_no_second_release","scope":"tenants/tVonlfV-UcjOLDQFW31z6Q","usage":{"calls":1,"rpm":1,"tpm":0,"concurrency":0,"fee_micro_usd":"0","reserved_micro_usd":"0","pending":0},"window_source":"committed Store.now test seam; not an API minute field","window_utc":"2026-10-01T00:01"}
+    metering_regression_test.go:584: METERING_SNAPSHOT {"budget_remaining_micro_usd":null,"dispatches":0,"effective_utc":"2026-10-01T00:01:00Z","limits":{"budget_micro_usd":null,"calls":null,"concurrency":null,"hard":true,"revision":1,"rpm":null,"tpm":null},"period":"2026-10","phase":"late_finish_no_second_release","scope":"tenants/tVonlfV-UcjOLDQFW31z6Q/keys/eGZqV5TAKExBv6iHvcdXLg","usage":{"calls":1,"rpm":1,"tpm":0,"concurrency":0,"fee_micro_usd":"0","reserved_micro_usd":"0","pending":0},"window_source":"committed Store.now test seam; not an API minute field","window_utc":"2026-10-01T00:01"}
+    metering_regression_test.go:589: METERING_UNDISPATCHED request_id=hYYyhKmI4mTF54Pe7jnPwg calls=1 rpm=1 tpm=0 concurrency=0 fee=0 pending=0 attempts=0 layer=admission_dispatch_contract_not_http
+--- PASS: TestMeteringUndispatchedInProcess (3.86s)
+=== CONT  TestConsoleAccountingInProcess
+=== NAME  TestMeteringTimeoutInProcess
+    metering_regression_test.go:610: METERING_SNAPSHOT {"budget_remaining_micro_usd":"9800","dispatches":1,"effective_utc":"2026-10-01T00:01:00Z","limits":{"budget_micro_usd":10000,"calls":null,"concurrency":null,"hard":true,"revision":1,"rpm":null,"tpm":10000},"period":"2026-10","phase":"post_dispatch_timeout","scope":"tenants/AdtZyBmZ6FSQnak5983X8g","usage":{"calls":1,"rpm":1,"tpm":200,"concurrency":0,"fee_micro_usd":"0","reserved_micro_usd":"200","pending":1},"window_source":"committed Store.now test seam; not an API minute field","window_utc":"2026-10-01T00:01"}
+    metering_regression_test.go:610: METERING_SNAPSHOT {"budget_remaining_micro_usd":null,"dispatches":1,"effective_utc":"2026-10-01T00:01:00Z","limits":{"budget_micro_usd":null,"calls":null,"concurrency":null,"hard":true,"revision":1,"rpm":null,"tpm":null},"period":"2026-10","phase":"post_dispatch_timeout","scope":"tenants/AdtZyBmZ6FSQnak5983X8g/keys/hrria5mfWDdW-9JaXpVByw","usage":{"calls":1,"rpm":1,"tpm":200,"concurrency":0,"fee_micro_usd":"0","reserved_micro_usd":"200","pending":1},"window_source":"committed Store.now test seam; not an API minute field","window_utc":"2026-10-01T00:01"}
+    metering_regression_test.go:615: METERING_TIMEOUT request_id=oVxEz2RFWXRa8ML35RpH2w status=504 attempts=1 rpm_retained=1 unknown_tokens=200 real_http=false
+--- PASS: TestMeteringTimeoutInProcess (6.24s)
+=== CONT  TestSourceAndLoginLimits
+=== NAME  TestConsoleSharedResourcesInProcess/multi_key
+    console_resource_matrix_test.go:305: scope=multi_key contenders=8 accepted=2 denied=6 other_tenant=1 real_http=false
+=== RUN   TestConsoleSharedResourcesInProcess/old_new_generation
+--- PASS: TestConsoleAccountingInProcess (3.70s)
+=== CONT  TestMeteringBoundViolationInProcess
+=== NAME  TestConsoleSharedResourcesInProcess/old_new_generation
+    console_resource_matrix_test.go:305: scope=old_new_generation contenders=8 accepted=2 denied=6 other_tenant=1 real_http=false
+=== CONT  TestConsoleActualHTTPQuotaBillingAndSSE
+--- PASS: TestConsoleSharedResourcesInProcess (7.46s)
+    --- PASS: TestConsoleSharedResourcesInProcess/multi_key (3.72s)
+    --- PASS: TestConsoleSharedResourcesInProcess/old_new_generation (3.74s)
+=== NAME  TestMeteringBoundViolationInProcess
+    metering_regression_test.go:540: METERING_SNAPSHOT {"budget_remaining_micro_usd":"9896","dispatches":1,"effective_utc":"2026-10-01T00:01:00Z","limits":{"budget_micro_usd":10000,"calls":null,"concurrency":null,"hard":true,"revision":1,"rpm":null,"tpm":10000},"period":"2026-10","phase":"reported_bound_violation","scope":"tenants/pLlEy13PO7ByhsCLvOXHLA","usage":{"calls":1,"rpm":1,"tpm":104,"concurrency":0,"fee_micro_usd":"104","reserved_micro_usd":"0","pending":0},"window_source":"committed Store.now test seam; not an API minute field","window_utc":"2026-10-01T00:01"}
+    metering_regression_test.go:540: METERING_SNAPSHOT {"budget_remaining_micro_usd":null,"dispatches":1,"effective_utc":"2026-10-01T00:01:00Z","limits":{"budget_micro_usd":null,"calls":null,"concurrency":null,"hard":true,"revision":1,"rpm":null,"tpm":null},"period":"2026-10","phase":"reported_bound_violation","scope":"tenants/pLlEy13PO7ByhsCLvOXHLA/keys/499B_7ouNwtSa48eiNBJGg","usage":{"calls":1,"rpm":1,"tpm":104,"concurrency":0,"fee_micro_usd":"104","reserved_micro_usd":"0","pending":0},"window_source":"committed Store.now test seam; not an API minute field","window_utc":"2026-10-01T00:01"}
+    metering_regression_test.go:541: METERING_REJECT request_id=LgPXGWthy1JB5FOjNd-sNw status=503 code=trusted_bound_required dispatch_delta=0
+    metering_regression_test.go:542: METERING_BOUND violated_output=101 configured_output=100 next_request_dispatch_delta=0 real_http=false
+--- PASS: TestMeteringBoundViolationInProcess (3.71s)
+=== CONT  TestModelFavoritesScopeIsolationAndRevocation
+=== NAME  TestConsoleActualHTTPQuotaBillingAndSSE
+    console_http_test.go:50: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+--- FAIL: TestConsoleActualHTTPQuotaBillingAndSSE (1.83s)
+=== CONT  TestConsoleReviewZeroSoftBudgetInProcess
+=== RUN   TestConsoleReviewZeroSoftBudgetInProcess/tenant
+=== RUN   TestConsoleReviewZeroSoftBudgetInProcess/key
+--- PASS: TestConsolePeopleScopeInProcess (14.45s)
+=== CONT  TestConsoleResourceDimensionsActualHTTP
+--- PASS: TestModelFavoritesScopeIsolationAndRevocation (7.23s)
+=== CONT  TestConsolePauseUsageInProcess
+--- PASS: TestConsoleReviewZeroSoftBudgetInProcess (7.33s)
+    --- PASS: TestConsoleReviewZeroSoftBudgetInProcess/tenant (3.66s)
+    --- PASS: TestConsoleReviewZeroSoftBudgetInProcess/key (3.67s)
+=== CONT  TestEmbeddingsAuthorizationInProcess
+=== NAME  TestConsoleResourceDimensionsActualHTTP
+    console_contract_test.go:379: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+--- FAIL: TestConsoleResourceDimensionsActualHTTP (1.86s)
+=== CONT  TestConsoleGovernanceInProcess
+--- PASS: TestConsolePauseUsageInProcess (3.66s)
+=== CONT  TestConsoleEvidenceConfigurationRace
+--- PASS: TestEmbeddingsAuthorizationInProcess (3.60s)
+=== CONT  TestEmbeddingsKeyIsolationInProcess
+2026/12/02 06:05:07 effective_clock_rollback: UTC high water retained; verify host time synchronization; do not reset database windows
+--- PASS: TestConsoleGovernanceInProcess (3.67s)
+=== CONT  TestEmbeddingsBoundedInProcess
+--- PASS: TestSourceAndLoginLimits (19.85s)
+=== CONT  TestMeteringCompetitionActualHTTP
+=== RUN   TestMeteringCompetitionActualHTTP/multi_key/rpm
+    metering_regression_test.go:399: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+=== RUN   TestMeteringCompetitionActualHTTP/multi_key/tpm
+--- PASS: TestConsoleEvidenceConfigurationRace (3.62s)
+=== CONT  TestConsoleOverviewAndExactRecords
+=== NAME  TestEmbeddingsKeyIsolationInProcess
+    embeddings_test.go:961: VECTOR_REJECT request_id=OncVfR_yzFctrbaMVG-oeQ status=429 code=key_rpm_exceeded dispatch_delta=0
+    embeddings_test.go:995: VECTOR_KEY_ISOLATION keys=2 pool=2 independent_tenant=1 real_http=false
+--- PASS: TestEmbeddingsKeyIsolationInProcess (3.62s)
+=== CONT  TestConsoleResourceDimensionsInProcess
+--- PASS: TestEmbeddingsBoundedInProcess (3.62s)
+=== CONT  TestConsoleSummariesActualHTTP
+=== NAME  TestMeteringCompetitionActualHTTP/multi_key/tpm
+    metering_regression_test.go:399: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+=== RUN   TestMeteringCompetitionActualHTTP/old_new_generation/rpm
+=== NAME  TestConsoleSummariesActualHTTP
+    console_summaries_test.go:19: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+--- FAIL: TestConsoleSummariesActualHTTP (1.79s)
+=== CONT  TestEmbeddingsCompetitionInProcess
+=== NAME  TestMeteringCompetitionActualHTTP/old_new_generation/rpm
+    metering_regression_test.go:399: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+=== RUN   TestMeteringCompetitionActualHTTP/old_new_generation/tpm
+=== CONT  TestEmbeddingsLedgerInProcess
+--- PASS: TestConsoleOverviewAndExactRecords (3.62s)
+--- PASS: TestConsoleResourceDimensionsInProcess (3.66s)
+=== CONT  TestMeteringCompetitionInProcess
+=== RUN   TestMeteringCompetitionInProcess/multi_key/rpm
+=== NAME  TestMeteringCompetitionActualHTTP/old_new_generation/tpm
+    metering_regression_test.go:399: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+--- FAIL: TestMeteringCompetitionActualHTTP (7.19s)
+    --- FAIL: TestMeteringCompetitionActualHTTP/multi_key/rpm (1.80s)
+    --- FAIL: TestMeteringCompetitionActualHTTP/multi_key/tpm (1.78s)
+    --- FAIL: TestMeteringCompetitionActualHTTP/old_new_generation/rpm (1.81s)
+    --- FAIL: TestMeteringCompetitionActualHTTP/old_new_generation/tpm (1.79s)
+=== CONT  TestEmbeddingsRejectsInProcess
+=== NAME  TestEmbeddingsCompetitionInProcess
+    embeddings_test.go:929: VECTOR_COMPETITION contenders=8 accepted=1 denied=7 settled=3 real_http=false
+--- PASS: TestEmbeddingsCompetitionInProcess (3.66s)
+=== CONT  TestMeteringSafetyActualHTTP
+=== RUN   TestMeteringSafetyActualHTTP/tenant_tpm
+--- PASS: TestEmbeddingsLedgerInProcess (3.60s)
+=== CONT  TestConsoleReviewClockRollbackActualHTTP
+=== NAME  TestMeteringCompetitionInProcess/multi_key/rpm
+    metering_regression_test.go:431: METERING_SNAPSHOT {"budget_remaining_micro_usd":null,"dispatches":1,"effective_utc":"2026-10-01T00:01:00Z","limits":{"budget_micro_usd":null,"calls":null,"concurrency":null,"hard":true,"revision":2,"rpm":2,"tpm":10000},"period":"2026-10","phase":"rotation_limit_conservation","scope":"tenants/EXKwNoQ_gUArNzKYJv0AKg","usage":{"calls":1,"rpm":1,"tpm":7,"concurrency":0,"fee_micro_usd":"7","reserved_micro_usd":"0","pending":0},"window_source":"committed Store.now test seam; not an API minute field","window_utc":"2026-10-01T00:01"}
+    metering_regression_test.go:431: METERING_SNAPSHOT {"budget_remaining_micro_usd":null,"dispatches":1,"effective_utc":"2026-10-01T00:01:00Z","limits":{"budget_micro_usd":null,"calls":null,"concurrency":null,"hard":true,"revision":1,"rpm":null,"tpm":null},"period":"2026-10","phase":"rotation_limit_conservation","scope":"tenants/EXKwNoQ_gUArNzKYJv0AKg/keys/2JyaT5-7yJw6CyeEJWh6mw","usage":{"calls":1,"rpm":1,"tpm":7,"concurrency":0,"fee_micro_usd":"7","reserved_micro_usd":"0","pending":0},"window_source":"committed Store.now test seam; not an API minute field","window_utc":"2026-10-01T00:01"}
+    metering_regression_test.go:473: METERING_SNAPSHOT {"budget_remaining_micro_usd":null,"dispatches":2,"effective_utc":"2026-10-01T00:01:00Z","limits":{"budget_micro_usd":null,"calls":null,"concurrency":null,"hard":true,"revision":2,"rpm":2,"tpm":10000},"period":"2026-10","phase":"contenders_blocked","scope":"tenants/EXKwNoQ_gUArNzKYJv0AKg","usage":{"calls":2,"rpm":2,"tpm":207,"concurrency":1,"fee_micro_usd":"7","reserved_micro_usd":"200","pending":0},"window_source":"committed Store.now test seam; not an API minute field","window_utc":"2026-10-01T00:01"}
+    metering_regression_test.go:481: METERING_SNAPSHOT {"budget_remaining_micro_usd":null,"dispatches":2,"effective_utc":"2026-10-01T00:01:00Z","limits":{"budget_micro_usd":null,"calls":null,"concurrency":null,"hard":true,"revision":1,"rpm":null,"tpm":null},"period":"2026-10","phase":"primary_key_blocked","scope":"tenants/EXKwNoQ_gUArNzKYJv0AKg/keys/2JyaT5-7yJw6CyeEJWh6mw","usage":{"calls":2,"rpm":2,"tpm":207,"concurrency":1,"fee_micro_usd":"7","reserved_micro_usd":"200","pending":0},"window_source":"committed Store.now test seam; not an API minute field","window_utc":"2026-10-01T00:01"}
+    metering_regression_test.go:482: METERING_SNAPSHOT {"budget_remaining_micro_usd":null,"dispatches":2,"effective_utc":"2026-10-01T00:01:00Z","limits":{"budget_micro_usd":null,"calls":null,"concurrency":null,"hard":true,"revision":1,"rpm":null,"tpm":null},"period":"2026-10","phase":"secondary_key_blocked","scope":"tenants/EXKwNoQ_gUArNzKYJv0AKg/keys/3q1OEAjq_wJDleFnas7kkg","usage":{"calls":0,"rpm":0,"tpm":0,"concurrency":0,"fee_micro_usd":"0","reserved_micro_usd":"0","pending":0},"window_source":"committed Store.now test seam; not an API minute field","window_utc":"2026-10-01T00:01"}
+    metering_regression_test.go:519: METERING_COMPETITION pool=multi_key dimension=rpm contenders=8 accepted=1 denied=7 independent_tenant=1 real_http=false
+=== RUN   TestMeteringCompetitionInProcess/multi_key/tpm
+=== NAME  TestMeteringSafetyActualHTTP/tenant_tpm
+    metering_regression_test.go:181: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+=== RUN   TestMeteringSafetyActualHTTP/key_tpm
+=== RUN   TestEmbeddingsRejectsInProcess/bad_json
+=== RUN   TestEmbeddingsRejectsInProcess/missing_model
+=== RUN   TestEmbeddingsRejectsInProcess/missing_input
+=== RUN   TestEmbeddingsRejectsInProcess/empty_string_input
+=== RUN   TestEmbeddingsRejectsInProcess/empty_array_input
+=== RUN   TestEmbeddingsRejectsInProcess/non_string_element
+=== RUN   TestEmbeddingsRejectsInProcess/token_array
+=== RUN   TestEmbeddingsRejectsInProcess/null_input
+=== RUN   TestEmbeddingsRejectsInProcess/dimensions_zero
+=== RUN   TestEmbeddingsRejectsInProcess/encoding_base64
+=== RUN   TestEmbeddingsRejectsInProcess/user_number
+=== RUN   TestEmbeddingsRejectsInProcess/chat_only_field
+=== RUN   TestEmbeddingsRejectsInProcess/stream_field
+--- PASS: TestEmbeddingsRejectsInProcess (3.66s)
+    --- PASS: TestEmbeddingsRejectsInProcess/bad_json (0.00s)
+    --- PASS: TestEmbeddingsRejectsInProcess/missing_model (0.00s)
+    --- PASS: TestEmbeddingsRejectsInProcess/missing_input (0.00s)
+    --- PASS: TestEmbeddingsRejectsInProcess/empty_string_input (0.00s)
+    --- PASS: TestEmbeddingsRejectsInProcess/empty_array_input (0.00s)
+    --- PASS: TestEmbeddingsRejectsInProcess/non_string_element (0.00s)
+    --- PASS: TestEmbeddingsRejectsInProcess/token_array (0.00s)
+    --- PASS: TestEmbeddingsRejectsInProcess/null_input (0.00s)
+    --- PASS: TestEmbeddingsRejectsInProcess/dimensions_zero (0.00s)
+    --- PASS: TestEmbeddingsRejectsInProcess/encoding_base64 (0.00s)
+    --- PASS: TestEmbeddingsRejectsInProcess/user_number (0.00s)
+    --- PASS: TestEmbeddingsRejectsInProcess/chat_only_field (0.00s)
+    --- PASS: TestEmbeddingsRejectsInProcess/stream_field (0.00s)
+=== CONT  TestConsoleRealHTTP
+=== NAME  TestConsoleReviewClockRollbackActualHTTP
+    console_review_regression_test.go:89: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+--- FAIL: TestConsoleReviewClockRollbackActualHTTP (1.92s)
+=== CONT  TestModelFavoritesContractAndIdempotency
+=== NAME  TestMeteringSafetyActualHTTP/key_tpm
+    metering_regression_test.go:181: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+=== RUN   TestMeteringSafetyActualHTTP/hard_budget
+=== NAME  TestConsoleRealHTTP
+    console_test.go:274: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+--- FAIL: TestConsoleRealHTTP (1.79s)
+=== CONT  TestConsoleGovernanceActualHTTP
+=== NAME  TestMeteringCompetitionInProcess/multi_key/tpm
+    metering_regression_test.go:431: METERING_SNAPSHOT {"budget_remaining_micro_usd":null,"dispatches":1,"effective_utc":"2026-10-01T00:01:00Z","limits":{"budget_micro_usd":null,"calls":null,"concurrency":null,"hard":true,"revision":2,"rpm":null,"tpm":207},"period":"2026-10","phase":"rotation_limit_conservation","scope":"tenants/mychUOZzTOtz2N0NoRAvvg","usage":{"calls":1,"rpm":1,"tpm":7,"concurrency":0,"fee_micro_usd":"7","reserved_micro_usd":"0","pending":0},"window_source":"committed Store.now test seam; not an API minute field","window_utc":"2026-10-01T00:01"}
+    metering_regression_test.go:431: METERING_SNAPSHOT {"budget_remaining_micro_usd":null,"dispatches":1,"effective_utc":"2026-10-01T00:01:00Z","limits":{"budget_micro_usd":null,"calls":null,"concurrency":null,"hard":true,"revision":1,"rpm":null,"tpm":null},"period":"2026-10","phase":"rotation_limit_conservation","scope":"tenants/mychUOZzTOtz2N0NoRAvvg/keys/lBuuQMsOBgiTkH6YEP08IA","usage":{"calls":1,"rpm":1,"tpm":7,"concurrency":0,"fee_micro_usd":"7","reserved_micro_usd":"0","pending":0},"window_source":"committed Store.now test seam; not an API minute field","window_utc":"2026-10-01T00:01"}
+    metering_regression_test.go:473: METERING_SNAPSHOT {"budget_remaining_micro_usd":null,"dispatches":2,"effective_utc":"2026-10-01T00:01:00Z","limits":{"budget_micro_usd":null,"calls":null,"concurrency":null,"hard":true,"revision":2,"rpm":null,"tpm":207},"period":"2026-10","phase":"contenders_blocked","scope":"tenants/mychUOZzTOtz2N0NoRAvvg","usage":{"calls":2,"rpm":2,"tpm":207,"concurrency":1,"fee_micro_usd":"7","reserved_micro_usd":"200","pending":0},"window_source":"committed Store.now test seam; not an API minute field","window_utc":"2026-10-01T00:01"}
+    metering_regression_test.go:481: METERING_SNAPSHOT {"budget_remaining_micro_usd":null,"dispatches":2,"effective_utc":"2026-10-01T00:01:00Z","limits":{"budget_micro_usd":null,"calls":null,"concurrency":null,"hard":true,"revision":1,"rpm":null,"tpm":null},"period":"2026-10","phase":"primary_key_blocked","scope":"tenants/mychUOZzTOtz2N0NoRAvvg/keys/lBuuQMsOBgiTkH6YEP08IA","usage":{"calls":1,"rpm":1,"tpm":7,"concurrency":0,"fee_micro_usd":"7","reserved_micro_usd":"0","pending":0},"window_source":"committed Store.now test seam; not an API minute field","window_utc":"2026-10-01T00:01"}
+    metering_regression_test.go:482: METERING_SNAPSHOT {"budget_remaining_micro_usd":null,"dispatches":2,"effective_utc":"2026-10-01T00:01:00Z","limits":{"budget_micro_usd":null,"calls":null,"concurrency":null,"hard":true,"revision":1,"rpm":null,"tpm":null},"period":"2026-10","phase":"secondary_key_blocked","scope":"tenants/mychUOZzTOtz2N0NoRAvvg/keys/3-PoryXOQbN5y96GB4LOMw","usage":{"calls":1,"rpm":1,"tpm":200,"concurrency":1,"fee_micro_usd":"0","reserved_micro_usd":"200","pending":0},"window_source":"committed Store.now test seam; not an API minute field","window_utc":"2026-10-01T00:01"}
+    metering_regression_test.go:519: METERING_COMPETITION pool=multi_key dimension=tpm contenders=8 accepted=1 denied=7 independent_tenant=1 real_http=false
+=== RUN   TestMeteringCompetitionInProcess/old_new_generation/rpm
+=== NAME  TestMeteringSafetyActualHTTP/hard_budget
+    metering_regression_test.go:181: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+--- FAIL: TestMeteringSafetyActualHTTP (5.46s)
+    --- FAIL: TestMeteringSafetyActualHTTP/tenant_tpm (1.85s)
+    --- FAIL: TestMeteringSafetyActualHTTP/key_tpm (1.79s)
+    --- FAIL: TestMeteringSafetyActualHTTP/hard_budget (1.82s)
+=== CONT  TestConsoleReviewClockRollbackInProcess
+=== NAME  TestConsoleGovernanceActualHTTP
+    console_contract_test.go:176: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+--- FAIL: TestConsoleGovernanceActualHTTP (1.78s)
+=== CONT  TestConsoleSummariesInProcess
+--- PASS: TestModelFavoritesContractAndIdempotency (3.59s)
+=== CONT  TestEmbeddingsFailureAccountingInProcess
+=== RUN   TestEmbeddingsFailureAccountingInProcess/reported_usage_failure
+=== NAME  TestMeteringCompetitionInProcess/old_new_generation/rpm
+    metering_regression_test.go:431: METERING_SNAPSHOT {"budget_remaining_micro_usd":"9993","dispatches":1,"effective_utc":"2026-10-01T00:01:00Z","limits":{"budget_micro_usd":10000,"calls":null,"concurrency":null,"hard":true,"revision":1,"rpm":null,"tpm":10000},"period":"2026-10","phase":"rotation_limit_conservation","scope":"tenants/lzDsdHASuCCiJShQPGolVg","usage":{"calls":1,"rpm":1,"tpm":7,"concurrency":0,"fee_micro_usd":"7","reserved_micro_usd":"0","pending":0},"window_source":"committed Store.now test seam; not an API minute field","window_utc":"2026-10-01T00:01"}
+    metering_regression_test.go:431: METERING_SNAPSHOT {"budget_remaining_micro_usd":null,"dispatches":1,"effective_utc":"2026-10-01T00:01:00Z","limits":{"budget_micro_usd":null,"calls":null,"concurrency":null,"hard":true,"revision":2,"rpm":2,"tpm":10000},"period":"2026-10","phase":"rotation_limit_conservation","scope":"tenants/lzDsdHASuCCiJShQPGolVg/keys/c8JoeDVTN676KORAZ42nYQ","usage":{"calls":1,"rpm":1,"tpm":7,"concurrency":0,"fee_micro_usd":"7","reserved_micro_usd":"0","pending":0},"window_source":"committed Store.now test seam; not an API minute field","window_utc":"2026-10-01T00:01"}
+    metering_regression_test.go:473: METERING_SNAPSHOT {"budget_remaining_micro_usd":"9793","dispatches":2,"effective_utc":"2026-10-01T00:01:00Z","limits":{"budget_micro_usd":10000,"calls":null,"concurrency":null,"hard":true,"revision":1,"rpm":null,"tpm":10000},"period":"2026-10","phase":"contenders_blocked","scope":"tenants/lzDsdHASuCCiJShQPGolVg","usage":{"calls":2,"rpm":2,"tpm":207,"concurrency":1,"fee_micro_usd":"7","reserved_micro_usd":"200","pending":0},"window_source":"committed Store.now test seam; not an API minute field","window_utc":"2026-10-01T00:01"}
+    metering_regression_test.go:519: METERING_COMPETITION pool=old_new_generation dimension=rpm contenders=8 accepted=1 denied=7 independent_tenant=1 real_http=false
+=== RUN   TestMeteringCompetitionInProcess/old_new_generation/tpm
+2026/12/02 06:05:25 effective_clock_rollback: UTC high water retained; verify host time synchronization; do not reset database windows
+--- PASS: TestConsoleReviewClockRollbackInProcess (3.79s)
+=== CONT  TestModelKindUpgradeFromSchemaFour
+=== NAME  TestEmbeddingsFailureAccountingInProcess/reported_usage_failure
+    embeddings_test.go:1122: VECTOR_FAILURE mode=reported_usage attempts=3 settled_tokens=21 pending=0 reserved=0 real_http=false
+=== RUN   TestEmbeddingsFailureAccountingInProcess/unknown_usage_failure
+--- PASS: TestModelKindUpgradeFromSchemaFour (1.80s)
+=== CONT  TestMeteringTerminalActualHTTP
+=== RUN   TestMeteringTerminalActualHTTP/ordinary_known
+=== NAME  TestMeteringCompetitionInProcess/old_new_generation/tpm
+    metering_regression_test.go:431: METERING_SNAPSHOT {"budget_remaining_micro_usd":"9993","dispatches":1,"effective_utc":"2026-10-01T00:01:00Z","limits":{"budget_micro_usd":10000,"calls":null,"concurrency":null,"hard":true,"revision":1,"rpm":null,"tpm":10000},"period":"2026-10","phase":"rotation_limit_conservation","scope":"tenants/qDZblDUlyUV4QukzgLMy3A","usage":{"calls":1,"rpm":1,"tpm":7,"concurrency":0,"fee_micro_usd":"7","reserved_micro_usd":"0","pending":0},"window_source":"committed Store.now test seam; not an API minute field","window_utc":"2026-10-01T00:01"}
+    metering_regression_test.go:431: METERING_SNAPSHOT {"budget_remaining_micro_usd":null,"dispatches":1,"effective_utc":"2026-10-01T00:01:00Z","limits":{"budget_micro_usd":null,"calls":null,"concurrency":null,"hard":true,"revision":2,"rpm":null,"tpm":207},"period":"2026-10","phase":"rotation_limit_conservation","scope":"tenants/qDZblDUlyUV4QukzgLMy3A/keys/huBbbkJDz_X1Mj5g_I_9Wg","usage":{"calls":1,"rpm":1,"tpm":7,"concurrency":0,"fee_micro_usd":"7","reserved_micro_usd":"0","pending":0},"window_source":"committed Store.now test seam; not an API minute field","window_utc":"2026-10-01T00:01"}
+    metering_regression_test.go:473: METERING_SNAPSHOT {"budget_remaining_micro_usd":"9793","dispatches":2,"effective_utc":"2026-10-01T00:01:00Z","limits":{"budget_micro_usd":10000,"calls":null,"concurrency":null,"hard":true,"revision":1,"rpm":null,"tpm":10000},"period":"2026-10","phase":"contenders_blocked","scope":"tenants/qDZblDUlyUV4QukzgLMy3A","usage":{"calls":2,"rpm":2,"tpm":207,"concurrency":1,"fee_micro_usd":"7","reserved_micro_usd":"200","pending":0},"window_source":"committed Store.now test seam; not an API minute field","window_utc":"2026-10-01T00:01"}
+    metering_regression_test.go:519: METERING_COMPETITION pool=old_new_generation dimension=tpm contenders=8 accepted=1 denied=7 independent_tenant=1 real_http=false
+=== CONT  TestConsoleClockRecoveryInProcess
+--- PASS: TestMeteringCompetitionInProcess (14.92s)
+    --- PASS: TestMeteringCompetitionInProcess/multi_key/rpm (3.65s)
+    --- PASS: TestMeteringCompetitionInProcess/multi_key/tpm (3.68s)
+    --- PASS: TestMeteringCompetitionInProcess/old_new_generation/rpm (3.78s)
+    --- PASS: TestMeteringCompetitionInProcess/old_new_generation/tpm (3.82s)
+=== NAME  TestMeteringTerminalActualHTTP/ordinary_known
+    metering_regression_test.go:264: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+=== RUN   TestMeteringTerminalActualHTTP/sse_known
+=== NAME  TestEmbeddingsFailureAccountingInProcess/unknown_usage_failure
+    embeddings_test.go:1153: VECTOR_FAILURE mode=unknown_usage attempts=3 pending=3 held_tokens=144 real_http=false
+=== RUN   TestEmbeddingsFailureAccountingInProcess/client_canceled
+=== NAME  TestMeteringTerminalActualHTTP/sse_known
+    metering_regression_test.go:264: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+=== RUN   TestMeteringTerminalActualHTTP/ordinary_unknown
+2026/12/02 06:05:32 effective_clock_rollback: UTC high water retained; verify host time synchronization; do not reset database windows
+    metering_regression_test.go:264: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+=== RUN   TestMeteringTerminalActualHTTP/sse_unknown
+=== NAME  TestEmbeddingsFailureAccountingInProcess/client_canceled
+    embeddings_test.go:1212: VECTOR_CANCEL request_id=k1JXGBlysJTjgzPfpl_Feg upstream_hits=1 attempts=1 concurrency_released=true real_http=false
+--- PASS: TestEmbeddingsFailureAccountingInProcess (11.23s)
+    --- PASS: TestEmbeddingsFailureAccountingInProcess/reported_usage_failure (3.98s)
+    --- PASS: TestEmbeddingsFailureAccountingInProcess/unknown_usage_failure (3.67s)
+    --- PASS: TestEmbeddingsFailureAccountingInProcess/client_canceled (3.59s)
+=== CONT  TestHTTPManagementAndOrdinary
+=== NAME  TestMeteringTerminalActualHTTP/sse_unknown
+    metering_regression_test.go:264: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+=== RUN   TestMeteringTerminalActualHTTP/failure_known
+--- PASS: TestConsoleClockRecoveryInProcess (5.84s)
+=== CONT  TestInterruptedAndVersion
+=== NAME  TestHTTPManagementAndOrdinary
+    relay_test.go:340: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+--- FAIL: TestHTTPManagementAndOrdinary (1.64s)
+=== CONT  TestModelFavoritesRestart
+--- PASS: TestConsoleSummariesInProcess (14.39s)
+=== CONT  TestConsolePeopleScopeActualHTTP
+=== NAME  TestMeteringTerminalActualHTTP/failure_known
+    metering_regression_test.go:264: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+=== RUN   TestMeteringTerminalActualHTTP/failure_unknown
+--- PASS: TestInterruptedAndVersion (1.67s)
+=== CONT  TestModelFavoritesMigrationFromConsoleSchemas
+=== RUN   TestModelFavoritesMigrationFromConsoleSchemas/schema1
+=== RUN   TestModelFavoritesMigrationFromConsoleSchemas/schema2
+=== NAME  TestConsolePeopleScopeActualHTTP
+    console_contract_test.go:556: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+--- FAIL: TestConsolePeopleScopeActualHTTP (1.67s)
+=== CONT  TestEmbeddingsContractInProcess
+=== NAME  TestMeteringTerminalActualHTTP/failure_unknown
+    metering_regression_test.go:264: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+=== RUN   TestMeteringTerminalActualHTTP/ordinary_inconsistent
+=== RUN   TestModelFavoritesMigrationFromConsoleSchemas/schema3
+=== NAME  TestMeteringTerminalActualHTTP/ordinary_inconsistent
+    metering_regression_test.go:264: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+=== RUN   TestMeteringTerminalActualHTTP/sse_inconsistent
+--- PASS: TestModelFavoritesRestart (5.14s)
+=== CONT  TestEmbeddingsRateDimensionsInProcess
+=== RUN   TestEmbeddingsRateDimensionsInProcess/tenant_tpm
+--- PASS: TestEmbeddingsContractInProcess (3.53s)
+=== CONT  TestConsoleDeniedMetadataAndStorage
+=== NAME  TestMeteringTerminalActualHTTP/sse_inconsistent
+    metering_regression_test.go:264: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+--- FAIL: TestMeteringTerminalActualHTTP (14.15s)
+    --- FAIL: TestMeteringTerminalActualHTTP/ordinary_known (1.99s)
+    --- FAIL: TestMeteringTerminalActualHTTP/sse_known (1.81s)
+    --- FAIL: TestMeteringTerminalActualHTTP/ordinary_unknown (1.79s)
+    --- FAIL: TestMeteringTerminalActualHTTP/sse_unknown (1.67s)
+    --- FAIL: TestMeteringTerminalActualHTTP/failure_known (1.68s)
+    --- FAIL: TestMeteringTerminalActualHTTP/failure_unknown (1.68s)
+    --- FAIL: TestMeteringTerminalActualHTTP/ordinary_inconsistent (1.77s)
+    --- FAIL: TestMeteringTerminalActualHTTP/sse_inconsistent (1.77s)
+=== CONT  TestEmbeddingsWindowRecoveryInProcess
+=== RUN   TestEmbeddingsWindowRecoveryInProcess/tenant
+--- PASS: TestModelFavoritesMigrationFromConsoleSchemas (5.28s)
+    --- PASS: TestModelFavoritesMigrationFromConsoleSchemas/schema1 (0.03s)
+    --- PASS: TestModelFavoritesMigrationFromConsoleSchemas/schema2 (1.72s)
+    --- PASS: TestModelFavoritesMigrationFromConsoleSchemas/schema3 (3.53s)
+=== CONT  TestEmbeddingsLimitsMixedInProcess
+=== NAME  TestEmbeddingsRateDimensionsInProcess/tenant_tpm
+    embeddings_test.go:777: VECTOR_REJECT request_id=BAtkRJRegXAXEik4LZT0WA status=429 code=tenant_tpm_exceeded dispatch_delta=0
+    embeddings_test.go:779: VECTOR_TPM_EQUALITY scope=tenant reserve=120 used_before=7 limit=127 admitted_at_equality=true output_bound_excluded=true real_http=false
+=== RUN   TestEmbeddingsRateDimensionsInProcess/key_tpm
+2026/12/02 06:05:45 storage_write_failed
+--- PASS: TestConsoleDeniedMetadataAndStorage (3.60s)
+=== CONT  TestMeteringSafetyInProcess
+=== RUN   TestMeteringSafetyInProcess/tenant_tpm
+=== NAME  TestEmbeddingsWindowRecoveryInProcess/tenant
+    embeddings_test.go:822: VECTOR_REJECT request_id=YHiEya_woeet0XAaftF5iw status=429 code=tenant_rpm_exceeded dispatch_delta=0
+    embeddings_test.go:837: VECTOR_WINDOW_RECOVERY scope=tenant recovered_rpm=1 carried_calls=3 carried_fee=21 real_http=false
+=== RUN   TestEmbeddingsWindowRecoveryInProcess/key
+=== NAME  TestEmbeddingsLimitsMixedInProcess
+    embeddings_test.go:697: VECTOR_MIXED chat+vector debit tenant/key windows identically dispatch_delta=0 real_http=false
+--- PASS: TestEmbeddingsLimitsMixedInProcess (3.59s)
+=== CONT  TestMeteringWindowsActualHTTP
+=== RUN   TestMeteringWindowsActualHTTP/tenant/rpm
+    metering_regression_test.go:308: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+=== RUN   TestMeteringWindowsActualHTTP/tenant/tpm
+=== NAME  TestEmbeddingsRateDimensionsInProcess/key_tpm
+    embeddings_test.go:777: VECTOR_REJECT request_id=rKJH0u1SAh0U2Y4gEPCZUA status=429 code=key_tpm_exceeded dispatch_delta=0
+    embeddings_test.go:779: VECTOR_TPM_EQUALITY scope=key reserve=120 used_before=7 limit=127 admitted_at_equality=true output_bound_excluded=true real_http=false
+=== RUN   TestEmbeddingsRateDimensionsInProcess/key_rpm
+=== NAME  TestMeteringSafetyInProcess/tenant_tpm
+    metering_regression_test.go:228: METERING_CAP request_id=VHl5XFDf1cP1BA4vQE-fwA trigger=tenant_tpm stream=false field=default effective_cap=64 real_http=false
+    metering_regression_test.go:228: METERING_CAP request_id=wmPUHEeukTB7PwwnMQ-mTw trigger=tenant_tpm stream=false field=max_tokens effective_cap=32 real_http=false
+    metering_regression_test.go:228: METERING_CAP request_id=nFAuXzQOWV_w1F91uP3Fxg trigger=tenant_tpm stream=false field=max_completion_tokens effective_cap=32 real_http=false
+    metering_regression_test.go:228: METERING_CAP request_id=OVw7b_okwPNtXs5MDgAMBA trigger=tenant_tpm stream=true field=default effective_cap=64 real_http=false
+    metering_regression_test.go:228: METERING_CAP request_id=lxnu-BCR_YtIyI5nA7nQlg trigger=tenant_tpm stream=true field=max_tokens effective_cap=32 real_http=false
+    metering_regression_test.go:228: METERING_CAP request_id=IHJ71tGJdhIhp0QxNM7k3w trigger=tenant_tpm stream=true field=max_completion_tokens effective_cap=32 real_http=false
+    metering_regression_test.go:239: METERING_REJECT request_id=2LMqeHjyqCopOg0X4yMSeA status=400 code=unsupported_bounded_request dispatch_delta=0
+    metering_regression_test.go:239: METERING_REJECT request_id=TC8sB8iiPdrMrS_C9p1LZA status=400 code=invalid_request dispatch_delta=0
+    metering_regression_test.go:239: METERING_REJECT request_id=VgdwnuSOR2SeC7G5O4mc7g status=400 code=unsupported_bounded_request dispatch_delta=0
+    metering_regression_test.go:239: METERING_REJECT request_id=w-DKrmjxjMd7GiFPHZccvQ status=400 code=unsupported_bounded_request dispatch_delta=0
+    metering_regression_test.go:239: METERING_REJECT request_id=hhkyxD3ThLAW8Zop51D-YQ status=400 code=unsupported_field dispatch_delta=0
+    metering_regression_test.go:239: METERING_REJECT request_id=WvVkeNbXUPBk8FlKH0tjmA status=400 code=unsupported_bounded_request dispatch_delta=0
+    metering_regression_test.go:241: METERING_SNAPSHOT {"budget_remaining_micro_usd":null,"dispatches":6,"effective_utc":"2026-10-01T00:01:00Z","limits":{"budget_micro_usd":null,"calls":null,"concurrency":null,"hard":true,"revision":3,"rpm":null,"tpm":10000},"period":"2026-10","phase":"bounded_complete","scope":"tenants/yL4PVR9zW9K78hlpBzXTFA","usage":{"calls":6,"rpm":6,"tpm":42,"concurrency":0,"fee_micro_usd":"42","reserved_micro_usd":"0","pending":0},"window_source":"committed Store.now test seam; not an API minute field","window_utc":"2026-10-01T00:01"}
+    metering_regression_test.go:241: METERING_SNAPSHOT {"budget_remaining_micro_usd":null,"dispatches":6,"effective_utc":"2026-10-01T00:01:00Z","limits":{"budget_micro_usd":null,"calls":null,"concurrency":null,"hard":true,"revision":1,"rpm":null,"tpm":null},"period":"2026-10","phase":"bounded_complete","scope":"tenants/yL4PVR9zW9K78hlpBzXTFA/keys/y-m-ZC4hPqmcG0LusAjvJw","usage":{"calls":6,"rpm":6,"tpm":42,"concurrency":0,"fee_micro_usd":"42","reserved_micro_usd":"0","pending":0},"window_source":"committed Store.now test seam; not an API minute field","window_utc":"2026-10-01T00:01"}
+=== RUN   TestMeteringSafetyInProcess/key_tpm
+=== NAME  TestEmbeddingsWindowRecoveryInProcess/key
+    embeddings_test.go:822: VECTOR_REJECT request_id=GD01qL2NakBEJCr1fMAdFA status=429 code=key_rpm_exceeded dispatch_delta=0
+    embeddings_test.go:837: VECTOR_WINDOW_RECOVERY scope=key recovered_rpm=1 carried_calls=3 carried_fee=21 real_http=false
+--- PASS: TestEmbeddingsWindowRecoveryInProcess (7.46s)
+    --- PASS: TestEmbeddingsWindowRecoveryInProcess/tenant (3.61s)
+    --- PASS: TestEmbeddingsWindowRecoveryInProcess/key (3.84s)
+=== CONT  TestConsoleReviewZeroSoftBudgetActualHTTP
+=== RUN   TestConsoleReviewZeroSoftBudgetActualHTTP/tenant
+=== NAME  TestMeteringWindowsActualHTTP/tenant/tpm
+    metering_regression_test.go:308: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+=== RUN   TestMeteringWindowsActualHTTP/key/rpm
+=== NAME  TestConsoleReviewZeroSoftBudgetActualHTTP/tenant
+    console_review_regression_test.go:20: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+=== RUN   TestConsoleReviewZeroSoftBudgetActualHTTP/key
+=== NAME  TestMeteringWindowsActualHTTP/key/rpm
+    metering_regression_test.go:308: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+=== RUN   TestMeteringWindowsActualHTTP/key/tpm
+=== NAME  TestEmbeddingsRateDimensionsInProcess/key_rpm
+    embeddings_test.go:777: VECTOR_REJECT request_id=MQPNIHGLTdi8u7WPJvccZQ status=429 code=key_rpm_exceeded dispatch_delta=0
+=== RUN   TestEmbeddingsRateDimensionsInProcess/tenant_calls
+=== NAME  TestMeteringSafetyInProcess/key_tpm
+    metering_regression_test.go:228: METERING_CAP request_id=PBkP07ZDfxFmkFbJ7Bz5IQ trigger=key_tpm stream=false field=default effective_cap=64 real_http=false
+    metering_regression_test.go:228: METERING_CAP request_id=o-1x8HsfOTNKKvnwWaPHog trigger=key_tpm stream=false field=max_tokens effective_cap=32 real_http=false
+    metering_regression_test.go:228: METERING_CAP request_id=0-nBRmu6MGGlxCsDx5_fCg trigger=key_tpm stream=false field=max_completion_tokens effective_cap=32 real_http=false
+=== NAME  TestConsoleReviewZeroSoftBudgetActualHTTP/key
+    console_review_regression_test.go:20: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+=== NAME  TestMeteringSafetyInProcess/key_tpm
+    metering_regression_test.go:228: METERING_CAP request_id=az_9SzNgPnb6AoCnZSY1ww trigger=key_tpm stream=true field=default effective_cap=64 real_http=false
+--- FAIL: TestConsoleReviewZeroSoftBudgetActualHTTP (3.62s)
+    --- FAIL: TestConsoleReviewZeroSoftBudgetActualHTTP/tenant (1.83s)
+    --- FAIL: TestConsoleReviewZeroSoftBudgetActualHTTP/key (1.79s)
+=== CONT  TestMeteringBoundViolationActualHTTP
+=== NAME  TestMeteringSafetyInProcess/key_tpm
+    metering_regression_test.go:228: METERING_CAP request_id=encEBhKk3oL-EtHC9KcHRA trigger=key_tpm stream=true field=max_tokens effective_cap=32 real_http=false
+    metering_regression_test.go:228: METERING_CAP request_id=ONC51sFLum4kXYTwKQj1Qg trigger=key_tpm stream=true field=max_completion_tokens effective_cap=32 real_http=false
+    metering_regression_test.go:239: METERING_REJECT request_id=G0DrQQMejd9Vq9u76XXnvA status=400 code=unsupported_bounded_request dispatch_delta=0
+    metering_regression_test.go:239: METERING_REJECT request_id=HyuHRXAvdCG-Ud_1hUzpVg status=400 code=invalid_request dispatch_delta=0
+    metering_regression_test.go:239: METERING_REJECT request_id=aRv_jy9UQbsEHHubcZIL4Q status=400 code=unsupported_bounded_request dispatch_delta=0
+    metering_regression_test.go:239: METERING_REJECT request_id=ks2sAjc0VrXYAa85jVRw_Q status=400 code=unsupported_bounded_request dispatch_delta=0
+    metering_regression_test.go:239: METERING_REJECT request_id=1LX9QcHmu9BEqBg6f0jY2Q status=400 code=unsupported_field dispatch_delta=0
+    metering_regression_test.go:239: METERING_REJECT request_id=W75lfwCTswZOfE1mpfI9Ew status=400 code=unsupported_bounded_request dispatch_delta=0
+    metering_regression_test.go:241: METERING_SNAPSHOT {"budget_remaining_micro_usd":null,"dispatches":6,"effective_utc":"2026-10-01T00:01:00Z","limits":{"budget_micro_usd":null,"calls":null,"concurrency":null,"hard":true,"revision":2,"rpm":null,"tpm":null},"period":"2026-10","phase":"bounded_complete","scope":"tenants/NOhd2sx46elwA80uKmWUqQ","usage":{"calls":6,"rpm":6,"tpm":42,"concurrency":0,"fee_micro_usd":"42","reserved_micro_usd":"0","pending":0},"window_source":"committed Store.now test seam; not an API minute field","window_utc":"2026-10-01T00:01"}
+    metering_regression_test.go:241: METERING_SNAPSHOT {"budget_remaining_micro_usd":null,"dispatches":6,"effective_utc":"2026-10-01T00:01:00Z","limits":{"budget_micro_usd":null,"calls":null,"concurrency":null,"hard":true,"revision":2,"rpm":null,"tpm":10000},"period":"2026-10","phase":"bounded_complete","scope":"tenants/NOhd2sx46elwA80uKmWUqQ/keys/kwkBYGdL5td5Gy_ML9dFkA","usage":{"calls":6,"rpm":6,"tpm":42,"concurrency":0,"fee_micro_usd":"42","reserved_micro_usd":"0","pending":0},"window_source":"committed Store.now test seam; not an API minute field","window_utc":"2026-10-01T00:01"}
+=== RUN   TestMeteringSafetyInProcess/hard_budget
+=== NAME  TestMeteringWindowsActualHTTP/key/tpm
+    metering_regression_test.go:308: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+--- FAIL: TestMeteringWindowsActualHTTP (7.45s)
+    --- FAIL: TestMeteringWindowsActualHTTP/tenant/rpm (1.89s)
+    --- FAIL: TestMeteringWindowsActualHTTP/tenant/tpm (1.94s)
+    --- FAIL: TestMeteringWindowsActualHTTP/key/rpm (1.85s)
+    --- FAIL: TestMeteringWindowsActualHTTP/key/tpm (1.77s)
+=== CONT  TestMeteringMonthWindowActualHTTP
+=== RUN   TestMeteringMonthWindowActualHTTP/tenant
+=== NAME  TestMeteringBoundViolationActualHTTP
+    metering_regression_test.go:535: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+--- FAIL: TestMeteringBoundViolationActualHTTP (1.84s)
+=== CONT  TestModelKindSchemaFiveRoundTrip
+=== NAME  TestMeteringMonthWindowActualHTTP/tenant
+    metering_regression_test.go:738: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+=== RUN   TestMeteringMonthWindowActualHTTP/key
+=== NAME  TestEmbeddingsRateDimensionsInProcess/tenant_calls
+    embeddings_test.go:777: VECTOR_REJECT request_id=LFikSNbdrvR9HMZN1Hh_dg status=429 code=tenant_calls_exceeded dispatch_delta=0
+=== RUN   TestEmbeddingsRateDimensionsInProcess/key_calls
+=== NAME  TestMeteringMonthWindowActualHTTP/key
+    metering_regression_test.go:738: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+=== CONT  TestEmbeddingsUpstreamViolationsInProcess
+--- FAIL: TestMeteringMonthWindowActualHTTP (3.61s)
+    --- FAIL: TestMeteringMonthWindowActualHTTP/tenant (1.82s)
+    --- FAIL: TestMeteringMonthWindowActualHTTP/key (1.79s)
+=== NAME  TestMeteringSafetyInProcess/hard_budget
+    metering_regression_test.go:228: METERING_CAP request_id=Nl8ZCi5kIudU26IfBoY_qA trigger=hard_budget stream=false field=default effective_cap=64 real_http=false
+    metering_regression_test.go:228: METERING_CAP request_id=uFvIVF_Sd1D_KRv9DuIpqA trigger=hard_budget stream=false field=max_tokens effective_cap=32 real_http=false
+    metering_regression_test.go:228: METERING_CAP request_id=g3tfc6XKlCm29JvH_N2u6Q trigger=hard_budget stream=false field=max_completion_tokens effective_cap=32 real_http=false
+    metering_regression_test.go:228: METERING_CAP request_id=-tRI4VbBjkdLNjjI4Sr6aA trigger=hard_budget stream=true field=default effective_cap=64 real_http=false
+    metering_regression_test.go:228: METERING_CAP request_id=7qQxN4AUcozNlXVDLuZW0A trigger=hard_budget stream=true field=max_tokens effective_cap=32 real_http=false
+    metering_regression_test.go:228: METERING_CAP request_id=cRPZfrffeG4svdTKBRds_g trigger=hard_budget stream=true field=max_completion_tokens effective_cap=32 real_http=false
+    metering_regression_test.go:239: METERING_REJECT request_id=yzwjZIv85I4bCMQ407GWVA status=400 code=unsupported_bounded_request dispatch_delta=0
+    metering_regression_test.go:239: METERING_REJECT request_id=R16mfDdQ9ReL5a2QGcwDYA status=400 code=invalid_request dispatch_delta=0
+    metering_regression_test.go:239: METERING_REJECT request_id=peupPS5AkPiU0GDyXaUcGA status=400 code=unsupported_bounded_request dispatch_delta=0
+    metering_regression_test.go:239: METERING_REJECT request_id=yCNiGPjdN-bCl8qhsysvwg status=400 code=unsupported_bounded_request dispatch_delta=0
+    metering_regression_test.go:239: METERING_REJECT request_id=3Wk7Xv9aorTv2eN_QNP4Xg status=400 code=unsupported_field dispatch_delta=0
+    metering_regression_test.go:239: METERING_REJECT request_id=rBZ5a0-O7lzqUa-8koxdrA status=400 code=unsupported_bounded_request dispatch_delta=0
+    metering_regression_test.go:241: METERING_SNAPSHOT {"budget_remaining_micro_usd":"9958","dispatches":6,"effective_utc":"2026-10-01T00:01:00Z","limits":{"budget_micro_usd":10000,"calls":null,"concurrency":null,"hard":true,"revision":3,"rpm":null,"tpm":null},"period":"2026-10","phase":"bounded_complete","scope":"tenants/-46Z6Jatx2MqXE6lHPiIXA","usage":{"calls":6,"rpm":6,"tpm":42,"concurrency":0,"fee_micro_usd":"42","reserved_micro_usd":"0","pending":0},"window_source":"committed Store.now test seam; not an API minute field","window_utc":"2026-10-01T00:01"}
+    metering_regression_test.go:241: METERING_SNAPSHOT {"budget_remaining_micro_usd":null,"dispatches":6,"effective_utc":"2026-10-01T00:01:00Z","limits":{"budget_micro_usd":null,"calls":null,"concurrency":null,"hard":true,"revision":1,"rpm":null,"tpm":null},"period":"2026-10","phase":"bounded_complete","scope":"tenants/-46Z6Jatx2MqXE6lHPiIXA/keys/igK6VKnYxEJpRU3dqymaAg","usage":{"calls":6,"rpm":6,"tpm":42,"concurrency":0,"fee_micro_usd":"42","reserved_micro_usd":"0","pending":0},"window_source":"committed Store.now test seam; not an API minute field","window_utc":"2026-10-01T00:01"}
+--- PASS: TestMeteringSafetyInProcess (11.30s)
+    --- PASS: TestMeteringSafetyInProcess/tenant_tpm (3.86s)
+    --- PASS: TestMeteringSafetyInProcess/key_tpm (3.73s)
+    --- PASS: TestMeteringSafetyInProcess/hard_budget (3.70s)
+=== CONT  TestMeteringTerminalInProcess
+=== RUN   TestMeteringTerminalInProcess/ordinary_known
+--- PASS: TestModelKindSchemaFiveRoundTrip (3.57s)
+=== CONT  TestConsoleClockRecoveryActualHTTP
+=== NAME  TestEmbeddingsRateDimensionsInProcess/key_calls
+    embeddings_test.go:777: VECTOR_REJECT request_id=LRSmkB3SipZkSde8q-9nUQ status=429 code=key_calls_exceeded dispatch_delta=0
+--- PASS: TestEmbeddingsRateDimensionsInProcess (18.38s)
+    --- PASS: TestEmbeddingsRateDimensionsInProcess/tenant_tpm (3.69s)
+    --- PASS: TestEmbeddingsRateDimensionsInProcess/key_tpm (3.64s)
+    --- PASS: TestEmbeddingsRateDimensionsInProcess/key_rpm (3.83s)
+    --- PASS: TestEmbeddingsRateDimensionsInProcess/tenant_calls (3.61s)
+    --- PASS: TestEmbeddingsRateDimensionsInProcess/key_calls (3.61s)
+=== CONT  TestMeteringWindowsInProcess
+=== RUN   TestMeteringWindowsInProcess/tenant/rpm
+=== NAME  TestConsoleClockRecoveryActualHTTP
+    console_clock_recovery_test.go:38: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+--- FAIL: TestConsoleClockRecoveryActualHTTP (1.81s)
+=== CONT  TestEmbeddingsCapabilityInProcess
+=== RUN   TestEmbeddingsUpstreamViolationsInProcess/count_mismatch
+=== RUN   TestEmbeddingsUpstreamViolationsInProcess/index_out_of_order
+=== RUN   TestEmbeddingsUpstreamViolationsInProcess/non_number_embedding
+=== RUN   TestEmbeddingsUpstreamViolationsInProcess/error_object_body
+=== RUN   TestEmbeddingsUpstreamViolationsInProcess/wrong_media_type
+=== RUN   TestEmbeddingsUpstreamViolationsInProcess/fractional_index
+--- PASS: TestEmbeddingsUpstreamViolationsInProcess (3.60s)
+    --- PASS: TestEmbeddingsUpstreamViolationsInProcess/count_mismatch (0.01s)
+    --- PASS: TestEmbeddingsUpstreamViolationsInProcess/index_out_of_order (0.01s)
+    --- PASS: TestEmbeddingsUpstreamViolationsInProcess/non_number_embedding (0.01s)
+    --- PASS: TestEmbeddingsUpstreamViolationsInProcess/error_object_body (0.01s)
+    --- PASS: TestEmbeddingsUpstreamViolationsInProcess/wrong_media_type (0.01s)
+    --- PASS: TestEmbeddingsUpstreamViolationsInProcess/fractional_index (0.01s)
+=== CONT  TestConsoleClockQueuedDeadlineActualHTTP
+=== RUN   TestConsoleClockQueuedDeadlineActualHTTP/models
+=== NAME  TestMeteringTerminalInProcess/ordinary_known
+    metering_regression_test.go:274: METERING_SNAPSHOT {"budget_remaining_micro_usd":"9993","dispatches":1,"effective_utc":"2026-10-01T00:01:00Z","limits":{"budget_micro_usd":10000,"calls":null,"concurrency":null,"hard":true,"revision":1,"rpm":null,"tpm":10000},"period":"2026-10","phase":"ordinary_known","scope":"tenants/uf6JhKzh5LkjJYzNE-lo7w","usage":{"calls":1,"rpm":1,"tpm":7,"concurrency":0,"fee_micro_usd":"7","reserved_micro_usd":"0","pending":0},"window_source":"committed Store.now test seam; not an API minute field","window_utc":"2026-10-01T00:01"}
+    metering_regression_test.go:274: METERING_SNAPSHOT {"budget_remaining_micro_usd":null,"dispatches":1,"effective_utc":"2026-10-01T00:01:00Z","limits":{"budget_micro_usd":null,"calls":null,"concurrency":null,"hard":true,"revision":1,"rpm":null,"tpm":null},"period":"2026-10","phase":"ordinary_known","scope":"tenants/uf6JhKzh5LkjJYzNE-lo7w/keys/8mXZQfOswWDgUN_tCprClA","usage":{"calls":1,"rpm":1,"tpm":7,"concurrency":0,"fee_micro_usd":"7","reserved_micro_usd":"0","pending":0},"window_source":"committed Store.now test seam; not an API minute field","window_utc":"2026-10-01T00:01"}
+    metering_regression_test.go:290: METERING_SNAPSHOT {"budget_remaining_micro_usd":"9993","dispatches":1,"effective_utc":"2026-10-01T00:01:00Z","limits":{"budget_micro_usd":10000,"calls":null,"concurrency":null,"hard":true,"revision":1,"rpm":null,"tpm":10000},"period":"2026-10","phase":"duplicate_terminal","scope":"tenants/uf6JhKzh5LkjJYzNE-lo7w","usage":{"calls":1,"rpm":1,"tpm":7,"concurrency":0,"fee_micro_usd":"7","reserved_micro_usd":"0","pending":0},"window_source":"committed Store.now test seam; not an API minute field","window_utc":"2026-10-01T00:01"}
+    metering_regression_test.go:290: METERING_SNAPSHOT {"budget_remaining_micro_usd":null,"dispatches":1,"effective_utc":"2026-10-01T00:01:00Z","limits":{"budget_micro_usd":null,"calls":null,"concurrency":null,"hard":true,"revision":1,"rpm":null,"tpm":null},"period":"2026-10","phase":"duplicate_terminal","scope":"tenants/uf6JhKzh5LkjJYzNE-lo7w/keys/8mXZQfOswWDgUN_tCprClA","usage":{"calls":1,"rpm":1,"tpm":7,"concurrency":0,"fee_micro_usd":"7","reserved_micro_usd":"0","pending":0},"window_source":"committed Store.now test seam; not an API minute field","window_utc":"2026-10-01T00:01"}
+=== RUN   TestMeteringTerminalInProcess/sse_known
+=== NAME  TestConsoleClockQueuedDeadlineActualHTTP/models
+    console_clock_queue_test.go:25: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+=== RUN   TestConsoleClockQueuedDeadlineActualHTTP/invitation
+=== NAME  TestMeteringWindowsInProcess/tenant/rpm
+    metering_regression_test.go:329: METERING_SNAPSHOT {"budget_remaining_micro_usd":"9993","dispatches":1,"effective_utc":"2026-10-01T00:01:00Z","limits":{"budget_micro_usd":10000,"calls":null,"concurrency":null,"hard":true,"revision":1,"rpm":null,"tpm":10000},"period":"2026-10","phase":"warmup","scope":"tenants/V9vdhqcPOM6-3-_lxpuFrQ","usage":{"calls":1,"rpm":1,"tpm":7,"concurrency":0,"fee_micro_usd":"7","reserved_micro_usd":"0","pending":0},"window_source":"committed Store.now test seam; not an API minute field","window_utc":"2026-10-01T00:01"}
+    metering_regression_test.go:329: METERING_SNAPSHOT {"budget_remaining_micro_usd":null,"dispatches":1,"effective_utc":"2026-10-01T00:01:00Z","limits":{"budget_micro_usd":null,"calls":null,"concurrency":null,"hard":true,"revision":1,"rpm":null,"tpm":null},"period":"2026-10","phase":"warmup","scope":"tenants/V9vdhqcPOM6-3-_lxpuFrQ/keys/w8isUXwbtPPY40Bw5mmehg","usage":{"calls":1,"rpm":1,"tpm":7,"concurrency":0,"fee_micro_usd":"7","reserved_micro_usd":"0","pending":0},"window_source":"committed Store.now test seam; not an API minute field","window_utc":"2026-10-01T00:01"}
+    metering_regression_test.go:335: METERING_SNAPSHOT {"budget_remaining_micro_usd":null,"dispatches":2,"effective_utc":"2026-10-01T00:01:00Z","limits":{"budget_micro_usd":null,"calls":null,"concurrency":null,"hard":true,"revision":2,"rpm":2,"tpm":10000},"period":"2026-10","phase":"rpm_exact","scope":"tenants/V9vdhqcPOM6-3-_lxpuFrQ","usage":{"calls":2,"rpm":2,"tpm":14,"concurrency":0,"fee_micro_usd":"14","reserved_micro_usd":"0","pending":0},"window_source":"committed Store.now test seam; not an API minute field","window_utc":"2026-10-01T00:01"}
+    metering_regression_test.go:335: METERING_SNAPSHOT {"budget_remaining_micro_usd":null,"dispatches":2,"effective_utc":"2026-10-01T00:01:00Z","limits":{"budget_micro_usd":null,"calls":null,"concurrency":null,"hard":true,"revision":1,"rpm":null,"tpm":null},"period":"2026-10","phase":"rpm_exact","scope":"tenants/V9vdhqcPOM6-3-_lxpuFrQ/keys/w8isUXwbtPPY40Bw5mmehg","usage":{"calls":2,"rpm":2,"tpm":14,"concurrency":0,"fee_micro_usd":"14","reserved_micro_usd":"0","pending":0},"window_source":"committed Store.now test seam; not an API minute field","window_utc":"2026-10-01T00:01"}
+    metering_regression_test.go:336: METERING_REJECT request_id=BBGwpDctcyddqB-NTLi8dg status=429 code=tenant_rpm_exceeded dispatch_delta=0
+    metering_regression_test.go:339: METERING_REJECT request_id=FiftlCxu5Q-y-YdxIUoDTA status=429 code=tenant_rpm_exceeded dispatch_delta=0
+    metering_regression_test.go:341: METERING_SNAPSHOT {"budget_remaining_micro_usd":null,"dispatches":2,"effective_utc":"2026-10-01T00:02:00Z","limits":{"budget_micro_usd":null,"calls":null,"concurrency":null,"hard":true,"revision":2,"rpm":2,"tpm":10000},"period":"2026-10","phase":"new_fixed_minute","scope":"tenants/V9vdhqcPOM6-3-_lxpuFrQ","usage":{"calls":2,"rpm":0,"tpm":0,"concurrency":0,"fee_micro_usd":"14","reserved_micro_usd":"0","pending":0},"window_source":"committed Store.now test seam; not an API minute field","window_utc":"2026-10-01T00:02"}
+    metering_regression_test.go:341: METERING_SNAPSHOT {"budget_remaining_micro_usd":null,"dispatches":2,"effective_utc":"2026-10-01T00:02:00Z","limits":{"budget_micro_usd":null,"calls":null,"concurrency":null,"hard":true,"revision":1,"rpm":null,"tpm":null},"period":"2026-10","phase":"new_fixed_minute","scope":"tenants/V9vdhqcPOM6-3-_lxpuFrQ/keys/w8isUXwbtPPY40Bw5mmehg","usage":{"calls":2,"rpm":0,"tpm":0,"concurrency":0,"fee_micro_usd":"14","reserved_micro_usd":"0","pending":0},"window_source":"committed Store.now test seam; not an API minute field","window_utc":"2026-10-01T00:02"}
+    metering_regression_test.go:345: METERING_SNAPSHOT {"budget_remaining_micro_usd":null,"dispatches":3,"effective_utc":"2026-10-01T00:02:00Z","limits":{"budget_micro_usd":null,"calls":null,"concurrency":null,"hard":true,"revision":2,"rpm":2,"tpm":10000},"period":"2026-10","phase":"rpm_recovered","scope":"tenants/V9vdhqcPOM6-3-_lxpuFrQ","usage":{"calls":3,"rpm":1,"tpm":7,"concurrency":0,"fee_micro_usd":"21","reserved_micro_usd":"0","pending":0},"window_source":"committed Store.now test seam; not an API minute field","window_utc":"2026-10-01T00:02"}
+    metering_regression_test.go:345: METERING_SNAPSHOT {"budget_remaining_micro_usd":null,"dispatches":3,"effective_utc":"2026-10-01T00:02:00Z","limits":{"budget_micro_usd":null,"calls":null,"concurrency":null,"hard":true,"revision":1,"rpm":null,"tpm":null},"period":"2026-10","phase":"rpm_recovered","scope":"tenants/V9vdhqcPOM6-3-_lxpuFrQ/keys/w8isUXwbtPPY40Bw5mmehg","usage":{"calls":3,"rpm":1,"tpm":7,"concurrency":0,"fee_micro_usd":"21","reserved_micro_usd":"0","pending":0},"window_source":"committed Store.now test seam; not an API minute field","window_utc":"2026-10-01T00:02"}
+=== RUN   TestMeteringWindowsInProcess/tenant/tpm
+--- PASS: TestEmbeddingsCapabilityInProcess (3.59s)
+=== NAME  TestConsoleClockQueuedDeadlineActualHTTP/invitation
+    console_clock_queue_test.go:25: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+--- FAIL: TestConsoleClockQueuedDeadlineActualHTTP (3.60s)
+    --- FAIL: TestConsoleClockQueuedDeadlineActualHTTP/models (1.83s)
+    --- FAIL: TestConsoleClockQueuedDeadlineActualHTTP/invitation (1.77s)
+=== NAME  TestMeteringTerminalInProcess/sse_known
+    metering_regression_test.go:274: METERING_SNAPSHOT {"budget_remaining_micro_usd":"9993","dispatches":1,"effective_utc":"2026-10-01T00:01:00Z","limits":{"budget_micro_usd":10000,"calls":null,"concurrency":null,"hard":true,"revision":1,"rpm":null,"tpm":10000},"period":"2026-10","phase":"sse_known","scope":"tenants/WYSvlTpiavb9LV6E88D5pQ","usage":{"calls":1,"rpm":1,"tpm":7,"concurrency":0,"fee_micro_usd":"7","reserved_micro_usd":"0","pending":0},"window_source":"committed Store.now test seam; not an API minute field","window_utc":"2026-10-01T00:01"}
+    metering_regression_test.go:274: METERING_SNAPSHOT {"budget_remaining_micro_usd":null,"dispatches":1,"effective_utc":"2026-10-01T00:01:00Z","limits":{"budget_micro_usd":null,"calls":null,"concurrency":null,"hard":true,"revision":1,"rpm":null,"tpm":null},"period":"2026-10","phase":"sse_known","scope":"tenants/WYSvlTpiavb9LV6E88D5pQ/keys/norQ69T1uhN-PLy4FAvWUg","usage":{"calls":1,"rpm":1,"tpm":7,"concurrency":0,"fee_micro_usd":"7","reserved_micro_usd":"0","pending":0},"window_source":"committed Store.now test seam; not an API minute field","window_utc":"2026-10-01T00:01"}
+    metering_regression_test.go:290: METERING_SNAPSHOT {"budget_remaining_micro_usd":"9993","dispatches":1,"effective_utc":"2026-10-01T00:01:00Z","limits":{"budget_micro_usd":10000,"calls":null,"concurrency":null,"hard":true,"revision":1,"rpm":null,"tpm":10000},"period":"2026-10","phase":"duplicate_terminal","scope":"tenants/WYSvlTpiavb9LV6E88D5pQ","usage":{"calls":1,"rpm":1,"tpm":7,"concurrency":0,"fee_micro_usd":"7","reserved_micro_usd":"0","pending":0},"window_source":"committed Store.now test seam; not an API minute field","window_utc":"2026-10-01T00:01"}
+    metering_regression_test.go:290: METERING_SNAPSHOT {"budget_remaining_micro_usd":null,"dispatches":1,"effective_utc":"2026-10-01T00:01:00Z","limits":{"budget_micro_usd":null,"calls":null,"concurrency":null,"hard":true,"revision":1,"rpm":null,"tpm":null},"period":"2026-10","phase":"duplicate_terminal","scope":"tenants/WYSvlTpiavb9LV6E88D5pQ/keys/norQ69T1uhN-PLy4FAvWUg","usage":{"calls":1,"rpm":1,"tpm":7,"concurrency":0,"fee_micro_usd":"7","reserved_micro_usd":"0","pending":0},"window_source":"committed Store.now test seam; not an API minute field","window_utc":"2026-10-01T00:01"}
+=== RUN   TestMeteringTerminalInProcess/ordinary_unknown
+=== NAME  TestMeteringWindowsInProcess/tenant/tpm
+    metering_regression_test.go:329: METERING_SNAPSHOT {"budget_remaining_micro_usd":"9993","dispatches":1,"effective_utc":"2026-10-01T00:01:00Z","limits":{"budget_micro_usd":10000,"calls":null,"concurrency":null,"hard":true,"revision":1,"rpm":null,"tpm":10000},"period":"2026-10","phase":"warmup","scope":"tenants/fI7BGbOKw_Qyjuy1DD0lcQ","usage":{"calls":1,"rpm":1,"tpm":7,"concurrency":0,"fee_micro_usd":"7","reserved_micro_usd":"0","pending":0},"window_source":"committed Store.now test seam; not an API minute field","window_utc":"2026-10-01T00:01"}
+    metering_regression_test.go:329: METERING_SNAPSHOT {"budget_remaining_micro_usd":null,"dispatches":1,"effective_utc":"2026-10-01T00:01:00Z","limits":{"budget_micro_usd":null,"calls":null,"concurrency":null,"hard":true,"revision":1,"rpm":null,"tpm":null},"period":"2026-10","phase":"warmup","scope":"tenants/fI7BGbOKw_Qyjuy1DD0lcQ/keys/jO1HGIdS_KclbDtYNkGyeQ","usage":{"calls":1,"rpm":1,"tpm":7,"concurrency":0,"fee_micro_usd":"7","reserved_micro_usd":"0","pending":0},"window_source":"committed Store.now test seam; not an API minute field","window_utc":"2026-10-01T00:01"}
+    metering_regression_test.go:349: METERING_REJECT request_id=1OTdOFY-WG_btfaJJS2F6A status=429 code=tenant_tpm_exceeded dispatch_delta=0
+    metering_regression_test.go:356: METERING_SNAPSHOT {"budget_remaining_micro_usd":null,"dispatches":2,"effective_utc":"2026-10-01T00:01:00Z","limits":{"budget_micro_usd":null,"calls":null,"concurrency":null,"hard":true,"revision":3,"rpm":null,"tpm":207},"period":"2026-10","phase":"unknown_carry","scope":"tenants/fI7BGbOKw_Qyjuy1DD0lcQ","usage":{"calls":2,"rpm":2,"tpm":207,"concurrency":0,"fee_micro_usd":"7","reserved_micro_usd":"200","pending":1},"window_source":"committed Store.now test seam; not an API minute field","window_utc":"2026-10-01T00:01"}
+    metering_regression_test.go:356: METERING_SNAPSHOT {"budget_remaining_micro_usd":null,"dispatches":2,"effective_utc":"2026-10-01T00:01:00Z","limits":{"budget_micro_usd":null,"calls":null,"concurrency":null,"hard":true,"revision":1,"rpm":null,"tpm":null},"period":"2026-10","phase":"unknown_carry","scope":"tenants/fI7BGbOKw_Qyjuy1DD0lcQ/keys/jO1HGIdS_KclbDtYNkGyeQ","usage":{"calls":2,"rpm":2,"tpm":207,"concurrency":0,"fee_micro_usd":"7","reserved_micro_usd":"200","pending":1},"window_source":"committed Store.now test seam; not an API minute field","window_utc":"2026-10-01T00:01"}
+    metering_regression_test.go:358: METERING_REJECT request_id=g5d7kiFRgQH--97K5YaKPQ status=429 code=tenant_tpm_exceeded dispatch_delta=0
+    metering_regression_test.go:364: METERING_SNAPSHOT {"budget_remaining_micro_usd":null,"dispatches":3,"effective_utc":"2026-10-01T00:01:00Z","limits":{"budget_micro_usd":null,"calls":null,"concurrency":null,"hard":true,"revision":5,"rpm":null,"tpm":407},"period":"2026-10","phase":"known_with_pending","scope":"tenants/fI7BGbOKw_Qyjuy1DD0lcQ","usage":{"calls":3,"rpm":3,"tpm":214,"concurrency":0,"fee_micro_usd":"14","reserved_micro_usd":"200","pending":1},"window_source":"committed Store.now test seam; not an API minute field","window_utc":"2026-10-01T00:01"}
+    metering_regression_test.go:364: METERING_SNAPSHOT {"budget_remaining_micro_usd":null,"dispatches":3,"effective_utc":"2026-10-01T00:01:00Z","limits":{"budget_micro_usd":null,"calls":null,"concurrency":null,"hard":true,"revision":1,"rpm":null,"tpm":null},"period":"2026-10","phase":"known_with_pending","scope":"tenants/fI7BGbOKw_Qyjuy1DD0lcQ/keys/jO1HGIdS_KclbDtYNkGyeQ","usage":{"calls":3,"rpm":3,"tpm":214,"concurrency":0,"fee_micro_usd":"14","reserved_micro_usd":"200","pending":1},"window_source":"committed Store.now test seam; not an API minute field","window_utc":"2026-10-01T00:01"}
+    metering_regression_test.go:366: METERING_SNAPSHOT {"budget_remaining_micro_usd":null,"dispatches":3,"effective_utc":"2026-10-01T00:02:00Z","limits":{"budget_micro_usd":null,"calls":null,"concurrency":null,"hard":true,"revision":5,"rpm":null,"tpm":407},"period":"2026-10","phase":"pending_across_minute","scope":"tenants/fI7BGbOKw_Qyjuy1DD0lcQ","usage":{"calls":3,"rpm":0,"tpm":200,"concurrency":0,"fee_micro_usd":"14","reserved_micro_usd":"200","pending":1},"window_source":"committed Store.now test seam; not an API minute field","window_utc":"2026-10-01T00:02"}
+    metering_regression_test.go:366: METERING_SNAPSHOT {"budget_remaining_micro_usd":null,"dispatches":3,"effective_utc":"2026-10-01T00:02:00Z","limits":{"budget_micro_usd":null,"calls":null,"concurrency":null,"hard":true,"revision":1,"rpm":null,"tpm":null},"period":"2026-10","phase":"pending_across_minute","scope":"tenants/fI7BGbOKw_Qyjuy1DD0lcQ/keys/jO1HGIdS_KclbDtYNkGyeQ","usage":{"calls":3,"rpm":0,"tpm":200,"concurrency":0,"fee_micro_usd":"14","reserved_micro_usd":"200","pending":1},"window_source":"committed Store.now test seam; not an API minute field","window_utc":"2026-10-01T00:02"}
+    metering_regression_test.go:368: METERING_REJECT request_id=X8cK0I8SH9wJP6EvbcAbEQ status=429 code=tenant_tpm_exceeded dispatch_delta=0
+    metering_regression_test.go:379: METERING_SNAPSHOT {"budget_remaining_micro_usd":null,"dispatches":4,"effective_utc":"2026-10-01T00:02:00Z","limits":{"budget_micro_usd":null,"calls":null,"concurrency":null,"hard":true,"revision":7,"rpm":null,"tpm":400},"period":"2026-10","phase":"reconciled_old_minute","scope":"tenants/fI7BGbOKw_Qyjuy1DD0lcQ","usage":{"calls":4,"rpm":1,"tpm":7,"concurrency":0,"fee_micro_usd":"28","reserved_micro_usd":"0","pending":0},"window_source":"committed Store.now test seam; not an API minute field","window_utc":"2026-10-01T00:02"}
+    metering_regression_test.go:379: METERING_SNAPSHOT {"budget_remaining_micro_usd":null,"dispatches":4,"effective_utc":"2026-10-01T00:02:00Z","limits":{"budget_micro_usd":null,"calls":null,"concurrency":null,"hard":true,"revision":1,"rpm":null,"tpm":null},"period":"2026-10","phase":"reconciled_old_minute","scope":"tenants/fI7BGbOKw_Qyjuy1DD0lcQ/keys/jO1HGIdS_KclbDtYNkGyeQ","usage":{"calls":4,"rpm":1,"tpm":7,"concurrency":0,"fee_micro_usd":"28","reserved_micro_usd":"0","pending":0},"window_source":"committed Store.now test seam; not an API minute field","window_utc":"2026-10-01T00:02"}
+    metering_regression_test.go:379: METERING_SNAPSHOT {"budget_remaining_micro_usd":null,"dispatches":4,"effective_utc":"2026-10-01T00:02:00Z","limits":{"budget_micro_usd":null,"calls":null,"concurrency":null,"hard":true,"revision":7,"rpm":null,"tpm":400},"period":"2026-10","phase":"reconciled_old_minute","scope":"tenants/fI7BGbOKw_Qyjuy1DD0lcQ","usage":{"calls":4,"rpm":1,"tpm":7,"concurrency":0,"fee_micro_usd":"28","reserved_micro_usd":"0","pending":0},"window_source":"committed Store.now test seam; not an API minute field","window_utc":"2026-10-01T00:02"}
+    metering_regression_test.go:379: METERING_SNAPSHOT {"budget_remaining_micro_usd":null,"dispatches":4,"effective_utc":"2026-10-01T00:02:00Z","limits":{"budget_micro_usd":null,"calls":null,"concurrency":null,"hard":true,"revision":1,"rpm":null,"tpm":null},"period":"2026-10","phase":"reconciled_old_minute","scope":"tenants/fI7BGbOKw_Qyjuy1DD0lcQ/keys/jO1HGIdS_KclbDtYNkGyeQ","usage":{"calls":4,"rpm":1,"tpm":7,"concurrency":0,"fee_micro_usd":"28","reserved_micro_usd":"0","pending":0},"window_source":"committed Store.now test seam; not an API minute field","window_utc":"2026-10-01T00:02"}
+=== RUN   TestMeteringWindowsInProcess/key/rpm
+=== NAME  TestMeteringTerminalInProcess/ordinary_unknown
+    metering_regression_test.go:274: METERING_SNAPSHOT {"budget_remaining_micro_usd":"9800","dispatches":1,"effective_utc":"2026-10-01T00:01:00Z","limits":{"budget_micro_usd":10000,"calls":null,"concurrency":null,"hard":true,"revision":1,"rpm":null,"tpm":10000},"period":"2026-10","phase":"ordinary_unknown","scope":"tenants/asyHYSgiTpaTxAa65d6GJA","usage":{"calls":1,"rpm":1,"tpm":200,"concurrency":0,"fee_micro_usd":"0","reserved_micro_usd":"200","pending":1},"window_source":"committed Store.now test seam; not an API minute field","window_utc":"2026-10-01T00:01"}
+    metering_regression_test.go:274: METERING_SNAPSHOT {"budget_remaining_micro_usd":null,"dispatches":1,"effective_utc":"2026-10-01T00:01:00Z","limits":{"budget_micro_usd":null,"calls":null,"concurrency":null,"hard":true,"revision":1,"rpm":null,"tpm":null},"period":"2026-10","phase":"ordinary_unknown","scope":"tenants/asyHYSgiTpaTxAa65d6GJA/keys/dEDX5lSAgniPd0INWw5A8A","usage":{"calls":1,"rpm":1,"tpm":200,"concurrency":0,"fee_micro_usd":"0","reserved_micro_usd":"200","pending":1},"window_source":"committed Store.now test seam; not an API minute field","window_utc":"2026-10-01T00:01"}
+    metering_regression_test.go:290: METERING_SNAPSHOT {"budget_remaining_micro_usd":"9800","dispatches":1,"effective_utc":"2026-10-01T00:01:00Z","limits":{"budget_micro_usd":10000,"calls":null,"concurrency":null,"hard":true,"revision":1,"rpm":null,"tpm":10000},"period":"2026-10","phase":"duplicate_terminal","scope":"tenants/asyHYSgiTpaTxAa65d6GJA","usage":{"calls":1,"rpm":1,"tpm":200,"concurrency":0,"fee_micro_usd":"0","reserved_micro_usd":"200","pending":1},"window_source":"committed Store.now test seam; not an API minute field","window_utc":"2026-10-01T00:01"}
+    metering_regression_test.go:290: METERING_SNAPSHOT {"budget_remaining_micro_usd":null,"dispatches":1,"effective_utc":"2026-10-01T00:01:00Z","limits":{"budget_micro_usd":null,"calls":null,"concurrency":null,"hard":true,"revision":1,"rpm":null,"tpm":null},"period":"2026-10","phase":"duplicate_terminal","scope":"tenants/asyHYSgiTpaTxAa65d6GJA/keys/dEDX5lSAgniPd0INWw5A8A","usage":{"calls":1,"rpm":1,"tpm":200,"concurrency":0,"fee_micro_usd":"0","reserved_micro_usd":"200","pending":1},"window_source":"committed Store.now test seam; not an API minute field","window_utc":"2026-10-01T00:01"}
+=== RUN   TestMeteringTerminalInProcess/sse_unknown
+=== NAME  TestMeteringWindowsInProcess/key/rpm
+    metering_regression_test.go:329: METERING_SNAPSHOT {"budget_remaining_micro_usd":"9993","dispatches":1,"effective_utc":"2026-10-01T00:01:00Z","limits":{"budget_micro_usd":10000,"calls":null,"concurrency":null,"hard":true,"revision":1,"rpm":null,"tpm":10000},"period":"2026-10","phase":"warmup","scope":"tenants/XxaD1T1aKWVM48qCWiwx1Q","usage":{"calls":1,"rpm":1,"tpm":7,"concurrency":0,"fee_micro_usd":"7","reserved_micro_usd":"0","pending":0},"window_source":"committed Store.now test seam; not an API minute field","window_utc":"2026-10-01T00:01"}
+    metering_regression_test.go:329: METERING_SNAPSHOT {"budget_remaining_micro_usd":null,"dispatches":1,"effective_utc":"2026-10-01T00:01:00Z","limits":{"budget_micro_usd":null,"calls":null,"concurrency":null,"hard":true,"revision":1,"rpm":null,"tpm":null},"period":"2026-10","phase":"warmup","scope":"tenants/XxaD1T1aKWVM48qCWiwx1Q/keys/WkCI3KaRuhWgMhgXKF6NOw","usage":{"calls":1,"rpm":1,"tpm":7,"concurrency":0,"fee_micro_usd":"7","reserved_micro_usd":"0","pending":0},"window_source":"committed Store.now test seam; not an API minute field","window_utc":"2026-10-01T00:01"}
+    metering_regression_test.go:335: METERING_SNAPSHOT {"budget_remaining_micro_usd":"9986","dispatches":2,"effective_utc":"2026-10-01T00:01:00Z","limits":{"budget_micro_usd":10000,"calls":null,"concurrency":null,"hard":true,"revision":1,"rpm":null,"tpm":10000},"period":"2026-10","phase":"rpm_exact","scope":"tenants/XxaD1T1aKWVM48qCWiwx1Q","usage":{"calls":2,"rpm":2,"tpm":14,"concurrency":0,"fee_micro_usd":"14","reserved_micro_usd":"0","pending":0},"window_source":"committed Store.now test seam; not an API minute field","window_utc":"2026-10-01T00:01"}
+    metering_regression_test.go:335: METERING_SNAPSHOT {"budget_remaining_micro_usd":null,"dispatches":2,"effective_utc":"2026-10-01T00:01:00Z","limits":{"budget_micro_usd":null,"calls":null,"concurrency":null,"hard":true,"revision":2,"rpm":2,"tpm":10000},"period":"2026-10","phase":"rpm_exact","scope":"tenants/XxaD1T1aKWVM48qCWiwx1Q/keys/WkCI3KaRuhWgMhgXKF6NOw","usage":{"calls":2,"rpm":2,"tpm":14,"concurrency":0,"fee_micro_usd":"14","reserved_micro_usd":"0","pending":0},"window_source":"committed Store.now test seam; not an API minute field","window_utc":"2026-10-01T00:01"}
+    metering_regression_test.go:336: METERING_REJECT request_id=3JATropoFe5-msE0PTjZZw status=429 code=key_rpm_exceeded dispatch_delta=0
+    metering_regression_test.go:339: METERING_REJECT request_id=SdymD2PRh2ZFP6cRpU1cEA status=429 code=key_rpm_exceeded dispatch_delta=0
+    metering_regression_test.go:341: METERING_SNAPSHOT {"budget_remaining_micro_usd":"9986","dispatches":2,"effective_utc":"2026-10-01T00:02:00Z","limits":{"budget_micro_usd":10000,"calls":null,"concurrency":null,"hard":true,"revision":1,"rpm":null,"tpm":10000},"period":"2026-10","phase":"new_fixed_minute","scope":"tenants/XxaD1T1aKWVM48qCWiwx1Q","usage":{"calls":2,"rpm":0,"tpm":0,"concurrency":0,"fee_micro_usd":"14","reserved_micro_usd":"0","pending":0},"window_source":"committed Store.now test seam; not an API minute field","window_utc":"2026-10-01T00:02"}
+    metering_regression_test.go:341: METERING_SNAPSHOT {"budget_remaining_micro_usd":null,"dispatches":2,"effective_utc":"2026-10-01T00:02:00Z","limits":{"budget_micro_usd":null,"calls":null,"concurrency":null,"hard":true,"revision":2,"rpm":2,"tpm":10000},"period":"2026-10","phase":"new_fixed_minute","scope":"tenants/XxaD1T1aKWVM48qCWiwx1Q/keys/WkCI3KaRuhWgMhgXKF6NOw","usage":{"calls":2,"rpm":0,"tpm":0,"concurrency":0,"fee_micro_usd":"14","reserved_micro_usd":"0","pending":0},"window_source":"committed Store.now test seam; not an API minute field","window_utc":"2026-10-01T00:02"}
+    metering_regression_test.go:345: METERING_SNAPSHOT {"budget_remaining_micro_usd":"9979","dispatches":3,"effective_utc":"2026-10-01T00:02:00Z","limits":{"budget_micro_usd":10000,"calls":null,"concurrency":null,"hard":true,"revision":1,"rpm":null,"tpm":10000},"period":"2026-10","phase":"rpm_recovered","scope":"tenants/XxaD1T1aKWVM48qCWiwx1Q","usage":{"calls":3,"rpm":1,"tpm":7,"concurrency":0,"fee_micro_usd":"21","reserved_micro_usd":"0","pending":0},"window_source":"committed Store.now test seam; not an API minute field","window_utc":"2026-10-01T00:02"}
+    metering_regression_test.go:345: METERING_SNAPSHOT {"budget_remaining_micro_usd":null,"dispatches":3,"effective_utc":"2026-10-01T00:02:00Z","limits":{"budget_micro_usd":null,"calls":null,"concurrency":null,"hard":true,"revision":2,"rpm":2,"tpm":10000},"period":"2026-10","phase":"rpm_recovered","scope":"tenants/XxaD1T1aKWVM48qCWiwx1Q/keys/WkCI3KaRuhWgMhgXKF6NOw","usage":{"calls":3,"rpm":1,"tpm":7,"concurrency":0,"fee_micro_usd":"21","reserved_micro_usd":"0","pending":0},"window_source":"committed Store.now test seam; not an API minute field","window_utc":"2026-10-01T00:02"}
+=== RUN   TestMeteringWindowsInProcess/key/tpm
+=== NAME  TestMeteringTerminalInProcess/sse_unknown
+    metering_regression_test.go:274: METERING_SNAPSHOT {"budget_remaining_micro_usd":"9800","dispatches":1,"effective_utc":"2026-10-01T00:01:00Z","limits":{"budget_micro_usd":10000,"calls":null,"concurrency":null,"hard":true,"revision":1,"rpm":null,"tpm":10000},"period":"2026-10","phase":"sse_unknown","scope":"tenants/14p6XqLkRa5IwY5X_v7t0A","usage":{"calls":1,"rpm":1,"tpm":200,"concurrency":0,"fee_micro_usd":"0","reserved_micro_usd":"200","pending":1},"window_source":"committed Store.now test seam; not an API minute field","window_utc":"2026-10-01T00:01"}
+    metering_regression_test.go:274: METERING_SNAPSHOT {"budget_remaining_micro_usd":null,"dispatches":1,"effective_utc":"2026-10-01T00:01:00Z","limits":{"budget_micro_usd":null,"calls":null,"concurrency":null,"hard":true,"revision":1,"rpm":null,"tpm":null},"period":"2026-10","phase":"sse_unknown","scope":"tenants/14p6XqLkRa5IwY5X_v7t0A/keys/CBYLApOLOH1EvpobxKkXAg","usage":{"calls":1,"rpm":1,"tpm":200,"concurrency":0,"fee_micro_usd":"0","reserved_micro_usd":"200","pending":1},"window_source":"committed Store.now test seam; not an API minute field","window_utc":"2026-10-01T00:01"}
+    metering_regression_test.go:290: METERING_SNAPSHOT {"budget_remaining_micro_usd":"9800","dispatches":1,"effective_utc":"2026-10-01T00:01:00Z","limits":{"budget_micro_usd":10000,"calls":null,"concurrency":null,"hard":true,"revision":1,"rpm":null,"tpm":10000},"period":"2026-10","phase":"duplicate_terminal","scope":"tenants/14p6XqLkRa5IwY5X_v7t0A","usage":{"calls":1,"rpm":1,"tpm":200,"concurrency":0,"fee_micro_usd":"0","reserved_micro_usd":"200","pending":1},"window_source":"committed Store.now test seam; not an API minute field","window_utc":"2026-10-01T00:01"}
+    metering_regression_test.go:290: METERING_SNAPSHOT {"budget_remaining_micro_usd":null,"dispatches":1,"effective_utc":"2026-10-01T00:01:00Z","limits":{"budget_micro_usd":null,"calls":null,"concurrency":null,"hard":true,"revision":1,"rpm":null,"tpm":null},"period":"2026-10","phase":"duplicate_terminal","scope":"tenants/14p6XqLkRa5IwY5X_v7t0A/keys/CBYLApOLOH1EvpobxKkXAg","usage":{"calls":1,"rpm":1,"tpm":200,"concurrency":0,"fee_micro_usd":"0","reserved_micro_usd":"200","pending":1},"window_source":"committed Store.now test seam; not an API minute field","window_utc":"2026-10-01T00:01"}
+=== RUN   TestMeteringTerminalInProcess/failure_known
+=== NAME  TestMeteringWindowsInProcess/key/tpm
+    metering_regression_test.go:329: METERING_SNAPSHOT {"budget_remaining_micro_usd":"9993","dispatches":1,"effective_utc":"2026-10-01T00:01:00Z","limits":{"budget_micro_usd":10000,"calls":null,"concurrency":null,"hard":true,"revision":1,"rpm":null,"tpm":10000},"period":"2026-10","phase":"warmup","scope":"tenants/mjj_EBTguA7OYEMC5zav5g","usage":{"calls":1,"rpm":1,"tpm":7,"concurrency":0,"fee_micro_usd":"7","reserved_micro_usd":"0","pending":0},"window_source":"committed Store.now test seam; not an API minute field","window_utc":"2026-10-01T00:01"}
+    metering_regression_test.go:329: METERING_SNAPSHOT {"budget_remaining_micro_usd":null,"dispatches":1,"effective_utc":"2026-10-01T00:01:00Z","limits":{"budget_micro_usd":null,"calls":null,"concurrency":null,"hard":true,"revision":1,"rpm":null,"tpm":null},"period":"2026-10","phase":"warmup","scope":"tenants/mjj_EBTguA7OYEMC5zav5g/keys/3-h3q_6NgyE_590tYfIgyw","usage":{"calls":1,"rpm":1,"tpm":7,"concurrency":0,"fee_micro_usd":"7","reserved_micro_usd":"0","pending":0},"window_source":"committed Store.now test seam; not an API minute field","window_utc":"2026-10-01T00:01"}
+    metering_regression_test.go:349: METERING_REJECT request_id=9wpKfAKAEzfeYf-xr57_OA status=429 code=key_tpm_exceeded dispatch_delta=0
+    metering_regression_test.go:356: METERING_SNAPSHOT {"budget_remaining_micro_usd":"9793","dispatches":2,"effective_utc":"2026-10-01T00:01:00Z","limits":{"budget_micro_usd":10000,"calls":null,"concurrency":null,"hard":true,"revision":1,"rpm":null,"tpm":10000},"period":"2026-10","phase":"unknown_carry","scope":"tenants/mjj_EBTguA7OYEMC5zav5g","usage":{"calls":2,"rpm":2,"tpm":207,"concurrency":0,"fee_micro_usd":"7","reserved_micro_usd":"200","pending":1},"window_source":"committed Store.now test seam; not an API minute field","window_utc":"2026-10-01T00:01"}
+    metering_regression_test.go:356: METERING_SNAPSHOT {"budget_remaining_micro_usd":null,"dispatches":2,"effective_utc":"2026-10-01T00:01:00Z","limits":{"budget_micro_usd":null,"calls":null,"concurrency":null,"hard":true,"revision":3,"rpm":null,"tpm":207},"period":"2026-10","phase":"unknown_carry","scope":"tenants/mjj_EBTguA7OYEMC5zav5g/keys/3-h3q_6NgyE_590tYfIgyw","usage":{"calls":2,"rpm":2,"tpm":207,"concurrency":0,"fee_micro_usd":"7","reserved_micro_usd":"200","pending":1},"window_source":"committed Store.now test seam; not an API minute field","window_utc":"2026-10-01T00:01"}
+    metering_regression_test.go:358: METERING_REJECT request_id=dfBGuQ-R08lrF1ZVeG_EvQ status=429 code=key_tpm_exceeded dispatch_delta=0
+    metering_regression_test.go:364: METERING_SNAPSHOT {"budget_remaining_micro_usd":"9786","dispatches":3,"effective_utc":"2026-10-01T00:01:00Z","limits":{"budget_micro_usd":10000,"calls":null,"concurrency":null,"hard":true,"revision":1,"rpm":null,"tpm":10000},"period":"2026-10","phase":"known_with_pending","scope":"tenants/mjj_EBTguA7OYEMC5zav5g","usage":{"calls":3,"rpm":3,"tpm":214,"concurrency":0,"fee_micro_usd":"14","reserved_micro_usd":"200","pending":1},"window_source":"committed Store.now test seam; not an API minute field","window_utc":"2026-10-01T00:01"}
+    metering_regression_test.go:364: METERING_SNAPSHOT {"budget_remaining_micro_usd":null,"dispatches":3,"effective_utc":"2026-10-01T00:01:00Z","limits":{"budget_micro_usd":null,"calls":null,"concurrency":null,"hard":true,"revision":5,"rpm":null,"tpm":407},"period":"2026-10","phase":"known_with_pending","scope":"tenants/mjj_EBTguA7OYEMC5zav5g/keys/3-h3q_6NgyE_590tYfIgyw","usage":{"calls":3,"rpm":3,"tpm":214,"concurrency":0,"fee_micro_usd":"14","reserved_micro_usd":"200","pending":1},"window_source":"committed Store.now test seam; not an API minute field","window_utc":"2026-10-01T00:01"}
+    metering_regression_test.go:366: METERING_SNAPSHOT {"budget_remaining_micro_usd":"9786","dispatches":3,"effective_utc":"2026-10-01T00:02:00Z","limits":{"budget_micro_usd":10000,"calls":null,"concurrency":null,"hard":true,"revision":1,"rpm":null,"tpm":10000},"period":"2026-10","phase":"pending_across_minute","scope":"tenants/mjj_EBTguA7OYEMC5zav5g","usage":{"calls":3,"rpm":0,"tpm":200,"concurrency":0,"fee_micro_usd":"14","reserved_micro_usd":"200","pending":1},"window_source":"committed Store.now test seam; not an API minute field","window_utc":"2026-10-01T00:02"}
+    metering_regression_test.go:366: METERING_SNAPSHOT {"budget_remaining_micro_usd":null,"dispatches":3,"effective_utc":"2026-10-01T00:02:00Z","limits":{"budget_micro_usd":null,"calls":null,"concurrency":null,"hard":true,"revision":5,"rpm":null,"tpm":407},"period":"2026-10","phase":"pending_across_minute","scope":"tenants/mjj_EBTguA7OYEMC5zav5g/keys/3-h3q_6NgyE_590tYfIgyw","usage":{"calls":3,"rpm":0,"tpm":200,"concurrency":0,"fee_micro_usd":"14","reserved_micro_usd":"200","pending":1},"window_source":"committed Store.now test seam; not an API minute field","window_utc":"2026-10-01T00:02"}
+    metering_regression_test.go:368: METERING_REJECT request_id=St6zYWM07IFqJCEszi9hew status=429 code=key_tpm_exceeded dispatch_delta=0
+    metering_regression_test.go:379: METERING_SNAPSHOT {"budget_remaining_micro_usd":"9972","dispatches":4,"effective_utc":"2026-10-01T00:02:00Z","limits":{"budget_micro_usd":10000,"calls":null,"concurrency":null,"hard":true,"revision":1,"rpm":null,"tpm":10000},"period":"2026-10","phase":"reconciled_old_minute","scope":"tenants/mjj_EBTguA7OYEMC5zav5g","usage":{"calls":4,"rpm":1,"tpm":7,"concurrency":0,"fee_micro_usd":"28","reserved_micro_usd":"0","pending":0},"window_source":"committed Store.now test seam; not an API minute field","window_utc":"2026-10-01T00:02"}
+    metering_regression_test.go:379: METERING_SNAPSHOT {"budget_remaining_micro_usd":null,"dispatches":4,"effective_utc":"2026-10-01T00:02:00Z","limits":{"budget_micro_usd":null,"calls":null,"concurrency":null,"hard":true,"revision":7,"rpm":null,"tpm":400},"period":"2026-10","phase":"reconciled_old_minute","scope":"tenants/mjj_EBTguA7OYEMC5zav5g/keys/3-h3q_6NgyE_590tYfIgyw","usage":{"calls":4,"rpm":1,"tpm":7,"concurrency":0,"fee_micro_usd":"28","reserved_micro_usd":"0","pending":0},"window_source":"committed Store.now test seam; not an API minute field","window_utc":"2026-10-01T00:02"}
+    metering_regression_test.go:379: METERING_SNAPSHOT {"budget_remaining_micro_usd":"9972","dispatches":4,"effective_utc":"2026-10-01T00:02:00Z","limits":{"budget_micro_usd":10000,"calls":null,"concurrency":null,"hard":true,"revision":1,"rpm":null,"tpm":10000},"period":"2026-10","phase":"reconciled_old_minute","scope":"tenants/mjj_EBTguA7OYEMC5zav5g","usage":{"calls":4,"rpm":1,"tpm":7,"concurrency":0,"fee_micro_usd":"28","reserved_micro_usd":"0","pending":0},"window_source":"committed Store.now test seam; not an API minute field","window_utc":"2026-10-01T00:02"}
+    metering_regression_test.go:379: METERING_SNAPSHOT {"budget_remaining_micro_usd":null,"dispatches":4,"effective_utc":"2026-10-01T00:02:00Z","limits":{"budget_micro_usd":null,"calls":null,"concurrency":null,"hard":true,"revision":7,"rpm":null,"tpm":400},"period":"2026-10","phase":"reconciled_old_minute","scope":"tenants/mjj_EBTguA7OYEMC5zav5g/keys/3-h3q_6NgyE_590tYfIgyw","usage":{"calls":4,"rpm":1,"tpm":7,"concurrency":0,"fee_micro_usd":"28","reserved_micro_usd":"0","pending":0},"window_source":"committed Store.now test seam; not an API minute field","window_utc":"2026-10-01T00:02"}
+--- PASS: TestMeteringWindowsInProcess (12.58s)
+    --- PASS: TestMeteringWindowsInProcess/tenant/rpm (3.62s)
+    --- PASS: TestMeteringWindowsInProcess/tenant/tpm (3.37s)
+    --- PASS: TestMeteringWindowsInProcess/key/rpm (2.85s)
+    --- PASS: TestMeteringWindowsInProcess/key/tpm (2.74s)
+=== NAME  TestMeteringTerminalInProcess/failure_known
+    metering_regression_test.go:274: METERING_SNAPSHOT {"budget_remaining_micro_usd":"9993","dispatches":1,"effective_utc":"2026-10-01T00:01:00Z","limits":{"budget_micro_usd":10000,"calls":null,"concurrency":null,"hard":true,"revision":1,"rpm":null,"tpm":10000},"period":"2026-10","phase":"failure_known","scope":"tenants/oAuwGVPIoPJHIaktXL4bnQ","usage":{"calls":1,"rpm":1,"tpm":7,"concurrency":0,"fee_micro_usd":"7","reserved_micro_usd":"0","pending":0},"window_source":"committed Store.now test seam; not an API minute field","window_utc":"2026-10-01T00:01"}
+    metering_regression_test.go:274: METERING_SNAPSHOT {"budget_remaining_micro_usd":null,"dispatches":1,"effective_utc":"2026-10-01T00:01:00Z","limits":{"budget_micro_usd":null,"calls":null,"concurrency":null,"hard":true,"revision":1,"rpm":null,"tpm":null},"period":"2026-10","phase":"failure_known","scope":"tenants/oAuwGVPIoPJHIaktXL4bnQ/keys/tNJHHpCPUFHmfGWnTvWxbg","usage":{"calls":1,"rpm":1,"tpm":7,"concurrency":0,"fee_micro_usd":"7","reserved_micro_usd":"0","pending":0},"window_source":"committed Store.now test seam; not an API minute field","window_utc":"2026-10-01T00:01"}
+    metering_regression_test.go:290: METERING_SNAPSHOT {"budget_remaining_micro_usd":"9993","dispatches":1,"effective_utc":"2026-10-01T00:01:00Z","limits":{"budget_micro_usd":10000,"calls":null,"concurrency":null,"hard":true,"revision":1,"rpm":null,"tpm":10000},"period":"2026-10","phase":"duplicate_terminal","scope":"tenants/oAuwGVPIoPJHIaktXL4bnQ","usage":{"calls":1,"rpm":1,"tpm":7,"concurrency":0,"fee_micro_usd":"7","reserved_micro_usd":"0","pending":0},"window_source":"committed Store.now test seam; not an API minute field","window_utc":"2026-10-01T00:01"}
+    metering_regression_test.go:290: METERING_SNAPSHOT {"budget_remaining_micro_usd":null,"dispatches":1,"effective_utc":"2026-10-01T00:01:00Z","limits":{"budget_micro_usd":null,"calls":null,"concurrency":null,"hard":true,"revision":1,"rpm":null,"tpm":null},"period":"2026-10","phase":"duplicate_terminal","scope":"tenants/oAuwGVPIoPJHIaktXL4bnQ/keys/tNJHHpCPUFHmfGWnTvWxbg","usage":{"calls":1,"rpm":1,"tpm":7,"concurrency":0,"fee_micro_usd":"7","reserved_micro_usd":"0","pending":0},"window_source":"committed Store.now test seam; not an API minute field","window_utc":"2026-10-01T00:01"}
+=== RUN   TestMeteringTerminalInProcess/failure_unknown
+    metering_regression_test.go:274: METERING_SNAPSHOT {"budget_remaining_micro_usd":"9800","dispatches":1,"effective_utc":"2026-10-01T00:01:00Z","limits":{"budget_micro_usd":10000,"calls":null,"concurrency":null,"hard":true,"revision":1,"rpm":null,"tpm":10000},"period":"2026-10","phase":"failure_unknown","scope":"tenants/s9LlULj8__Z2q0lQbbyiZQ","usage":{"calls":1,"rpm":1,"tpm":200,"concurrency":0,"fee_micro_usd":"0","reserved_micro_usd":"200","pending":1},"window_source":"committed Store.now test seam; not an API minute field","window_utc":"2026-10-01T00:01"}
+    metering_regression_test.go:274: METERING_SNAPSHOT {"budget_remaining_micro_usd":null,"dispatches":1,"effective_utc":"2026-10-01T00:01:00Z","limits":{"budget_micro_usd":null,"calls":null,"concurrency":null,"hard":true,"revision":1,"rpm":null,"tpm":null},"period":"2026-10","phase":"failure_unknown","scope":"tenants/s9LlULj8__Z2q0lQbbyiZQ/keys/QyKEnZdoV75RK-SFeLtTDw","usage":{"calls":1,"rpm":1,"tpm":200,"concurrency":0,"fee_micro_usd":"0","reserved_micro_usd":"200","pending":1},"window_source":"committed Store.now test seam; not an API minute field","window_utc":"2026-10-01T00:01"}
+    metering_regression_test.go:290: METERING_SNAPSHOT {"budget_remaining_micro_usd":"9800","dispatches":1,"effective_utc":"2026-10-01T00:01:00Z","limits":{"budget_micro_usd":10000,"calls":null,"concurrency":null,"hard":true,"revision":1,"rpm":null,"tpm":10000},"period":"2026-10","phase":"duplicate_terminal","scope":"tenants/s9LlULj8__Z2q0lQbbyiZQ","usage":{"calls":1,"rpm":1,"tpm":200,"concurrency":0,"fee_micro_usd":"0","reserved_micro_usd":"200","pending":1},"window_source":"committed Store.now test seam; not an API minute field","window_utc":"2026-10-01T00:01"}
+    metering_regression_test.go:290: METERING_SNAPSHOT {"budget_remaining_micro_usd":null,"dispatches":1,"effective_utc":"2026-10-01T00:01:00Z","limits":{"budget_micro_usd":null,"calls":null,"concurrency":null,"hard":true,"revision":1,"rpm":null,"tpm":null},"period":"2026-10","phase":"duplicate_terminal","scope":"tenants/s9LlULj8__Z2q0lQbbyiZQ/keys/QyKEnZdoV75RK-SFeLtTDw","usage":{"calls":1,"rpm":1,"tpm":200,"concurrency":0,"fee_micro_usd":"0","reserved_micro_usd":"200","pending":1},"window_source":"committed Store.now test seam; not an API minute field","window_utc":"2026-10-01T00:01"}
+=== RUN   TestMeteringTerminalInProcess/ordinary_inconsistent
+    metering_regression_test.go:274: METERING_SNAPSHOT {"budget_remaining_micro_usd":"9800","dispatches":1,"effective_utc":"2026-10-01T00:01:00Z","limits":{"budget_micro_usd":10000,"calls":null,"concurrency":null,"hard":true,"revision":1,"rpm":null,"tpm":10000},"period":"2026-10","phase":"ordinary_inconsistent","scope":"tenants/CEChwtRlPIcMb9aNc-6q2A","usage":{"calls":1,"rpm":1,"tpm":200,"concurrency":0,"fee_micro_usd":"0","reserved_micro_usd":"200","pending":1},"window_source":"committed Store.now test seam; not an API minute field","window_utc":"2026-10-01T00:01"}
+    metering_regression_test.go:274: METERING_SNAPSHOT {"budget_remaining_micro_usd":null,"dispatches":1,"effective_utc":"2026-10-01T00:01:00Z","limits":{"budget_micro_usd":null,"calls":null,"concurrency":null,"hard":true,"revision":1,"rpm":null,"tpm":null},"period":"2026-10","phase":"ordinary_inconsistent","scope":"tenants/CEChwtRlPIcMb9aNc-6q2A/keys/BWG0ePu_FLLi1Erbo9fumw","usage":{"calls":1,"rpm":1,"tpm":200,"concurrency":0,"fee_micro_usd":"0","reserved_micro_usd":"200","pending":1},"window_source":"committed Store.now test seam; not an API minute field","window_utc":"2026-10-01T00:01"}
+    metering_regression_test.go:290: METERING_SNAPSHOT {"budget_remaining_micro_usd":"9800","dispatches":1,"effective_utc":"2026-10-01T00:01:00Z","limits":{"budget_micro_usd":10000,"calls":null,"concurrency":null,"hard":true,"revision":1,"rpm":null,"tpm":10000},"period":"2026-10","phase":"duplicate_terminal","scope":"tenants/CEChwtRlPIcMb9aNc-6q2A","usage":{"calls":1,"rpm":1,"tpm":200,"concurrency":0,"fee_micro_usd":"0","reserved_micro_usd":"200","pending":1},"window_source":"committed Store.now test seam; not an API minute field","window_utc":"2026-10-01T00:01"}
+    metering_regression_test.go:290: METERING_SNAPSHOT {"budget_remaining_micro_usd":null,"dispatches":1,"effective_utc":"2026-10-01T00:01:00Z","limits":{"budget_micro_usd":null,"calls":null,"concurrency":null,"hard":true,"revision":1,"rpm":null,"tpm":null},"period":"2026-10","phase":"duplicate_terminal","scope":"tenants/CEChwtRlPIcMb9aNc-6q2A/keys/BWG0ePu_FLLi1Erbo9fumw","usage":{"calls":1,"rpm":1,"tpm":200,"concurrency":0,"fee_micro_usd":"0","reserved_micro_usd":"200","pending":1},"window_source":"committed Store.now test seam; not an API minute field","window_utc":"2026-10-01T00:01"}
+=== RUN   TestMeteringTerminalInProcess/sse_inconsistent
+    metering_regression_test.go:274: METERING_SNAPSHOT {"budget_remaining_micro_usd":"9800","dispatches":1,"effective_utc":"2026-10-01T00:01:00Z","limits":{"budget_micro_usd":10000,"calls":null,"concurrency":null,"hard":true,"revision":1,"rpm":null,"tpm":10000},"period":"2026-10","phase":"sse_inconsistent","scope":"tenants/HB0wuOws4UvZu1pBzRbWdA","usage":{"calls":1,"rpm":1,"tpm":200,"concurrency":0,"fee_micro_usd":"0","reserved_micro_usd":"200","pending":1},"window_source":"committed Store.now test seam; not an API minute field","window_utc":"2026-10-01T00:01"}
+    metering_regression_test.go:274: METERING_SNAPSHOT {"budget_remaining_micro_usd":null,"dispatches":1,"effective_utc":"2026-10-01T00:01:00Z","limits":{"budget_micro_usd":null,"calls":null,"concurrency":null,"hard":true,"revision":1,"rpm":null,"tpm":null},"period":"2026-10","phase":"sse_inconsistent","scope":"tenants/HB0wuOws4UvZu1pBzRbWdA/keys/HvSWdfnnCn266TB97mEqWg","usage":{"calls":1,"rpm":1,"tpm":200,"concurrency":0,"fee_micro_usd":"0","reserved_micro_usd":"200","pending":1},"window_source":"committed Store.now test seam; not an API minute field","window_utc":"2026-10-01T00:01"}
+    metering_regression_test.go:290: METERING_SNAPSHOT {"budget_remaining_micro_usd":"9800","dispatches":1,"effective_utc":"2026-10-01T00:01:00Z","limits":{"budget_micro_usd":10000,"calls":null,"concurrency":null,"hard":true,"revision":1,"rpm":null,"tpm":10000},"period":"2026-10","phase":"duplicate_terminal","scope":"tenants/HB0wuOws4UvZu1pBzRbWdA","usage":{"calls":1,"rpm":1,"tpm":200,"concurrency":0,"fee_micro_usd":"0","reserved_micro_usd":"200","pending":1},"window_source":"committed Store.now test seam; not an API minute field","window_utc":"2026-10-01T00:01"}
+    metering_regression_test.go:290: METERING_SNAPSHOT {"budget_remaining_micro_usd":null,"dispatches":1,"effective_utc":"2026-10-01T00:01:00Z","limits":{"budget_micro_usd":null,"calls":null,"concurrency":null,"hard":true,"revision":1,"rpm":null,"tpm":null},"period":"2026-10","phase":"duplicate_terminal","scope":"tenants/HB0wuOws4UvZu1pBzRbWdA/keys/HvSWdfnnCn266TB97mEqWg","usage":{"calls":1,"rpm":1,"tpm":200,"concurrency":0,"fee_micro_usd":"0","reserved_micro_usd":"200","pending":1},"window_source":"committed Store.now test seam; not an API minute field","window_utc":"2026-10-01T00:01"}
+--- PASS: TestMeteringTerminalInProcess (23.72s)
+    --- PASS: TestMeteringTerminalInProcess/ordinary_known (3.54s)
+    --- PASS: TestMeteringTerminalInProcess/sse_known (3.62s)
+    --- PASS: TestMeteringTerminalInProcess/ordinary_unknown (3.05s)
+    --- PASS: TestMeteringTerminalInProcess/sse_unknown (2.78s)
+    --- PASS: TestMeteringTerminalInProcess/failure_known (2.68s)
+    --- PASS: TestMeteringTerminalInProcess/failure_unknown (2.69s)
+    --- PASS: TestMeteringTerminalInProcess/ordinary_inconsistent (2.68s)
+    --- PASS: TestMeteringTerminalInProcess/sse_inconsistent (2.68s)
+FAIL
+FAIL	model-relay/internal/relay	355.706s
+FAIL

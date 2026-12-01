@@ -30,14 +30,14 @@ make console-test     tests/errorcodes → tsc --noEmit → vitest run
 |---|---|---|---|
 | `console-shell` | `web/src/app/**`、`web/src/main.tsx` | `console-shared`、`console-features` | 会话、租户、hash 路由、页面组装、全局失效与对话框栈 |
 | `console-shared` | `web/src/shared/**` | 无 | 业务中立传输（`api.ts`）、路由、格式化、错误分类、通用 UI |
-| `console-features` | `web/src/features/**` | `console-shared` | 十页业务 UI、页面内状态、业务 API 调用与清理 |
+| `console-features` | `web/src/features/**` | `console-shared` | 十一页业务 UI、页面内状态、业务 API 调用与清理 |
 | `console-build` | `web/vite.config.ts`、`web/scripts/**` | 无 | 构建、资产清单、源码摘要 |
 
 任何页面不得直接 `fetch`，统一走 `ApiClient`；`shared` 不得引用 `app`/`features`；`app` 只做组装。
 
 ## 4. 路由、会话与失效链
 
-- 路由为 `#/<page>?tenant=<id>`，十个稳定页面 id：`overview`、`models`、`services`、`playground`、`keys`、`tenants`、`limits`、`usage`、`billing`、`records`。
+- 路由为 `#/<page>?tenant=<id>`，十一个稳定页面 id：`overview`、`models`、`services`、`playground`、`videos`、`keys`、`tenants`、`limits`、`usage`、`billing`、`records`。
 - `hashchange` 是唯一路由事件源；未知 hash 用 `history.replaceState` 回 `#/overview`；刷新与前进/后退原生可用。
 - 调用测试页 `#/playground` 在整页加载后回退 `overview`，因为应用 Key 只存在于当前会话输入；会话内切页仍可进入。
 - 邀请令牌只在启动时从 `/admin/accept#<token>` 读取一次，随后 `replaceState('/admin')` 去掉，不进入查询、日志或存储。
@@ -58,6 +58,10 @@ make console-test     tests/errorcodes → tsc --noEmit → vitest run
 ## 7. 服务端边界
 
 管理 API 与 schema 3 不变，React 复用既有接口；身份、租户与角色仍由服务端校验，客户端只呈现。React 侧新增能力受现有 API 约束，不在客户端伪造授权或数据。
+
+视频任务（issue #153）新增管理面：`/admin/api/video-tasks`（提交/列表/详情/产物）与 `/admin/api/video-images`（首帧上传）独立于 `consoleAPI` 的事务+全局锁包装——秒级厂商调用与 MB 级传输不占 `server.mu`；前端经 `ApiClient` 的新 `upload`（FormData）与既有 `download`（blob）原语访问，产物预览/下载只引用本产品相对路径，厂商带签名链接不出现在浏览器。
+
+视频能力的模块归属（架构返工两轮后的落点）：`video_store.go` 是 `video_tasks`/`video_images` 全部存储语句的唯一归属（API 只做传输与事务编排、worker 只做调度与厂商 seam、policy 只做冻结规则，契约测试 `TestVideoStorageOwnershipContract` 钉死）；`video_policy.go` 持有每 kind 能力元数据表（catalog 投影引用，不再内联协议字面量）、`videoKindSchema` 门槛级别、创建上下文解耦规则 `videoCreateContext`（客户端断连不决定创建结果，任务落真实厂商结论，刷新可查回）与轮询停机中断语义 `videoShutdownInterrupt`（停机不是厂商裁决，标注原因并保持状态）；轮询 worker 生命周期由 `videoPollWorker` 组件完整持有——stop 自取消派生 loop context 后等待在途轮询，`serve` 在启动点以 `defer` 注册 stop，任何返回路径（含 Serve 错误）先于 defer 的 store 关闭解开 worker（`cmd` 源码契约 + `TestVideoWorkerLifecycle` 运行时契约双重钉死）。
 
 ## 8. 验证
 

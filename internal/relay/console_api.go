@@ -393,7 +393,11 @@ func (server *Server) catalog(writer http.ResponseWriter, request *http.Request,
 			failure(writer, 503, "storage_unavailable", "")
 			return
 		}
-		values = append(values, map[string]any{"alias": alias, "kind": kind, "enabled": enabled, "revision": revision, "routing_strategy": strategy, "tenant_input_rate": tenantInput, "tenant_output_rate": tenantOutput, "effective_at": effective, "currency": "USD", "unit": "micro_usd_per_million_tokens", "protocol": "chat.completions", "stream": true, "summary": summary})
+		// Capability metadata follows the kind; the per-kind table itself is
+		// the policy module's contract (video_policy.go), not a projection
+		// decision (architecture review round 2: business_rule_ownership).
+		protocol, stream, rateUnit := kindCapabilities(kind)
+		values = append(values, map[string]any{"alias": alias, "kind": kind, "enabled": enabled, "revision": revision, "routing_strategy": strategy, "tenant_input_rate": tenantInput, "tenant_output_rate": tenantOutput, "effective_at": effective, "currency": "USD", "unit": rateUnit, "protocol": protocol, "stream": stream, "summary": summary})
 	}
 	replyCollection(writer, request, values)
 }

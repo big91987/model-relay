@@ -51,8 +51,8 @@ type Location struct {
 | 命令 | 前置 | 成功结果 | 失败与清理 |
 |---|---|---|---|
 | `init` | 目标不存在；密钥不存在；默认布局数据目录为空 | 打印一次性管理员密码；数据库/密钥/锁 0600 | 只清理本次创建的临时文件、密钥、空数据目录与锁；不覆盖既有数据库或密钥 |
-| `serve` | 数据库为普通文件；密钥匹配；schema 3 | 监听 loopback，`/healthz` 报告实际 schema | 缺失/非普通文件/密钥不匹配/非 schema 3/锁冲突/监听失败均非零退出，安装保留 |
-| `upgrade` | 数据库存在；`--output` 为新文件 | schema 1/2→3，返回 `migrated` 或 `already_current` | 先备份；单事务迁移；失败回滚、源数据与备份保留 |
+| `serve` | 数据库为普通文件；密钥匹配；schema 6 | 监听 loopback，`/healthz` 报告实际 schema；schema 6 时启动服务端视频轮询 worker（启动点即以 defer 注册 stop；stop 自取消派生 context 后等待在途轮询，任何返回路径先于 store 关闭解开 worker） | 缺失/非普通文件/密钥不匹配/非 schema 6/锁冲突/监听失败均非零退出，安装保留；worker 收尾由 defer 兜住，不留轮询 goroutine |
+| `upgrade` | 数据库存在；`--output` 为新文件 | schema 1/2/3/4/5→6，返回 `migrated` 或 `already_current` | 先备份；单事务迁移（5→6 的 models 重建在事务外以连接级 pragma 关闭外键，提交后恢复）；失败回滚、源数据与备份保留 |
 | `backup` | 数据库存在；`--output` 新文件 | checkpoint(TRUNCATE) 后生成含 manifest 与 sha256 的 tar，0600 | 锁冲突/输出已存在/checkpoint 未完成即失败，删除本次输出 |
 | `restore` | 归档有效；目标不存在（默认布局要求空目录）；密钥匹配归档 | 校验条目、大小、checksum、schema 与管理员后原子发布 | 校验失败不发布；清理临时目录；绝不覆盖既有目标 |
 | `reset-password` | `--password-stdin`；数据库存在；密钥匹配 | 事务内替换管理员密码盐/哈希 | 输入为空/超长/锁冲突/密钥不匹配即失败，不回显密码 |
@@ -61,7 +61,7 @@ type Location struct {
 
 ## 6. 初始化与恢复的原子发布
 
-- `init`：校验后取锁 → 0600 独占创建密钥 → 在同目录以 `journal_mode=DELETE` 创建 `<database>.init-<random>.tmp` 并写入完整 schema 3 → 提交后 `fsync` 数据库与目录 → `os.Link(temp, target)` 原子独占发布 → 删除临时文件。任一步失败回滚并清理本次产物。
+- `init`：校验后取锁 → 0600 独占创建密钥 → 在同目录以 `journal_mode=DELETE` 创建 `<database>.init-<random>.tmp` 并写入完整 schema 6 → 提交后 `fsync` 数据库与目录 → `os.Link(temp, target)` 原子独占发布 → 删除临时文件。任一步失败回滚并清理本次产物。
 - `restore`：校验归档结构与 checksum → 解压到目标父目录内临时目录 → 用目标密钥打开临时库校验 schema 与管理员 → 自定义布局用同目录硬链接发布，默认布局用目录重命名发布。不支持原子独占发布的文件系统明确失败，不降级为覆盖写。
 - 进程被杀后临时文件可能残留，但目标要么不存在、要么是完整安装；下次运行不会把残留临时文件当作安装。
 
@@ -71,15 +71,15 @@ type Location struct {
 解析坐标 → 取锁 → 打开并校验当前 schema/material
   → 已是最新：integrity_check 后返回 already_current（不写备份）
   → 需要迁移：要求 --output 新文件 → 先 backup（archive + manifest + sha256）
-  → 单事务执行 schema 1→2→3 或 2→3 → 校验 material/console/routing/integrity
+  → 单事务逐级执行 schema 1→2→3→4→5→6 中缺失的级 → 校验 material/console/routing/integrity(+foreign_key_check)
   → 提交；失败回滚并保留源数据库与备份
 ```
 
-`serve` 从不隐式升级；schema≠3 明确要求 `upgrade`。升级保留旧管理员、应用 Key、模型/路由、预算、日志、用量与账单。
+`serve` 从不隐式升级；schema≠6 明确要求 `upgrade`。升级保留旧管理员、应用 Key、模型/路由（含 kind 能力域）、预算、日志、用量与账单。schema 6 引入 `video_tasks`/`video_images`（视频任务、厂商关联与产物字节 BLOB）并把 `models.kind` 域扩为 `chat|embeddings|video`（官方十二步表重建：新建同形表→复制→删旧→改名，重建期间外键关闭并在提交后恢复，逐表计数守恒断言）。
 
 ## 8. 重启守恒
 
-同一 `SQLITE_PATH` 停止后重启不会重新初始化、不重建 schema、不重签 Key、不清空日志/用量/账单；账号、租户、成员、邀请、Key（含轮换代际）、模型/路由、预算、限额、日志、账单与更正全部可读回。测试用真实进程：创建事实 → 停止 → 同路径重启 → 通过 API/页面读回，不用直接改数据库制造通过。
+同一 `SQLITE_PATH` 停止后重启不会重新初始化、不重建 schema、不重签 Key、不清空日志/用量/账单；账号、租户、成员、邀请、Key（含轮换代际）、模型/路由、预算、限额、日志、账单、更正与视频任务（状态、厂商关联、产物字节）全部可读回。重启把在途 `creating` 视频任务如实映射为 `create_unknown`，`queued/running` 与 `pending` 产物由 worker 续推；不伪造终态。测试用真实进程：创建事实 → 停止 → 同路径重启 → 通过 API/页面读回，不用直接改数据库制造通过。
 
 ## 9. 测试矩阵
 

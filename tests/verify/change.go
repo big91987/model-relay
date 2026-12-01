@@ -37,6 +37,7 @@ type changeRulesFile struct {
 type changeGroup struct {
 	Commands           [][]string `json:"commands"`
 	NeedsNodeDeps      bool       `json:"needs_node_deps,omitempty"`
+	Uncapped           bool       `json:"uncapped,omitempty"`
 	BudgetMilliseconds int64      `json:"budget_ms"`
 }
 
@@ -82,6 +83,7 @@ type selectedGroup struct {
 	Reason             string     `json:"reason"`
 	Commands           [][]string `json:"commands"`
 	NeedsNodeDeps      bool       `json:"needs_node_deps,omitempty"`
+	Uncapped           bool       `json:"uncapped,omitempty"`
 	BudgetMilliseconds int64      `json:"budget_ms"`
 }
 
@@ -289,8 +291,15 @@ func validateChangeRules(rules *changeRulesFile) error {
 		return fmt.Errorf("rules file must define the always-selected %q group", coreGroupID)
 	}
 	for id, group := range rules.Groups {
-		if len(group.Commands) == 0 || group.BudgetMilliseconds <= 0 {
-			return fmt.Errorf("group %q needs commands and a positive budget_ms", id)
+		if len(group.Commands) == 0 {
+			return fmt.Errorf("group %q needs commands", id)
+		}
+		if group.Uncapped {
+			if group.BudgetMilliseconds != 0 {
+				return fmt.Errorf("group %q: uncapped requires budget_ms 0", id)
+			}
+		} else if group.BudgetMilliseconds <= 0 {
+			return fmt.Errorf("group %q needs a positive budget_ms or explicit uncapped", id)
 		}
 		for _, command := range group.Commands {
 			if len(command) == 0 || strings.TrimSpace(command[0]) == "" {
@@ -435,7 +444,7 @@ func selectChangeGroups(rules *changeRulesFile, files []changedFile) changeSelec
 	}
 	groups := map[string]*selectedGroup{}
 	if _, subsumed := triggers[fullQuickGroupID]; !subsumed {
-		groups[coreGroupID] = &selectedGroup{ID: coreGroupID, Reason: "always selected: toolchain integrity", Commands: rules.Groups[coreGroupID].Commands, NeedsNodeDeps: rules.Groups[coreGroupID].NeedsNodeDeps, BudgetMilliseconds: rules.Groups[coreGroupID].BudgetMilliseconds}
+		groups[coreGroupID] = &selectedGroup{ID: coreGroupID, Reason: "always selected: toolchain integrity", Commands: rules.Groups[coreGroupID].Commands, NeedsNodeDeps: rules.Groups[coreGroupID].NeedsNodeDeps, Uncapped: rules.Groups[coreGroupID].Uncapped, BudgetMilliseconds: rules.Groups[coreGroupID].BudgetMilliseconds}
 	}
 	for id, hits := range triggers {
 		group := rules.Groups[id]
@@ -444,7 +453,7 @@ func selectChangeGroups(rules *changeRulesFile, files []changedFile) changeSelec
 		if len(hits) > 1 {
 			reason += fmt.Sprintf(" (+%d more trigger paths)", len(hits)-1)
 		}
-		groups[id] = &selectedGroup{ID: id, Reason: reason, Commands: group.Commands, NeedsNodeDeps: group.NeedsNodeDeps, BudgetMilliseconds: group.BudgetMilliseconds}
+		groups[id] = &selectedGroup{ID: id, Reason: reason, Commands: group.Commands, NeedsNodeDeps: group.NeedsNodeDeps, Uncapped: group.Uncapped, BudgetMilliseconds: group.BudgetMilliseconds}
 	}
 	for _, rule := range rules.Rules {
 		if rule.RunMatched == nil {
@@ -519,8 +528,13 @@ func selectChangeGroups(rules *changeRulesFile, files []changedFile) changeSelec
 // runChangeVerification executes `make verify-change`: resolve the pinned
 // baseline, compute the candidate diff in the source tree, select groups from
 // the rules file, then run the selected commands inside the standard isolated
-// candidate. Blocked selections still publish a receipt with the reason.
-func runChangeVerification(ctx context.Context, timeout time.Duration, baseFlag string) (result error) {
+// candidate. There is deliberately no gate-level fixed wall clock in change
+// mode: capped groups are bounded by their own visible budgets and uncapped
+// groups run to completion, so a long uncapped group never leaves later
+// groups with a cancelled context. Explicit cancellation (SIGINT/SIGTERM /
+// platform stop) is the only early terminator. Blocked selections still
+// publish a receipt with the reason.
+func runChangeVerification(ctx context.Context, baseFlag string) (result error) {
 	source, err := os.Getwd()
 	if err != nil {
 		return err
@@ -535,7 +549,9 @@ func runChangeVerification(ctx context.Context, timeout time.Duration, baseFlag 
 	}
 	fmt.Println("verification_receipt=" + filepath.ToSlash(strings.TrimPrefix(output, source+string(os.PathSeparator))))
 	state := receipt{StartedUTC: time.Now().UTC().Format(time.RFC3339Nano), Command: "make verify-change -> isolated change selection", Isolation: "new private candidate; git history read-only", NodePath: "unset", ManualPreinstall: "none", Versions: map[string]string{}, GateExit: -1, Exit: 1, Cleanup: "not_started"}
-	state.GateTimeoutMilliseconds = timeout.Milliseconds()
+	// GateTimeoutMilliseconds stays zero: change mode has no gate-level fixed
+	// wall clock. Group budgets (visible in the selection) and explicit
+	// cancellation are the only bounds, recorded per command instead.
 	change := &changeReceipt{RulesFile: changeRulesPath}
 	state.Change = change
 	logFile, err := os.OpenFile(filepath.Join(output, "verify.log"), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
@@ -668,14 +684,18 @@ func runChangeVerification(ctx context.Context, timeout time.Duration, baseFlag 
 	for _, group := range change.Selection.Groups {
 		needsNodeDeps = needsNodeDeps || group.NeedsNodeDeps
 	}
-	gateCtx, gateCancel := context.WithTimeout(ctx, timeout)
-	defer gateCancel()
 	state.GateStartedUTC = time.Now().UTC().Format(time.RFC3339Nano)
-	fmt.Fprintf(redaction, "GATE_START timeout_ms=%d started_utc=%s groups=%d commands=change-selection\n", state.GateTimeoutMilliseconds, state.GateStartedUTC, len(change.Selection.Groups))
+	uncappedGroups := 0
+	for _, group := range change.Selection.Groups {
+		if group.Uncapped {
+			uncappedGroups++
+		}
+	}
+	fmt.Fprintf(redaction, "GATE_START timeout_ms=%d started_utc=%s groups=%d uncapped=%d commands=change-selection\n", state.GateTimeoutMilliseconds, state.GateStartedUTC, len(change.Selection.Groups), uncappedGroups)
 	if needsNodeDeps {
 		command := exec.Command("make", "verification-deps")
 		command.Dir, command.Env = temporary, environment
-		if _, err = captureCommandBudget(gateCtx, "verification-deps", command, 10*time.Minute, redaction, &state); err != nil {
+		if _, err = captureCommandBudget(ctx, "verification-deps", command, 10*time.Minute, redaction, &state); err != nil {
 			return fmt.Errorf("node dependency install for selected groups: %w", err)
 		}
 	}
@@ -685,14 +705,21 @@ func runChangeVerification(ctx context.Context, timeout time.Duration, baseFlag 
 			command := exec.Command(args[0], args[1:]...)
 			command.Dir, command.Env = temporary, environment
 			stage := group.ID + ": " + strings.Join(args, " ")
-			_, commandErr := captureCommandBudget(gateCtx, stage, command, time.Duration(group.BudgetMilliseconds)*time.Millisecond, redaction, &state)
+			// Capped groups are bounded by their own visible budget; uncapped
+			// groups have no fixed duration cut at all. Both run under the
+			// run-level context, so only explicit cancellation
+			// (SIGINT/SIGTERM/platform stop) ends them early, and a long
+			// uncapped group never leaves later groups with a cancelled
+			// context. The -v test progress and the periodic PROGRESS markers
+			// stay in verify.log so a real hang is locatable.
+			_, commandErr := captureCommandBudget(ctx, stage, command, time.Duration(group.BudgetMilliseconds)*time.Millisecond, redaction, &state)
 			if commandErr != nil {
 				failures = append(failures, stage)
 			}
 		}
 	}
 	state.GateFinishedUTC = time.Now().UTC().Format(time.RFC3339Nano)
-	state.GateCancelled = gateCtx.Err() != nil
+	state.GateCancelled = ctx.Err() != nil
 	if len(failures) == 0 {
 		state.GateExit = 0
 	} else {

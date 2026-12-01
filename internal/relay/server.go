@@ -25,6 +25,10 @@ type Config struct {
 	HeaderTimeout  time.Duration
 	AttemptTimeout time.Duration
 	Cooldown       time.Duration
+	// VideoPollInterval overrides the 10-second worker cadence; only the
+	// controlled verification harness sets it, production serve keeps the
+	// official-recommendation default.
+	VideoPollInterval time.Duration
 }
 type session struct {
 	CSRF   string
@@ -50,6 +54,12 @@ type Server struct {
 	dispatchSequence   int64
 	latency            map[string]*latencyPool
 	latencyClock       func() time.Time
+	// videoPolls owns the server-side video poll loop — cadence, goroutine
+	// wait group and start/stop contract — as one dedicated component
+	// (architecture review: state_ownership). The interval is injectable so
+	// tests run the same loop at test speed; zero means callers drive
+	// pollVideoTasks directly without any goroutine.
+	videoPolls videoPollWorker
 }
 
 func New(store *Store, config Config) *Server {
@@ -72,7 +82,7 @@ func New(store *Store, config Config) *Server {
 		config.Cooldown = 30 * time.Second
 	}
 	transport := &http.Transport{Proxy: nil, DialContext: config.Policy.Dial, DisableKeepAlives: true, ForceAttemptHTTP2: false, TLSHandshakeTimeout: 5 * time.Second, ResponseHeaderTimeout: config.HeaderTimeout}
-	return &Server{Store: store, Config: config, latency: make(map[string]*latencyPool), sessions: make(map[string]session), routing: make(map[string]*routeRuntime), health: make(map[string]*routeHealth), checking: make(map[int64]bool), passwordSlots: make(chan struct{}, 2), client: &http.Client{Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
+	return &Server{Store: store, Config: config, latency: make(map[string]*latencyPool), sessions: make(map[string]session), routing: make(map[string]*routeRuntime), health: make(map[string]*routeHealth), checking: make(map[int64]bool), passwordSlots: make(chan struct{}, 2), client: &http.Client{Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}, videoPolls: videoPollWorker{interval: config.VideoPollInterval}}
 }
 func reply(writer http.ResponseWriter, status int, value any) {
 	writer.Header().Set("Content-Type", "application/json")
@@ -238,6 +248,15 @@ func (server *Server) admin(writer http.ResponseWriter, request *http.Request) {
 	}
 	if server.Store.Schema >= 3 {
 		if server.identityAPI(writer, request, current) || server.consoleAPI(writer, request, current) {
+			return
+		}
+		// Console video tasks dispatch beside consoleAPI: they run their own
+		// short transactions and never take server.mu (design D-3), so the
+		// gateway and the rest of the console stay responsive during
+		// second-scale provider calls and megabyte transfers. The video
+		// surface itself answers 410 below schema 6 so an old installation
+		// reports the required upgrade instead of a bare 404.
+		if server.videoAPI(writer, request, current) {
 			return
 		}
 		principal, err := server.Store.principal(current.UserID)
