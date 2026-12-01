@@ -373,7 +373,9 @@ func ruleMatches(rule changeRule, filePath string) bool {
 
 func changeGroupRank(id string) int {
 	switch {
-	case id == coreGroupID:
+	case id == coreGroupID || id == fullQuickGroupID:
+		// The quick gate replaces core and builds the console assets used by
+		// retained Go test groups. Run it in the same preparation position.
 		return 0
 	case strings.HasPrefix(id, "go-"):
 		return 1
