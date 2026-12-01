@@ -29,6 +29,16 @@ test('workspace refresh button keeps an id-scoped hover fill without touching th
   assert.match(source,/byId\('refresh'\)\.onclick=async\(\)=>\{try\{await syncTenants\(\);await navigate\(state\.page,true\);\}/);
 });
 
+test('workspace favorited toggle keeps a pressed-scoped hover fill without touching the static pressed rule, shared palette or focus cue',()=>{
+  const style=readFileSync(new URL('../../internal/relay/web/workspace.css',import.meta.url),'utf8');
+  let unconditional='',index=0;
+  for(;;){const at=style.indexOf('@media',index);if(at<0){unconditional+=style.slice(index);break;}unconditional+=style.slice(index,at);let depth=0,position=style.indexOf('{',at);do{if(style[position]==='{')depth++;else if(style[position]==='}')depth--;position++;}while(depth>0);index=position;}
+  assert.match(unconditional,/\.favorite-toggle\[aria-pressed=true\]\{background:#eaf0fb;color:#315ea8;border-color:#b9cdec\}\s*\.favorite-toggle\[aria-pressed=true\]:hover\{background:#dde8f9;border-color:#a2b9e3\}/);
+  assert.equal((unconditional.match(/\.favorite-toggle\[aria-pressed=true\]\{/g)??[]).length,1);
+  assert.match(unconditional,/button:hover\{background:#edf3fc\}/);
+  assert.match(unconditional,/:focus-visible\{outline:3px solid #8caeee;outline-offset:3px\}/);
+});
+
 test('workspace detail-close button keeps an id-scoped hover fill without touching the shared palette, focus cue or close wiring',()=>{
   const style=readFileSync(new URL('../../internal/relay/web/workspace.css',import.meta.url),'utf8');
   let unconditional='',index=0;

@@ -9,3 +9,4 @@ body.modal-scroll-locked{position:fixed;top:var(--modal-scroll-top);left:var(--m
 #refresh:hover{background:#e7efff}
 #detail-close:hover{background:#e7efff}
 .favorite-toggle[aria-pressed=true]{background:#eaf0fb;color:#315ea8;border-color:#b9cdec}
+.favorite-toggle[aria-pressed=true]:hover{background:#dde8f9;border-color:#a2b9e3}
