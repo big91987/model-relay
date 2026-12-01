@@ -1,0 +1,69 @@
+{
+  "suite": "console-playground",
+  "width": 1280,
+  "result": "passed",
+  "provider": "controlled_http_not_supplier",
+  "request_ids": {
+    "turn_one": "LNop8rIlnh1WgjTCnelk1g",
+    "turn_two": "V9nEyiAEH-_bDAaqBfoxdw",
+    "denied_key": "0jE-PgjD3OYyWywOOCc1-A",
+    "resent": "G6HhQ3UmrxkWzs3TmjVyQA",
+    "interrupted": "i5u_LuKl0fqlMdTk7obtmw",
+    "resent_after_interrupt": "nBT8h_wV-IWt5vXWMGQ63w"
+  },
+  "usage": {
+    "prompt_tokens": 3,
+    "completion_tokens": 4,
+    "total_tokens": 7
+  },
+  "second_turn_messages": [
+    {
+      "role": "system",
+      "content": "controlled system prompt"
+    },
+    {
+      "role": "user",
+      "content": "controlled playground turn one"
+    },
+    {
+      "role": "assistant",
+      "content": "controlled SSE response"
+    },
+    {
+      "role": "user",
+      "content": "controlled playground turn two"
+    }
+  ],
+  "retry_turn_messages": [
+    {
+      "role": "system",
+      "content": "controlled system prompt"
+    },
+    {
+      "role": "user",
+      "content": "controlled playground turn one"
+    },
+    {
+      "role": "assistant",
+      "content": "controlled SSE response"
+    },
+    {
+      "role": "user",
+      "content": "controlled playground turn two"
+    },
+    {
+      "role": "assistant",
+      "content": "controlled SSE response"
+    },
+    {
+      "role": "user",
+      "content": "controlled playground turn three"
+    }
+  ],
+  "interrupt_turn_messages": [
+    {
+      "role": "user",
+      "content": "controlled interrupt input"
+    }
+  ]
+}

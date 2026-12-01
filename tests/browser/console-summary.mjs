@@ -57,6 +57,8 @@ export async function managementSummaryJourney(page,{tenants,models,nav,read,sco
   mark('summary-model-context-call');
   await exactRow(models[1]).getByRole('button',{name:'调用测试',exact:true}).click();
   await page.getByLabel('公共模型名',{exact:true}).waitFor({state:'visible'});
+  // 模型改为目录下拉后，交接别名在目录读取完成后回填；等待同一断言成立。
+  await page.waitForFunction(alias=>document.getElementById('call-model')?.value===alias,models[1]);
   assert.equal(await page.getByLabel('公共模型名',{exact:true}).inputValue(),models[1]);
   assert.equal(await page.getByLabel('应用API Key（不会保存）',{exact:true}).inputValue(),'');
   await nav('模型托管');

@@ -1,0 +1,484 @@
+{
+  "gate_timeout_ms": 1500000,
+  "gate_started_utc": "2026-12-01T18:08:13.07776Z",
+  "gate_finished_utc": "2026-12-01T18:19:59.576927Z",
+  "gate_cancelled": false,
+  "started_utc": "2026-12-01T18:07:53.138895Z",
+  "finished_utc": "2026-12-01T18:20:02.855542Z",
+  "command": "make verify-change -\u003e isolated change selection",
+  "isolation": "new private candidate; git history read-only",
+  "node_modules_before": false,
+  "clean_start_measured": true,
+  "npm_cache_before": false,
+  "node_modules_after": true,
+  "npm_cache_after": true,
+  "source_unchanged": true,
+  "candidate_unchanged": true,
+  "NODE_PATH": "unset",
+  "manual_preinstall": "none",
+  "source_before": {
+    "files": 224,
+    "go": "go1.27.4",
+    "head": "7bba96c674c9b8e8aeef2bed32661ca79e64be89",
+    "scope": "product + tests + build locks + project contracts + historical/current acceptance/design + Trellis specs + React sources; excludes console build output, dependencies and runtime material to avoid self-reference",
+    "working_tree_sha256": "36b7f47a7fcaa395e92249de463507130f726d68a99888f5b57fb8c27f9e87fb"
+  },
+  "source_after": {
+    "files": 224,
+    "go": "go1.27.4",
+    "head": "7bba96c674c9b8e8aeef2bed32661ca79e64be89",
+    "scope": "product + tests + build locks + project contracts + historical/current acceptance/design + Trellis specs + React sources; excludes console build output, dependencies and runtime material to avoid self-reference",
+    "working_tree_sha256": "36b7f47a7fcaa395e92249de463507130f726d68a99888f5b57fb8c27f9e87fb"
+  },
+  "versions": {
+    "go": "go version go1.27.4 darwin/arm64",
+    "node": "v26.13.0",
+    "npm": "11.20.0"
+  },
+  "dependency_receipt": "playwright=1.59.1; resolution=candidate/node_modules\nplaywright-core=1.59.1; resolution=candidate/node_modules\nreact=19.3.1; resolution=candidate/node_modules\nreact-dom=19.3.1; resolution=candidate/node_modules\nvite=7.3.8; resolution=candidate/node_modules\ntypescript=5.9.3; resolution=candidate/node_modules\nesbuild=0.28.2; rollup=4.68.8; platform binaries=candidate/node_modules\nchromium=Google Chrome for Testing 147.0.7727.15",
+  "gate_exit": 0,
+  "exit_code": 0,
+  "log_sha256": "f2fa2c05a38508f88914d8adec5e04c7664a07abfaa68585f9a65d4e8e1c2c68",
+  "log_bytes": 741227,
+  "cleanup": "not_started; candidate_removed",
+  "auxiliary_commands": [
+    {
+      "stage": "change-head",
+      "exit": 0,
+      "cancelled": false,
+      "owned_group_absent": true,
+      "started_utc": "2026-12-01T18:07:53.139781Z",
+      "budget_ms": 119999,
+      "execute_ms": 30,
+      "group_check_ms": 0
+    },
+    {
+      "stage": "change-diff",
+      "exit": 0,
+      "cancelled": false,
+      "owned_group_absent": true,
+      "started_utc": "2026-12-01T18:07:53.169955Z",
+      "budget_ms": 119999,
+      "execute_ms": 31,
+      "group_check_ms": 0
+    },
+    {
+      "stage": "change-untracked",
+      "exit": 0,
+      "cancelled": false,
+      "owned_group_absent": true,
+      "started_utc": "2026-12-01T18:07:53.201377Z",
+      "budget_ms": 119999,
+      "execute_ms": 43,
+      "group_check_ms": 0
+    },
+    {
+      "stage": "source-inventory",
+      "exit": 0,
+      "cancelled": false,
+      "owned_group_absent": true,
+      "started_utc": "2026-12-01T18:07:53.256918Z",
+      "budget_ms": 119999,
+      "execute_ms": 56,
+      "group_check_ms": 0
+    },
+    {
+      "stage": "git-directory",
+      "exit": 0,
+      "cancelled": false,
+      "owned_group_absent": true,
+      "started_utc": "2026-12-01T18:08:06.142455Z",
+      "budget_ms": 119999,
+      "execute_ms": 33,
+      "group_check_ms": 0
+    },
+    {
+      "stage": "source-evidence",
+      "exit": 0,
+      "cancelled": false,
+      "owned_group_absent": true,
+      "started_utc": "2026-12-01T18:08:06.17732Z",
+      "budget_ms": 119999,
+      "execute_ms": 6207,
+      "group_check_ms": 0
+    },
+    {
+      "stage": "source-evidence",
+      "exit": 0,
+      "cancelled": false,
+      "owned_group_absent": true,
+      "started_utc": "2026-12-01T18:08:12.384852Z",
+      "budget_ms": 119999,
+      "execute_ms": 237,
+      "group_check_ms": 0
+    },
+    {
+      "stage": "prerequisite-go",
+      "exit": 0,
+      "cancelled": false,
+      "owned_group_absent": true,
+      "started_utc": "2026-12-01T18:08:12.622694Z",
+      "budget_ms": 119999,
+      "execute_ms": 12,
+      "group_check_ms": 0
+    },
+    {
+      "stage": "prerequisite-node",
+      "exit": 0,
+      "cancelled": false,
+      "owned_group_absent": true,
+      "started_utc": "2026-12-01T18:08:12.635439Z",
+      "budget_ms": 119999,
+      "execute_ms": 86,
+      "group_check_ms": 0
+    },
+    {
+      "stage": "prerequisite-npm",
+      "exit": 0,
+      "cancelled": false,
+      "owned_group_absent": true,
+      "started_utc": "2026-12-01T18:08:12.723231Z",
+      "budget_ms": 119999,
+      "execute_ms": 354,
+      "group_check_ms": 0
+    },
+    {
+      "stage": "verification-deps",
+      "exit": 0,
+      "cancelled": false,
+      "owned_group_absent": true,
+      "started_utc": "2026-12-01T18:08:13.077864Z",
+      "budget_ms": 599999,
+      "execute_ms": 9289,
+      "group_check_ms": 0
+    },
+    {
+      "stage": "full-quick: make verify-quick-gates",
+      "exit": 0,
+      "cancelled": false,
+      "owned_group_absent": true,
+      "started_utc": "2026-12-01T18:08:22.368453Z",
+      "budget_ms": 1490709,
+      "execute_ms": 185897,
+      "group_check_ms": 0
+    },
+    {
+      "stage": "go-relay: go test -race -count=1 ./internal/relay -parallel=4",
+      "exit": 0,
+      "cancelled": false,
+      "owned_group_absent": true,
+      "started_utc": "2026-12-01T18:11:28.267977Z",
+      "budget_ms": 599999,
+      "execute_ms": 493011,
+      "group_check_ms": 0
+    },
+    {
+      "stage": "go-tests-browser: go test -race -count=1 ./tests/browser",
+      "exit": 0,
+      "cancelled": false,
+      "owned_group_absent": true,
+      "started_utc": "2026-12-01T18:19:41.285933Z",
+      "budget_ms": 299999,
+      "execute_ms": 18290,
+      "group_check_ms": 0
+    },
+    {
+      "stage": "source-evidence",
+      "exit": 0,
+      "cancelled": false,
+      "owned_group_absent": true,
+      "started_utc": "2026-12-01T18:19:59.576995Z",
+      "budget_ms": 119999,
+      "execute_ms": 649,
+      "group_check_ms": 0
+    },
+    {
+      "stage": "source-evidence",
+      "exit": 0,
+      "cancelled": false,
+      "owned_group_absent": true,
+      "started_utc": "2026-12-01T18:20:00.226927Z",
+      "budget_ms": 119999,
+      "execute_ms": 180,
+      "group_check_ms": 0
+    },
+    {
+      "stage": "dependency-probe",
+      "exit": 0,
+      "cancelled": false,
+      "owned_group_absent": true,
+      "started_utc": "2026-12-01T18:20:00.40914Z",
+      "budget_ms": 119999,
+      "execute_ms": 589,
+      "group_check_ms": 0
+    }
+  ],
+  "change": {
+    "base": {
+      "requested": "c569076a2957fabde1fb46a6ee742ef93acf03d9",
+      "source": "HARNESS_BASE_COMMIT",
+      "resolved": "c569076a2957fabde1fb46a6ee742ef93acf03d9"
+    },
+    "candidate": {
+      "head": "7bba96c674c9b8e8aeef2bed32661ca79e64be89",
+      "worktree_diff_sha256": "bd8d51cf93b8ee9048f046830ad18cfe5ada637b9e04faa5440218e261c78d4e",
+      "changed_files": [
+        {
+          "path": "docs/workflow/runs/fcaaf581cf0ed5051b7538e831d1ee6f/design.md",
+          "status": "untracked"
+        },
+        {
+          "path": "docs/workflow/runs/fcaaf581cf0ed5051b7538e831d1ee6f/development/evidence/after-playground-called-390.png",
+          "status": "untracked"
+        },
+        {
+          "path": "docs/workflow/runs/fcaaf581cf0ed5051b7538e831d1ee6f/development/evidence/after-playground-detail-390.png",
+          "status": "untracked"
+        },
+        {
+          "path": "docs/workflow/runs/fcaaf581cf0ed5051b7538e831d1ee6f/development/evidence/after-playground-form-1280.png",
+          "status": "untracked"
+        },
+        {
+          "path": "docs/workflow/runs/fcaaf581cf0ed5051b7538e831d1ee6f/development/evidence/after-playground-form-390.png",
+          "status": "untracked"
+        },
+        {
+          "path": "docs/workflow/runs/fcaaf581cf0ed5051b7538e831d1ee6f/development/evidence/after-playground-interrupt-390.png",
+          "status": "untracked"
+        },
+        {
+          "path": "docs/workflow/runs/fcaaf581cf0ed5051b7538e831d1ee6f/development/evidence/after-playground-refreshed-390.png",
+          "status": "untracked"
+        },
+        {
+          "path": "docs/workflow/runs/fcaaf581cf0ed5051b7538e831d1ee6f/development/evidence/after-playground-two-turns-1280.png",
+          "status": "untracked"
+        },
+        {
+          "path": "docs/workflow/runs/fcaaf581cf0ed5051b7538e831d1ee6f/development/evidence/after-playground-two-turns-390.png",
+          "status": "untracked"
+        },
+        {
+          "path": "docs/workflow/runs/fcaaf581cf0ed5051b7538e831d1ee6f/development/evidence/before-playground-called-390.png",
+          "status": "untracked"
+        },
+        {
+          "path": "docs/workflow/runs/fcaaf581cf0ed5051b7538e831d1ee6f/development/evidence/before-playground-form-390.png",
+          "status": "untracked"
+        },
+        {
+          "path": "docs/workflow/runs/fcaaf581cf0ed5051b7538e831d1ee6f/development/evidence/gate-console-build-fix/repro-dist-setup-output.txt",
+          "status": "untracked"
+        },
+        {
+          "path": "docs/workflow/runs/fcaaf581cf0ed5051b7538e831d1ee6f/development/evidence/gate-console-build-fix/repro-dist-setup.sh",
+          "status": "untracked"
+        },
+        {
+          "path": "docs/workflow/runs/fcaaf581cf0ed5051b7538e831d1ee6f/development/evidence/playground-1280-receipt.json",
+          "status": "untracked"
+        },
+        {
+          "path": "docs/workflow/runs/fcaaf581cf0ed5051b7538e831d1ee6f/development/evidence/playground-1440-receipt.json",
+          "status": "untracked"
+        },
+        {
+          "path": "docs/workflow/runs/fcaaf581cf0ed5051b7538e831d1ee6f/development/evidence/playground-390-receipt.json",
+          "status": "untracked"
+        },
+        {
+          "path": "docs/workflow/runs/fcaaf581cf0ed5051b7538e831d1ee6f/development/evidence/vitest-hang-investigation/frame-loop-repro-output.json",
+          "status": "untracked"
+        },
+        {
+          "path": "docs/workflow/runs/fcaaf581cf0ed5051b7538e831d1ee6f/development/evidence/vitest-hang-investigation/frame-loop-repro.mjs",
+          "status": "untracked"
+        },
+        {
+          "path": "docs/workflow/runs/fcaaf581cf0ed5051b7538e831d1ee6f/development/evidence/vitest-hang-investigation/stream-probe.mjs",
+          "status": "untracked"
+        },
+        {
+          "path": "docs/workflow/runs/fcaaf581cf0ed5051b7538e831d1ee6f/development/evidence/vitest-hang-investigation/vitest-errors.log",
+          "status": "untracked"
+        },
+        {
+          "path": "docs/workflow/runs/fcaaf581cf0ed5051b7538e831d1ee6f/development/evidence/vitest-hang-investigation/vitest-play.log",
+          "status": "untracked"
+        },
+        {
+          "path": "docs/workflow/runs/fcaaf581cf0ed5051b7538e831d1ee6f/development/evidence/vitest-hang-investigation/vp-all.log",
+          "status": "untracked"
+        },
+        {
+          "path": "docs/workflow/runs/fcaaf581cf0ed5051b7538e831d1ee6f/development/evidence/vitest-hang-investigation/vp-all2.log",
+          "status": "untracked"
+        },
+        {
+          "path": "docs/workflow/runs/fcaaf581cf0ed5051b7538e831d1ee6f/development/evidence/vitest-hang-investigation/vp-all3.log",
+          "status": "untracked"
+        },
+        {
+          "path": "docs/workflow/runs/fcaaf581cf0ed5051b7538e831d1ee6f/development/evidence/vitest-hang-investigation/vp-all5.log",
+          "status": "untracked"
+        },
+        {
+          "path": "docs/workflow/runs/fcaaf581cf0ed5051b7538e831d1ee6f/development/evidence/vitest-hang-investigation/vp-ctx.log",
+          "status": "untracked"
+        },
+        {
+          "path": "docs/workflow/runs/fcaaf581cf0ed5051b7538e831d1ee6f/development/evidence/vitest-hang-investigation/vp-probe.log",
+          "status": "untracked"
+        },
+        {
+          "path": "docs/workflow/runs/fcaaf581cf0ed5051b7538e831d1ee6f/development/evidence/vitest-hang-investigation/vp-probe2.log",
+          "status": "untracked"
+        },
+        {
+          "path": "docs/workflow/runs/fcaaf581cf0ed5051b7538e831d1ee6f/development/evidence/vitest-hang-investigation/vp-stop.log",
+          "status": "untracked"
+        },
+        {
+          "path": "docs/workflow/runs/fcaaf581cf0ed5051b7538e831d1ee6f/development/evidence/vitest-hang-investigation/vp1.log",
+          "status": "untracked"
+        },
+        {
+          "path": "docs/workflow/runs/fcaaf581cf0ed5051b7538e831d1ee6f/development/evidence/vitest-hang-investigation/vp2.log",
+          "status": "untracked"
+        },
+        {
+          "path": "docs/workflow/runs/fcaaf581cf0ed5051b7538e831d1ee6f/development/evidence/vitest-hang-investigation/vp3.log",
+          "status": "untracked"
+        },
+        {
+          "path": "docs/workflow/runs/fcaaf581cf0ed5051b7538e831d1ee6f/development/implementation.md",
+          "status": "untracked"
+        },
+        {
+          "path": "docs/workflow/runs/fcaaf581cf0ed5051b7538e831d1ee6f/requirements.md",
+          "status": "untracked"
+        },
+        {
+          "path": "internal/relay/console_api.go",
+          "status": "M"
+        },
+        {
+          "path": "tests/README.md",
+          "status": "M"
+        },
+        {
+          "path": "tests/browser/console-faults.mjs",
+          "status": "M"
+        },
+        {
+          "path": "tests/browser/console-summary.mjs",
+          "status": "M"
+        },
+        {
+          "path": "tests/browser/console.go",
+          "status": "M"
+        },
+        {
+          "path": "tests/browser/console.mjs",
+          "status": "M"
+        },
+        {
+          "path": "tests/browser/journeys.mjs",
+          "status": "M"
+        },
+        {
+          "path": "tests/browser/latency-journey.mjs",
+          "status": "M"
+        },
+        {
+          "path": "tests/realprovider/realprovider_test.go",
+          "status": "M"
+        },
+        {
+          "path": "tests/verify/change.go",
+          "status": "M"
+        },
+        {
+          "path": "tests/verify/change_test.go",
+          "status": "M"
+        },
+        {
+          "path": "web/src/features/playground.tsx",
+          "status": "M"
+        },
+        {
+          "path": "web/tests/playground.test.tsx",
+          "status": "untracked"
+        },
+        {
+          "path": "workflow-output/fcaaf581cf0ed5051b7538e831d1ee6f/command-6.log",
+          "status": "untracked"
+        }
+      ]
+    },
+    "rules_file": "tests/change-rules.json",
+    "rules_sha256": "2e62d3b8503f63e22e9ea2bf254c1c1d0909ddbb190f29d8f867deb98fa6faad",
+    "selection": {
+      "status": "widened",
+      "groups": [
+        {
+          "id": "full-quick",
+          "reason": "rule 规则之外的改动 via tests/realprovider/realprovider_test.go",
+          "commands": [
+            [
+              "make",
+              "verify-quick-gates"
+            ]
+          ],
+          "needs_node_deps": true,
+          "budget_ms": 1500000
+        },
+        {
+          "id": "go-relay",
+          "reason": "rule relay-go-shared via internal/relay/console_api.go",
+          "commands": [
+            [
+              "go",
+              "test",
+              "-race",
+              "-count=1",
+              "./internal/relay",
+              "-parallel=4"
+            ]
+          ],
+          "budget_ms": 600000
+        },
+        {
+          "id": "go-tests-browser",
+          "reason": "rule browser-harness-go via tests/browser/console.go",
+          "commands": [
+            [
+              "go",
+              "test",
+              "-race",
+              "-count=1",
+              "./tests/browser"
+            ]
+          ],
+          "budget_ms": 300000
+        }
+      ],
+      "outside_rules": [
+        "tests/realprovider/realprovider_test.go",
+        "workflow-output/fcaaf581cf0ed5051b7538e831d1ee6f/command-6.log"
+      ],
+      "widenings": [
+        {
+          "to": "full-quick",
+          "reason": "有规则之外的改动，运行整套快测：tests/realprovider/realprovider_test.go, workflow-output/fcaaf581cf0ed5051b7538e831d1ee6f/command-6.log"
+        },
+        {
+          "to": "full-quick",
+          "reason": "full quick gate already runs: go-tests-verify, node-frontend, node-react-components, browser-console-quick"
+        }
+      ],
+      "test_group_count": 3
+    }
+  }
+}

@@ -1,27 +1,31 @@
-// Package main contains the real-provider verification helper for the
-// embeddings entry (run 15455cba439f46c63c8806c22164a21a, AC-4).
+// Package main contains the real-provider verification helpers for the
+// embeddings entry (run 15455cba439f46c63c8806c22164a21a, AC-4) and the
+// multi-turn chat entry (issue #150, AC-6).
 //
-// The helper stays inert until an operator injects all three authorized
-// private configuration references through the environment:
+// The helpers stay inert until an operator injects the authorized private
+// configuration references through the environment:
 //
 //	PROVIDER_BASE_URL          HTTPS base URL of the real provider, e.g. https://api.example/v1
 //	PROVIDER_TOKEN             API token for that provider (never committed)
 //	PROVIDER_EMBEDDING_MODEL   the provider's actual remote model name for embedding-3
+//	PROVIDER_CHAT_MODEL        the provider's actual remote model name for chat-3
 //
 // Optional:
 //
-//	REALPROVIDER_REPORT        absolute output path for the markdown report
+//	REALPROVIDER_REPORT        absolute output path for the embeddings report
+//	REALPROVIDER_CHAT_REPORT   absolute output path for the chat report
 //
-// With references present it builds the real binary, initializes an isolated
-// temporary installation, serves it on a loopback ephemeral port, configures
-// upstream/model(kind=embeddings)/tenant/key through the standard admin API,
-// and calls POST /v1/embeddings (single and batch) from the server side. The
-// report summarizes the actual provider responses (model, dimensions, usage,
-// latency) with credentials and full vectors redacted. Without references the
-// test skips; controlled-HTTP evidence never substitutes for this run.
+// With references present each test builds the real binary, initializes an
+// isolated temporary installation, serves it on a loopback ephemeral port,
+// configures upstream/model/tenant/key through the standard admin API, and
+// calls the gateway from the server side. Reports summarize the actual
+// provider responses (model, usage, latency, context facts) with credentials
+// and full payloads redacted. Without references the tests skip; controlled
+// HTTP evidence never substitutes for these runs.
 package main
 
 import (
+	"bufio"
 	"bytes"
 	"encoding/json"
 	"fmt"
@@ -36,25 +40,11 @@ import (
 	"time"
 )
 
-func TestRealProviderEmbeddings(test *testing.T) {
-	base := strings.TrimRight(os.Getenv("PROVIDER_BASE_URL"), "/")
-	token := os.Getenv("PROVIDER_TOKEN")
-	remote := os.Getenv("PROVIDER_EMBEDDING_MODEL")
-	missing := []string{}
-	for _, item := range []struct{ name, value string }{
-		{"PROVIDER_BASE_URL", base}, {"PROVIDER_TOKEN", token}, {"PROVIDER_EMBEDDING_MODEL", remote},
-	} {
-		if item.value == "" {
-			missing = append(missing, item.name)
-		}
-	}
-	if len(missing) > 0 {
-		test.Skipf("real provider references not provided (missing %s); controlled HTTP evidence only, real integration stays Not Run", strings.Join(missing, ", "))
-	}
-	if !strings.HasPrefix(base, "https://") {
-		test.Fatalf("PROVIDER_BASE_URL must be HTTPS, got %q", redact(base))
-	}
-
+// startRealService builds the real binary, initializes an isolated temporary
+// installation, serves it on a loopback ephemeral port and returns the origin
+// with a logged-in admin client.
+func startRealService(test *testing.T) (string, adminClient) {
+	test.Helper()
 	root := test.TempDir()
 	binary := filepath.Join(root, "model-relay")
 	if output, err := exec.Command("go", "build", "-o", binary, "./cmd/model-relay").CombinedOutput(); err != nil {
@@ -79,10 +69,10 @@ func TestRealProviderEmbeddings(test *testing.T) {
 	serve := exec.Command(binary, "serve", "--data-dir", data, "--key-file", key, "--listen", address)
 	serve.Dir = root
 	serve.Start()
-	defer func() {
+	test.Cleanup(func() {
 		serve.Process.Kill()
 		serve.Wait()
-	}()
+	})
 	origin := "http://" + address
 	deadline := time.Now().Add(10 * time.Second)
 	for {
@@ -98,10 +88,32 @@ func TestRealProviderEmbeddings(test *testing.T) {
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
-
 	admin := adminClient{origin: origin}
 	csrf, cookie := admin.login(test, password)
 	admin.csrf, admin.cookie = csrf, cookie
+	return origin, admin
+}
+
+func TestRealProviderEmbeddings(test *testing.T) {
+	base := strings.TrimRight(os.Getenv("PROVIDER_BASE_URL"), "/")
+	token := os.Getenv("PROVIDER_TOKEN")
+	remote := os.Getenv("PROVIDER_EMBEDDING_MODEL")
+	missing := []string{}
+	for _, item := range []struct{ name, value string }{
+		{"PROVIDER_BASE_URL", base}, {"PROVIDER_TOKEN", token}, {"PROVIDER_EMBEDDING_MODEL", remote},
+	} {
+		if item.value == "" {
+			missing = append(missing, item.name)
+		}
+	}
+	if len(missing) > 0 {
+		test.Skipf("real provider references not provided (missing %s); controlled HTTP evidence only, real integration stays Not Run", strings.Join(missing, ", "))
+	}
+	if !strings.HasPrefix(base, "https://") {
+		test.Fatalf("PROVIDER_BASE_URL must be HTTPS, got %q", redact(base))
+	}
+
+	origin, admin := startRealService(test)
 	admin.call(test, "POST", "upstreams", map[string]any{"name": "real provider", "url": base, "token": token, "enabled": true, "source_kind": "provider"}, "")
 	admin.call(test, "POST", "tenants", map[string]any{"name": "real provider verification"}, "")
 	admin.call(test, "POST", "models", map[string]any{"alias": "embedding-3", "kind": "embeddings", "enabled": true, "candidates": []map[string]any{{"upstream_id": 1, "remote_model": remote, "enabled": true, "priority": 0, "weight": 1}}}, "")
@@ -183,6 +195,196 @@ func TestRealProviderEmbeddings(test *testing.T) {
 	if !passed {
 		test.Fatal("real provider verification did not pass")
 	}
+}
+
+func TestRealProviderChat(test *testing.T) {
+	base := strings.TrimRight(os.Getenv("PROVIDER_BASE_URL"), "/")
+	token := os.Getenv("PROVIDER_TOKEN")
+	remote := os.Getenv("PROVIDER_CHAT_MODEL")
+	missing := []string{}
+	for _, item := range []struct{ name, value string }{
+		{"PROVIDER_BASE_URL", base}, {"PROVIDER_TOKEN", token}, {"PROVIDER_CHAT_MODEL", remote},
+	} {
+		if item.value == "" {
+			missing = append(missing, item.name)
+		}
+	}
+	if len(missing) > 0 {
+		test.Skipf("real provider chat references not provided (missing %s); controlled journey evidence only, real chat integration stays Not Run", strings.Join(missing, ", "))
+	}
+	if !strings.HasPrefix(base, "https://") {
+		test.Fatalf("PROVIDER_BASE_URL must be HTTPS, got %q", redact(base))
+	}
+
+	origin, admin := startRealService(test)
+	admin.call(test, "POST", "upstreams", map[string]any{"name": "real provider", "url": base, "token": token, "enabled": true, "source_kind": "provider"}, "")
+	admin.call(test, "POST", "tenants", map[string]any{"name": "real provider chat verification"}, "")
+	admin.call(test, "POST", "models", map[string]any{"alias": "chat-3", "kind": "chat", "enabled": true, "candidates": []map[string]any{{"upstream_id": 1, "remote_model": remote, "enabled": true, "priority": 0, "weight": 1}}}, "")
+	admin.call(test, "PUT", "models/chat-3/tenant-grants", map[string]any{"tenants": []string{admin.tenant}}, "")
+	admin.call(test, "POST", "models/chat-3/prices", map[string]any{"prices": []map[string]any{{"upstream_id": 1, "cost_input_rate": 0, "cost_output_rate": 0, "tenant_input_rate": 0, "tenant_output_rate": 0}}}, "real-provider-chat-prices")
+	issued := admin.call(test, "POST", "tenants/"+admin.tenant+"/keys", map[string]any{"name": "real provider chat verification", "application": "ac6", "enabled": true, "models": []string{"chat-3"}}, "real-provider-chat-key")
+	secret := issued["key"].(string)
+
+	// 两轮流式调用：第二轮 messages 显式携带第一轮的真实 assistant 回复，
+	// 由服务端发起、经真实供应商完成，证明多轮上下文在真实链路可用。
+	question := "用一句话说明模型网关的作用。"
+	followUp := "把刚才的回答压缩到十五个字以内。"
+	report := &strings.Builder{}
+	fmt.Fprintf(report, "# 真实供应商多轮流式聊天核验（AC-6）\n\n- 执行时间：%s\n- 服务：真实 model-relay 二进制，临时安装目录，回环临时端口\n- 供应商引用：已注入（脱敏执行）\n- 公共模型：chat-3（kind=chat）\n\n", time.Now().UTC().Format(time.RFC3339))
+	passed := true
+	var firstAnswer string
+	firstUsage, secondUsage := "", ""
+	firstElapsed, secondElapsed := time.Duration(0), time.Duration(0)
+
+	turn1 := []map[string]string{{"role": "user", "content": question}}
+	first, err := realChatTurn(test, origin, secret, turn1)
+	firstElapsed = first.elapsed
+	if err != nil {
+		passed = false
+		fmt.Fprintf(report, "## 第一轮：失败 %v\n", err)
+	} else {
+		firstAnswer = first.content
+		firstUsage = usageFacts(first)
+		fmt.Fprintf(report, "## 第一轮\n- HTTP 200，SSE 以 [DONE] 正常结束\n- 请求 ID %s\n- 模型 %q\n- 回答长度 %d 字符（正文不入报告）\n- usage %s\n- 端到端耗时 %s\n", first.requestID, first.model, len([]rune(first.content)), firstUsage, firstElapsed.Round(time.Millisecond))
+	}
+
+	if passed {
+		turn2 := []map[string]string{
+			{"role": "user", "content": question},
+			{"role": "assistant", "content": firstAnswer},
+			{"role": "user", "content": followUp},
+		}
+		second, err := realChatTurn(test, origin, secret, turn2)
+		secondElapsed = second.elapsed
+		if err != nil {
+			passed = false
+			fmt.Fprintf(report, "\n## 第二轮：失败 %v\n", err)
+		} else {
+			secondUsage = usageFacts(second)
+			contextFact := "第二轮 messages 共 3 条（user/assistant/user），assistant 为第一轮真实回复"
+			if second.requestID == first.requestID {
+				passed = false
+				contextFact = "异常：第二轮请求 ID 与第一轮相同"
+			}
+			fmt.Fprintf(report, "\n## 第二轮\n- HTTP 200，SSE 以 [DONE] 正常结束\n- 请求 ID %s（与第一轮独立）\n- %s（长度 %d 字符，脱敏）\n- 模型 %q\n- 回答长度 %d 字符（正文不入报告）\n- usage %s\n- 端到端耗时 %s\n", second.requestID, contextFact, len([]rune(firstAnswer)), second.model, len([]rune(second.content)), secondUsage, secondElapsed.Round(time.Millisecond))
+		}
+	}
+	verdict := "Pass"
+	if !passed {
+		verdict = "Fail"
+	}
+	fmt.Fprintf(report, "\n## 结论\n\n多轮流式聊天联调 %s（真实请求、真实响应摘要；凭据、提示词与回答正文不入报告）。受控浏览器旅程结果与此结论分开陈述。\n", verdict)
+	if destination := os.Getenv("REALPROVIDER_CHAT_REPORT"); destination != "" {
+		if err := os.WriteFile(destination, []byte(report.String()), 0600); err != nil {
+			test.Fatalf("chat report write failed: %v", err)
+		}
+	}
+	test.Log(report.String())
+	if !passed {
+		test.Fatal("real provider chat verification did not pass")
+	}
+}
+
+type realChatResult struct {
+	content   string
+	model     string
+	requestID string
+	usage     *struct {
+		Prompt     *int64
+		Completion *int64
+		Total      *int64
+	}
+	elapsed time.Duration
+}
+
+func usageFacts(result realChatResult) string {
+	if result.usage == nil {
+		return "上游未报用量（未知）"
+	}
+	return fmt.Sprintf("prompt=%v completion=%v total=%v", result.usage.Prompt, result.usage.Completion, result.usage.Total)
+}
+
+// realChatTurn posts one streaming chat turn and consumes the SSE stream to
+// [DONE]. Failures surface as errors so the report keeps redacted facts only.
+func realChatTurn(test *testing.T, origin, secret string, messages []map[string]string) (realChatResult, error) {
+	test.Helper()
+	body := map[string]any{"model": "chat-3", "messages": messages, "stream": true, "stream_options": map[string]bool{"include_usage": true}}
+	encoded, _ := json.Marshal(body)
+	request, _ := http.NewRequest("POST", origin+"/v1/chat/completions", bytes.NewReader(encoded))
+	request.Header.Set("Content-Type", "application/json")
+	request.Header.Set("Authorization", "Bearer "+secret)
+	started := time.Now()
+	response, err := http.DefaultClient.Do(request)
+	if err != nil {
+		return realChatResult{}, fmt.Errorf("请求失败: %w", err)
+	}
+	defer response.Body.Close()
+	elapsed := time.Since(started)
+	if response.StatusCode != 200 {
+		_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, 4096))
+		return realChatResult{}, fmt.Errorf("HTTP %d（响应脱敏）", response.StatusCode)
+	}
+	var result realChatResult
+	result.requestID = response.Header.Get("X-Request-ID")
+	scanner := bufio.NewScanner(response.Body)
+	scanner.Buffer(make([]byte, 0, 64*1024), 1024*1024)
+	done := false
+	for scanner.Scan() {
+		line := strings.TrimSuffix(scanner.Text(), "\r")
+		if !strings.HasPrefix(line, "data:") {
+			continue
+		}
+		payload := strings.TrimSpace(strings.TrimPrefix(line, "data:"))
+		if payload == "[DONE]" {
+			done = true
+			continue
+		}
+		var frame struct {
+			Model   string `json:"model"`
+			Choices []struct {
+				Delta struct {
+					Content string `json:"content"`
+				} `json:"delta"`
+				FinishReason *string `json:"finish_reason"`
+			} `json:"choices"`
+			Usage *struct {
+				Prompt     *int64 `json:"prompt_tokens"`
+				Completion *int64 `json:"completion_tokens"`
+				Total      *int64 `json:"total_tokens"`
+			} `json:"usage"`
+			Error map[string]any `json:"error"`
+		}
+		if json.Unmarshal([]byte(payload), &frame) != nil {
+			return realChatResult{}, fmt.Errorf("流帧不可解析（脱敏）")
+		}
+		if frame.Error != nil {
+			return realChatResult{}, fmt.Errorf("流中错误帧（脱敏）")
+		}
+		if frame.Model != "" {
+			result.model = frame.Model
+		}
+		for _, choice := range frame.Choices {
+			result.content += choice.Delta.Content
+		}
+		if frame.Usage != nil {
+			result.usage = &struct {
+				Prompt     *int64
+				Completion *int64
+				Total      *int64
+			}{frame.Usage.Prompt, frame.Usage.Completion, frame.Usage.Total}
+		}
+	}
+	if scanner.Err() != nil {
+		return realChatResult{}, fmt.Errorf("流读取中断: %v", scanner.Err())
+	}
+	if !done {
+		return realChatResult{}, fmt.Errorf("流未以 [DONE] 结束（stream_interrupted 语义）")
+	}
+	result.elapsed = elapsed
+	if strings.TrimSpace(result.content) == "" {
+		return realChatResult{}, fmt.Errorf("流正常结束但没有文本输出")
+	}
+	return result, nil
 }
 
 func redact(value string) string {

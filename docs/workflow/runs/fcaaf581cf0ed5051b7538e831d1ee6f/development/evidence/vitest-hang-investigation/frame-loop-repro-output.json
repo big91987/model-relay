@@ -1,0 +1,18 @@
+{
+  "repro": "playground.tsx SSE frame-parse loop",
+  "input_frames": 2,
+  "old_impl": {
+    "iterations": 49260046,
+    "iterations_per_frame": "24630023",
+    "timed_out_after_ms": 2000,
+    "last_boundary_stuck_at": 49,
+    "verdict": "INFINITE LOOP (sync, testTimeout cannot interrupt)"
+  },
+  "new_impl": {
+    "iterations": 2,
+    "frames_consumed": 2,
+    "elapsed_ms": 0,
+    "verdict": "terminated normally"
+  },
+  "conclusion": "旧实现每帧只处理一次却永远停在首个 boundary；修复 = 每帧重算 buffer.indexOf。修复后的候选已在 vitest 全量 13 用例与三视口旅程验证。"
+}

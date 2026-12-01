@@ -228,7 +228,7 @@ async function call(page,key,model,status=200,message='controlled journey input'
   await nav(page,'调用测试');
   action='proxy-call';
   await page.getByLabel('应用API Key（不会保存）').fill(key);
-  await page.getByLabel('公共模型名',{exact:true}).fill(model);await page.getByLabel('消息',{exact:true}).fill(message);
+  await page.getByLabel('公共模型名',{exact:true}).selectOption(model);await page.getByLabel('消息',{exact:true}).fill(message);
   await page.getByLabel('SSE流式',{exact:true}).setChecked(stream);
   const send=async()=>{
     const before=(await control()).dispatches;
