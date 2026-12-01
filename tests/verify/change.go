@@ -388,8 +388,8 @@ func changeGroupRank(id string) int {
 
 // selectChangeGroups is the pure selection core: changed files in, ordered
 // group selection out. Core is always selected for toolchain integrity;
-// unmatched paths widen to the fallback; full-quick subsumes every other
-// group. A selection with no executable command is blocked, never green.
+// unmatched paths widen to the fallback, keeping checks that it does not run.
+// A selection with no executable command is blocked, never green.
 func selectChangeGroups(rules *changeRulesFile, files []changedFile) changeSelection {
 	selection := changeSelection{Status: "ok", OutsideRules: []string{}}
 	type trigger struct{ ruleID, path string }
@@ -466,19 +466,27 @@ func selectChangeGroups(rules *changeRulesFile, files []changedFile) changeSelec
 	if _, allViewports := groups["browser-console-quick"]; allViewports {
 		delete(groups, "browser-console-one-width")
 	}
-	if full, ok := groups[fullQuickGroupID]; ok && len(groups) > 1 {
-		var subsumed []string
-		for id := range groups {
-			if id != fullQuickGroupID {
-				subsumed = append(subsumed, id)
+	if _, ok := groups[fullQuickGroupID]; ok {
+		// verify-quick-gates runs the verifier package and both frontend
+		// checks, then the quick browser journey at all widths. Its Relay
+		// smoke subset does not replace the package regression. It does not
+		// run the Go tests of the browser harness either.
+		var covered []string
+		for _, id := range []string{
+			"go-tests-verify", "node-frontend", "node-react-components",
+			"node-test-files-matched", "browser-console-quick", "browser-console-one-width",
+		} {
+			if _, selected := groups[id]; selected {
+				delete(groups, id)
+				covered = append(covered, id)
 			}
 		}
-		sort.Strings(subsumed)
-		selection.Widenings = append(selection.Widenings, changeWidening{
-			To:     fullQuickGroupID,
-			Reason: fmt.Sprintf("full quick gate subsumes the other selected groups: %s", strings.Join(subsumed, ", ")),
-		})
-		groups = map[string]*selectedGroup{fullQuickGroupID: full}
+		if len(covered) > 0 {
+			selection.Widenings = append(selection.Widenings, changeWidening{
+				To:     fullQuickGroupID,
+				Reason: fmt.Sprintf("full quick gate already runs: %s", strings.Join(covered, ", ")),
+			})
+		}
 	}
 	for _, group := range groups {
 		selection.Groups = append(selection.Groups, *group)
