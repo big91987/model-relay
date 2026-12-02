@@ -114,11 +114,72 @@ async function fillBasics() {
   fireEvent.change(screen.getByLabelText('消息', { exact: true }), { target: { value: 'turn one' } });
 }
 
+// jsdom 没有 URL.createObjectURL：用可检查的桩替换 Blob→URL 链路，只断言
+// 浏览器真实可见的部分（Blob 文本、下载文件名、anchor 点击）。
+let restoreDownload: (() => void) | null = null;
+
+function stubDownload() {
+  const blobs: Blob[] = [];
+  const downloads: { download: string; href: string }[] = [];
+  const createDescriptor = Object.getOwnPropertyDescriptor(URL, 'createObjectURL');
+  const revokeDescriptor = Object.getOwnPropertyDescriptor(URL, 'revokeObjectURL');
+  const createObjectURL = vi.fn((blob: Blob) => {
+    blobs.push(blob);
+    return `blob:playground-${blobs.length}`;
+  });
+  Object.defineProperty(URL, 'createObjectURL', { configurable: true, writable: true, value: createObjectURL });
+  Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, writable: true, value: vi.fn() });
+  const anchorClick = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+    downloads.push({ download: this.download, href: this.href });
+  });
+  restoreDownload = () => {
+    anchorClick.mockRestore();
+    // 延迟 revoke 的回调可能在用例结束后触发，因此恢复时保留安全的空实现。
+    Object.defineProperty(URL, 'createObjectURL', createDescriptor ?? { configurable: true, writable: true, value: undefined });
+    Object.defineProperty(URL, 'revokeObjectURL', revokeDescriptor ?? { configurable: true, writable: true, value: () => {} });
+    restoreDownload = null;
+  };
+  return { blobs, downloads, createObjectURL, anchorClick };
+}
+
+// 始终停在首帧之前的流：只用于断言 pending 轮不编造占位正文。
+function heldSse(requestId = 'req-held') {
+  let controller: ReadableStreamDefaultController<Uint8Array> | null = null;
+  const stream = new ReadableStream<Uint8Array>({
+    start(inner) {
+      controller = inner;
+    },
+  });
+  const handler: Handler = init => {
+    init?.signal?.addEventListener('abort', () => {
+      try {
+        controller?.error(new DOMException('The operation was aborted.', 'AbortError'));
+      } catch {
+        // already errored or closed
+      }
+    }, { once: true });
+    return new Response(stream, { status: 200, headers: { 'Content-Type': 'text/event-stream', 'X-Request-ID': requestId } });
+  };
+  return { handler };
+}
+
+async function sendNonStreaming(handlers: Handler[], user: string, reply: string, requestId = 'req-x') {
+  handlers.push(() => new Response(JSON.stringify({ choices: [{ message: { role: 'assistant', content: reply } }] }), { status: 200, headers: { 'X-Request-ID': requestId } }));
+  fireEvent.change(screen.getByLabelText('消息', { exact: true }), { target: { value: user } });
+  fireEvent.click(screen.getByRole('button', { name: '发送' }));
+  // 多行正文不适合按文本查询；等最后一轮进入完成状态即证明响应已渲染。
+  await waitFor(() => {
+    const rendered = document.querySelectorAll('#call-output .round');
+    expect(rendered[rendered.length - 1]?.getAttribute('data-status')).toBe('complete');
+  });
+}
+
 beforeEach(() => {
   window.history.replaceState(null, '', '/admin');
 });
 
 afterEach(() => {
+  restoreDownload?.();
   vi.unstubAllGlobals();
 });
 
@@ -377,5 +438,237 @@ describe('Playground 会话内 Key 生命周期', () => {
     expect((screen.getByLabelText('应用API Key（不会保存）') as HTMLInputElement).value).toBe('');
     expect(screen.getByText('尚未调用')).toBeTruthy();
     expect((fresh.value.consumeHandoff as ReturnType<typeof vi.fn>).mock.calls.length).toBe(1);
+  });
+});
+
+describe('Playground 导出 Markdown', () => {
+  it('按页面可见顺序导出完成轮，角色、轮次与文件名稳定', async () => {
+    const handlers: Handler[] = [];
+    const fetchMock = stubFetch(handlers);
+    await readyPlayground();
+    const download = stubDownload();
+    await fillBasics();
+    await sendNonStreaming(handlers, '第一轮问题', '第一轮答复', 'req-1');
+    await sendNonStreaming(handlers, 'second turn', 'second reply', 'req-2');
+    await sendNonStreaming(handlers, '第三轮', 'third reply', 'req-3');
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+
+    fireEvent.click(screen.getByRole('button', { name: '导出 Markdown' }));
+    await waitFor(() => expect(download.blobs.length).toBe(1));
+    const text = await download.blobs[0].text();
+    expect(text).toBe(
+      '# Playground 对话\n' +
+      '\n## 第 1 轮\n\n**用户**\n\n第一轮问题\n\n**模型**\n\n第一轮答复\n' +
+      '\n## 第 2 轮\n\n**用户**\n\nsecond turn\n\n**模型**\n\nsecond reply\n' +
+      '\n## 第 3 轮\n\n**用户**\n\n第三轮\n\n**模型**\n\nthird reply\n',
+    );
+    expect(download.downloads).toHaveLength(1);
+    expect(download.downloads[0].download).toMatch(/^playground-\d{8}-\d{6}\.md$/);
+    expect(download.downloads[0].href).toBe('blob:playground-1');
+    expect(download.anchorClick).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+
+    // 同一会话重复导出：内容相同，且不发起任何网关调用。
+    fireEvent.click(screen.getByRole('button', { name: '导出 Markdown' }));
+    await waitFor(() => expect(download.blobs.length).toBe(2));
+    expect(await download.blobs[1].text()).toBe(text);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+
+  it('中文、emoji、代码块与原有 Markdown 内容逐字保留', async () => {
+    const handlers: Handler[] = [];
+    stubFetch(handlers);
+    await readyPlayground();
+    const download = stubDownload();
+    await fillBasics();
+    const user = '含 `反引号` 与 **加粗** 和 <tag> 的问题 😀\n\n第二段 & 符号';
+    const reply = '中文与 emoji 😀\n\n```ts\nconst value = `<tag>`;\nif (a && b) {\n  return "&";\n}\n```\n\n行内 `code` 与 <b>标签</b> 和 & 符号\n\n';
+    await sendNonStreaming(handlers, user, reply, 'req-unicode');
+
+    fireEvent.click(screen.getByRole('button', { name: '导出 Markdown' }));
+    await waitFor(() => expect(download.blobs.length).toBe(1));
+    const text = await download.blobs[0].text();
+    expect(text).toContain(`**用户**\n\n${user}\n`);
+    expect(text).toContain(`**模型**\n\n${reply}\n`);
+    // 零转义、零压缩：标签、&、反引号与尾部空行保持原样。
+    expect(text).toContain('<tag>');
+    expect(text).toContain('<b>标签</b>');
+    expect(text).toContain('& 符号');
+    expect(text).toContain('```ts\nconst value = `<tag>`;');
+    expect(text).not.toContain('&lt;');
+    expect(text).not.toContain('&amp;');
+    expect(text).not.toContain('&quot;');
+    expect(text.endsWith('& 符号\n\n\n')).toBe(true);
+  });
+
+  it('流式进行中导出已到片段并标注生成中，之后导出得到完成正文且旧快照不变', async () => {
+    const handlers: Handler[] = [];
+    stubFetch(handlers);
+    await readyPlayground();
+    const download = stubDownload();
+    await fillBasics();
+    fireEvent.click(screen.getByLabelText('SSE流式', { exact: true }));
+    const { handler, open } = abortableSse([deltaFrame('partial'), deltaFrame(' tail') + sseFrame('[DONE]')]);
+    handlers.push(handler);
+    fireEvent.click(screen.getByRole('button', { name: '发送' }));
+    await screen.findByText('partial');
+
+    fireEvent.click(screen.getByRole('button', { name: '导出 Markdown' }));
+    await waitFor(() => expect(download.blobs.length).toBe(1));
+    const pendingText = await download.blobs[0].text();
+    expect(pendingText).toContain('**用户**\n\nturn one');
+    expect(pendingText).toContain('**模型**\n\npartial');
+    expect(pendingText).toContain('> 状态：生成中');
+    expect(pendingText).not.toContain('tail');
+    expect(pendingText).not.toContain('正在调用');
+
+    open();
+    await screen.findByText('partial tail');
+    fireEvent.click(screen.getByRole('button', { name: '导出 Markdown' }));
+    await waitFor(() => expect(download.blobs.length).toBe(2));
+    const doneText = await download.blobs[1].text();
+    expect(doneText).toContain('**模型**\n\npartial tail');
+    expect(doneText).not.toContain('状态：');
+    // 先前导出的字符串/Blob 是点击时快照，后续增量不会改写。
+    expect(await download.blobs[0].text()).toBe(pendingText);
+  });
+
+  it('停止的回复导出已到片段并标注已停止', async () => {
+    const handlers: Handler[] = [];
+    stubFetch(handlers);
+    await readyPlayground();
+    const download = stubDownload();
+    await fillBasics();
+    fireEvent.click(screen.getByLabelText('SSE流式', { exact: true }));
+    const { handler } = abortableSse([deltaFrame('partial'), deltaFrame(' never')]);
+    handlers.push(handler);
+    fireEvent.click(screen.getByRole('button', { name: '发送' }));
+    await screen.findByText('partial');
+    fireEvent.click(screen.getByRole('button', { name: '停止本地接收（费用可能待确认）' }));
+    await screen.findByText('已停止本地接收；费用可能待确认。该轮不进入后续上下文，可重发。');
+
+    fireEvent.click(screen.getByRole('button', { name: '导出 Markdown' }));
+    await waitFor(() => expect(download.blobs.length).toBe(1));
+    const text = await download.blobs[0].text();
+    expect(text).toContain('**模型**\n\npartial');
+    expect(text).toContain('> 状态：已停止（费用可能待确认）');
+    expect(text).not.toContain('生成中');
+    expect(text).not.toContain('never');
+    expect(text).not.toContain('（无文本输出）');
+  });
+
+  it('失败的回复导出已到片段并标注页面失败原因', async () => {
+    const handlers: Handler[] = [];
+    stubFetch(handlers);
+    await readyPlayground();
+    const download = stubDownload();
+    await fillBasics();
+    fireEvent.click(screen.getByLabelText('SSE流式', { exact: true }));
+    const { handler, open } = abortableSse([deltaFrame('par'), sseFrame(JSON.stringify({ error: { code: 'upstream_protocol_error' } }))]);
+    handlers.push(handler);
+    fireEvent.click(screen.getByRole('button', { name: '发送' }));
+    open();
+    await screen.findByText('调用失败：上游响应不符合协议');
+
+    fireEvent.click(screen.getByRole('button', { name: '导出 Markdown' }));
+    await waitFor(() => expect(download.blobs.length).toBe(1));
+    const text = await download.blobs[0].text();
+    expect(text).toContain('**模型**\n\npar');
+    expect(text).toContain('> 状态：失败（上游响应不符合协议；费用可能待确认）');
+    expect(text).not.toContain('生成中');
+    expect(text).not.toContain('req-1');
+  });
+
+  it('待首帧的生成中轮不写出调用占位或伪造正文', async () => {
+    const handlers: Handler[] = [];
+    stubFetch(handlers);
+    await readyPlayground();
+    const download = stubDownload();
+    await fillBasics();
+    fireEvent.click(screen.getByLabelText('SSE流式', { exact: true }));
+    const { handler } = heldSse();
+    handlers.push(handler);
+    fireEvent.click(screen.getByRole('button', { name: '发送' }));
+    await screen.findByText('正在调用…');
+
+    fireEvent.click(screen.getByRole('button', { name: '导出 Markdown' }));
+    await waitFor(() => expect(download.blobs.length).toBe(1));
+    const text = await download.blobs[0].text();
+    expect(text).toContain('**模型**\n\n> 状态：生成中\n');
+    expect(text).not.toContain('正在调用');
+    expect(text).not.toContain('（无文本输出）');
+
+    // 收尾：停止挂起的流，避免用例结束后仍留未决读取。
+    fireEvent.click(screen.getByRole('button', { name: '停止本地接收（费用可能待确认）' }));
+    await screen.findByText('已停止本地接收；费用可能待确认。该轮不进入后续上下文，可重发。');
+  });
+
+  it('只导出可见对话，Key、系统提示词、模型、请求 ID 与用量不进入文件', async () => {
+    const handlers: Handler[] = [];
+    const fetchMock = stubFetch(handlers);
+    const stub = await readyPlayground();
+    const setItemSpy = vi.spyOn(Storage.prototype, 'setItem').mockName('setItem');
+    const download = stubDownload();
+    await fillBasics();
+    fireEvent.change(screen.getByLabelText('系统提示词（可留空）'), { target: { value: 'hidden system prompt' } });
+    fireEvent.change(screen.getByLabelText('温度（0–2，可留空）'), { target: { value: '1.5' } });
+    handlers.push(() => new Response(JSON.stringify({
+      choices: [{ message: { role: 'assistant', content: 'visible answer' } }],
+      usage: { prompt_tokens: 3, completion_tokens: 4, total_tokens: 7 },
+    }), { status: 200, headers: { 'X-Request-ID': 'req-secret-id' } }));
+    fireEvent.change(screen.getByLabelText('消息', { exact: true }), { target: { value: 'visible question' } });
+    fireEvent.click(screen.getByRole('button', { name: '发送' }));
+    await screen.findByText('visible answer');
+    await screen.findByText(/共 7 tokens/);
+
+    fireEvent.click(screen.getByRole('button', { name: '导出 Markdown' }));
+    await waitFor(() => expect(download.blobs.length).toBe(1));
+    const text = await download.blobs[0].text();
+    expect(text).toBe('# Playground 对话\n\n## 第 1 轮\n\n**用户**\n\nvisible question\n\n**模型**\n\nvisible answer\n');
+    for (const secret of ['sk-session-key', 'hidden system prompt', 'chat-a', 'req-secret-id', 'tokens', '用量', '耗时', '请求 ']) {
+      expect(text).not.toContain(secret);
+    }
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(setItemSpy).not.toHaveBeenCalled();
+    setItemSpy.mockRestore();
+  });
+
+  it('空会话提示可理解的原因且不创建下载', async () => {
+    const stub = await readyPlayground();
+    const download = stubDownload();
+    fireEvent.click(screen.getByRole('button', { name: '导出 Markdown' }));
+    expect(stub.value.notice).toHaveBeenCalledWith('');
+    expect(stub.value.notice).toHaveBeenCalledWith('当前会话没有可导出的对话');
+    expect(download.createObjectURL).not.toHaveBeenCalled();
+    expect(download.anchorClick).not.toHaveBeenCalled();
+  });
+
+  it('受控下载失败给出提示，保留会话并可重试、继续对话', async () => {
+    const handlers: Handler[] = [];
+    const fetchMock = stubFetch(handlers);
+    const stub = await readyPlayground();
+    const download = stubDownload();
+    await fillBasics();
+    await sendNonStreaming(handlers, 'first question', 'first answer', 'req-1');
+
+    download.createObjectURL.mockImplementationOnce(() => {
+      throw new Error('controlled download failure');
+    });
+    fireEvent.click(screen.getByRole('button', { name: '导出 Markdown' }));
+    await waitFor(() => expect(stub.value.notice).toHaveBeenCalledWith('导出失败，请重试'));
+    expect(download.blobs).toHaveLength(0);
+    expect(download.anchorClick).not.toHaveBeenCalled();
+    // 失败不清空会话、Key 或输入。
+    expect(screen.getByText('first answer')).toBeTruthy();
+    expect((screen.getByLabelText('应用API Key（不会保存）') as HTMLInputElement).value).toBe('sk-session-key');
+
+    fireEvent.click(screen.getByRole('button', { name: '导出 Markdown' }));
+    await waitFor(() => expect(download.blobs.length).toBe(1));
+    expect(download.anchorClick).toHaveBeenCalledTimes(1);
+    expect(await download.blobs[0].text()).toContain('first answer');
+
+    // 失败后仍可继续会话。
+    await sendNonStreaming(handlers, 'second question', 'second answer', 'req-2');
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 });

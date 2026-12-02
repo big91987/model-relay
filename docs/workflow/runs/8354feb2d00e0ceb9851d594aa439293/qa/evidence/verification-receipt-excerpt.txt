@@ -1,0 +1,23 @@
+# 自动化回归回执摘录（节点 tests 执行 6；receipt=test-results/verification/20261202T172200Z-4218379182）
+# 原始 verify.log 736153 字节，未截断；以下仅摘录选测、组结果与浏览器回执行，已去除 ANSI 颜色码。
+CHANGE_SELECTION {"status":"ok","groups":[{"id":"core","reason":"always selected: toolchain integrity","commands":[["make","format-check"],["make","vet"],["make","build"]],"budget_ms":300000},{"id":"node-frontend","reason":"rule browser-harness-mjs via tests/browser/console.mjs","commands":[["node","--test","tests/browser/*.test.mjs"]],"needs_node_deps":true,"budget_ms":600000},{"id":"node-react-components","reason":"rule react-features via web/src/features/playground-export.ts (+2 more trigger paths)","commands":[["make","console-test"]],"needs_node_deps":true,"budget_ms":600000},{"id":"browser-console-quick","reason":"rule browser-harness-mjs via tests/browser/console.mjs","commands":[["go","run","./tests/browser","-quick"]],"needs_node_deps":true,"budget_ms":720000}],"outside_rules":[],"test_group_count":3}
+COMMAND_END stage=core: make format-check exit=0 cancelled=false execute_ms=46 group_check_ms=0
+COMMAND_END stage=core: make vet exit=0 cancelled=false execute_ms=15063 group_check_ms=0
+COMMAND_END stage=core: make build exit=0 cancelled=false execute_ms=15033 group_check_ms=0
+COMMAND_END stage=node-frontend: node --test tests/browser/*.test.mjs exit=0 cancelled=false execute_ms=838 group_check_ms=0
+COMMAND_END stage=node-react-components: make console-test exit=0 cancelled=false execute_ms=5082 group_check_ms=0
+BROWSER_CONSOLE_SETUP width=1280 schema=7 sqlite=custom serve=in-process-production-handler policy=controlled-loopback video_poll=1s
+BROWSER_CONSOLE width=1280 result=passed provider=controlled_http_not_supplier
+BROWSER_CONSOLE_SETUP width=1440 schema=7 sqlite=custom serve=in-process-production-handler policy=controlled-loopback video_poll=1s
+BROWSER_CONSOLE width=1440 result=passed provider=controlled_http_not_supplier
+BROWSER_CONSOLE_SETUP width=390 schema=7 sqlite=custom serve=in-process-production-handler policy=controlled-loopback video_poll=1s
+BROWSER_CONSOLE width=390 result=passed provider=controlled_http_not_supplier
+BROWSER_PHASE name=console state=end utc=2026-12-02T17:24:40.410529Z elapsed_ms=103605 ok=true
+COMMAND_END stage=browser-console-quick: go run ./tests/browser -quick exit=0 cancelled=false execute_ms=104979 group_check_ms=0
+GATE_END exit=0 cancelled=false failed_commands=0 finished_utc=2026-12-02T17:24:40.417879Z
+ Test Files  22 passed (22)
+      Tests  123 passed (123)
+   Start at  01:22:53
+   Duration  1.73s (environment 52%, tests 23%, setup 12%, transform 11%, import 2%)
+stderr | tests/playground.test.tsx > Playground 会话内 Key 生命周期 > 不写入浏览器存储，卸载后状态清空
+ ✓ tests/playground.test.tsx (22 tests) 566ms

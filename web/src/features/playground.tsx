@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useConsole } from '../shared/context';
 import { errorMessage } from '../shared/errors';
 import { requestDetail } from './editors';
+import { playgroundMarkdownFilename, savePlaygroundMarkdown } from './playground-export';
 
 // 会话内 Key 与对话轮只存在于本页面组件状态：外壳以 pageKey 挂载页面，切页、
 // 换租户、刷新或退出都会卸载本组件，Key 与对话随之清空；不写入任何浏览器存储，
@@ -279,6 +280,21 @@ export function PlaygroundPage() {
 
   const latestRequestId = rounds.reduce((id, round) => round.requestId || id, '');
 
+  // 导出使用点击瞬间的 rounds 快照，不读写发送状态、会话配置或后续流式增量。
+  // 失败只提示并保留会话，用户可以继续对话并再次导出。
+  const exportMarkdown = () => {
+    c.notice('');
+    if (rounds.length === 0) {
+      c.notice('当前会话没有可导出的对话');
+      return;
+    }
+    try {
+      savePlaygroundMarkdown(rounds, playgroundMarkdownFilename(new Date()));
+    } catch {
+      c.notice('导出失败，请重试');
+    }
+  };
+
   return (
     <section>
       <form
@@ -322,6 +338,7 @@ export function PlaygroundPage() {
           <button type="button" disabled={!busy} onClick={() => controllerRef.current?.abort()}>停止本地接收（费用可能待确认）</button>
           <button type="button" disabled={busy || rounds.length === 0 || rounds[rounds.length - 1].status === 'complete'} onClick={resend}>重发最后一轮</button>
           <button type="button" disabled={busy || rounds.length === 0} onClick={() => { setRounds([]); setFormError(''); }}>清空对话</button>
+          <button type="button" id="call-export" onClick={exportMarkdown}>导出 Markdown</button>
         </div>
         <div id="call-output">
           {rounds.length === 0 ? '尚未调用' : rounds.map(round => (
