@@ -1,0 +1,14 @@
+# 执行 21 项目浏览器复验（2026-12-02）
+
+工具：项目浏览器测试（开发会话配置）
+服务形态：in-process production handler，schema 6，custom SQLite，controlled loopback 上游
+命令：run scope=1280 / 390 / 1440
+
+| 视口 | 结果 | 通过套件 |
+| --- | --- | --- |
+| 1280 | passed | console-editor-interruption、console-faults、console-theme、console-real-go-ui |
+| 390 | passed | console-editor-interruption、console-faults、console-theme、console-real-go-ui |
+| 1440 | passed | console-editor-interruption、console-faults、console-theme、console-real-go-ui |
+
+`console-real-go-ui` 覆盖十一页、Key 生命周期与作用域拒绝、账单/账本、对话框键盘、秘密清理、Playground 多轮流式、调用日志 Request ID 精确查询与空态/非法时间恢复。
+本轮仅后端职责归位，页面与交互未变；视觉证据沿用本 Run 已产出的基线/候选截图。

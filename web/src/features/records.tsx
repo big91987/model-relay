@@ -25,7 +25,7 @@ export function RecordsPage() {
       <AsyncBody state={state}>
         {({ report }) => (
           <>
-            <p>Token总量为原始上游响应，未知保持未知；已确认计费Token累计全部尝试及核对差额，待确认不视为零用量。</p>
+            <p>Token总量为原始上游响应，未知保持未知；已确认计费Token累计全部尝试及核对差额，待确认不视为零用量。CSV 的 cost_micro_usd / fee_micro_usd 为账本已确认金额（整数微美元）；fee_status=pending 时费用未定稿，fee_reserved 为保守预留。</p>
             {canAudit ? (
               <ActionButton label="管理审计" onClick={async () => {
                 const audit = await c.api.request(c.scoped('audit'));

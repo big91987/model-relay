@@ -1,0 +1,2 @@
+QA execution 27 source fingerprint (go run ./tests/evidence, GOTOOLCHAIN=local)
+{"files":248,"go":"go1.27.4","head":"562c6e24f2a978a6479404e1b99c04161ca21a41","scope":"product + tests + build locks + project contracts + historical/current acceptance/design + Trellis specs + React sources; excludes console build output, dependencies and runtime material to avoid self-reference","working_tree_sha256":"9f2cd5ceeb8365c9162fab23c783e3e4b9109f709f4a719da5639de92811ca67"}

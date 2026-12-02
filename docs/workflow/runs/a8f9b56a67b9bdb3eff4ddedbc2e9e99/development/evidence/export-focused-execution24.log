@@ -1,0 +1,30 @@
+=== RUN   TestConsoleSummariesExportFullRange
+=== PAUSE TestConsoleSummariesExportFullRange
+=== RUN   TestConsoleSummariesExportFilters
+=== PAUSE TestConsoleSummariesExportFilters
+=== RUN   TestConsoleSummariesExportFeeStatus
+=== PAUSE TestConsoleSummariesExportFeeStatus
+=== RUN   TestConsoleSummariesExportSafetyAndScope
+=== PAUSE TestConsoleSummariesExportSafetyAndScope
+=== RUN   TestConsoleSummariesExportBillingNeutralization
+=== PAUSE TestConsoleSummariesExportBillingNeutralization
+=== RUN   TestConsoleSummariesExportFeedback
+=== PAUSE TestConsoleSummariesExportFeedback
+=== RUN   TestConsoleSummariesExportOwnershipContract
+=== PAUSE TestConsoleSummariesExportOwnershipContract
+=== CONT  TestConsoleSummariesExportSafetyAndScope
+=== CONT  TestConsoleSummariesExportBillingNeutralization
+=== CONT  TestConsoleSummariesExportOwnershipContract
+=== CONT  TestConsoleSummariesExportFilters
+=== CONT  TestConsoleSummariesExportFullRange
+=== CONT  TestConsoleSummariesExportFeeStatus
+=== CONT  TestConsoleSummariesExportFeedback
+--- PASS: TestConsoleSummariesExportOwnershipContract (0.03s)
+--- PASS: TestConsoleSummariesExportFilters (3.14s)
+--- PASS: TestConsoleSummariesExportFeeStatus (3.20s)
+--- PASS: TestConsoleSummariesExportBillingNeutralization (3.21s)
+--- PASS: TestConsoleSummariesExportFullRange (3.31s)
+--- PASS: TestConsoleSummariesExportFeedback (6.28s)
+--- PASS: TestConsoleSummariesExportSafetyAndScope (11.65s)
+PASS
+ok  	model-relay/internal/relay	13.236s

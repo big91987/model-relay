@@ -1,0 +1,15 @@
+
+ RUN  v5.1.2 <workspace>/web
+
+ ✓ tests/records-export.test.tsx > records CSV export feedback > reports an empty filtered export and does not download a header-only file 83ms
+ ✓ tests/records-export.test.tsx > records CSV export feedback > keeps the applied filter when the range is too large 37ms
+ ✓ tests/records-export.test.tsx > records CSV export feedback > maps an invalid time filter to the localized reason 22ms
+ ✓ tests/records-export.test.tsx > records CSV export feedback > maps a storage failure to a retryable message 21ms
+ ✓ tests/records-export.test.tsx > records CSV export feedback > maps a network failure to a retryable message 22ms
+ ✓ tests/records-export.test.tsx > records CSV export feedback > downloads the CSV when the export reports rows 69ms
+
+ Test Files  1 passed (1)
+      Tests  6 passed (6)
+   Start at  21:56:40
+   Duration  858ms (environment 48%, tests 34%, setup 11%, transform 4%, import 2%)
+

@@ -1,0 +1,13 @@
+--- baseline-562c6e24
++++ candidate-8679d8d6
+@@ -2,7 +2,7 @@
+ PROBE_BILL_CONTENT_TYPE "text/csv; charset=utf-8"
+ PROBE_BILL_DISPOSITION "attachment; filename=relay-export.csv"
+ PROBE_BILL_LINE "kind,id,period,request_id,ordinal,cost_micro_usd,fee_micro_usd,reason,evidence"
+-PROBE_BILL_LINE "adjustment,'-qa-correction-id,2026-09,'-qa-bill-id,,,-10,controlled credit,platform-admin"
+-PROBE_BILL_LINE "usage,'-qa-charge-entry,2026-09,'=qa-formula-request,1,44,14,controlled,controlled"
+-PROBE_BILL_LINE "usage,'-qa-detail-charge,2026-09,'-qa-leading-request,1,10,5,controlled,controlled"
++PROBE_BILL_LINE "adjustment,-qa-correction-id,2026-09,'-qa-bill-id,,,-10,controlled credit,platform-admin"
++PROBE_BILL_LINE "usage,-qa-charge-entry,2026-09,'=qa-formula-request,1,44,14,controlled,controlled"
++PROBE_BILL_LINE "usage,-qa-detail-charge,2026-09,'-qa-leading-request,1,10,5,controlled,controlled"
+ PROBE_BILL_LINE "usage,qa-plain-charge,2026-09,'=qa-formula-request,2,1,1,controlled,controlled"

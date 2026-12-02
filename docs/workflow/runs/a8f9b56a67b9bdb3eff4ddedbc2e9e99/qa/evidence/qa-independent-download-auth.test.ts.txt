@@ -1,0 +1,38 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { ApiClient } from '../src/shared/api';
+
+function client() {
+  const state = { epoch: 0, unauthorized: 0, forbidden: 0 };
+  const api = new ApiClient({
+    epoch: () => state.epoch,
+    user: () => 'user-1',
+    csrf: () => 'csrf-token',
+    onUnauthorized: () => { state.unauthorized++; },
+    onForbidden: () => { state.forbidden++; },
+  });
+  return { api, state };
+}
+
+afterEach(() => { vi.unstubAllGlobals(); });
+
+describe('QA downloadReport auth handling', () => {
+  it('routes 401 to onUnauthorized and 403 to onForbidden without a blob', async () => {
+    for (const [status, code] of [[401, 'unauthorized'], [403, 'forbidden']]) {
+      const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({ error: { code } }), { status, headers: { 'Content-Type': 'application/json' } }));
+      vi.stubGlobal('fetch', fetchMock);
+      const { api, state } = client();
+      await expect(api.downloadReport('workspace/requests/export')).rejects.toMatchObject({ code, status });
+      expect(state.unauthorized).toBe(status === 401 ? 1 : 0);
+      expect(state.forbidden).toBe(status === 403 ? 1 : 0);
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('keeps rows null for responses without the export marker', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('a,b\n1,2\n', { status: 200, headers: { 'Content-Type': 'text/csv' } })));
+    const { api } = client();
+    const result = await api.downloadReport('bills/1/export');
+    expect(result.rows).toBeNull();
+    expect(result.blob.size).toBeGreaterThan(0);
+  });
+});

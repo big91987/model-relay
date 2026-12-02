@@ -1,0 +1,56 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { ApiClient } from '../../web/src/shared/api';
+import { ConsoleError } from '../../web/src/shared/errors';
+
+// QA execution 27 independent acceptance probe (temporary, not product code):
+// the call-detail export reuses ApiClient.downloadReport, so a 401/403 rejection
+// must still route through the existing session/permission handlers while a
+// bill export without X-Export-Rows keeps the file behavior.
+
+function scope() {
+  return { epoch: () => 0, user: () => 'qa-user', csrf: () => 'qa-csrf', onUnauthorized: vi.fn(), onForbidden: vi.fn() };
+}
+
+afterEach(() => { vi.unstubAllGlobals(); });
+
+describe('QA export rejection paths', () => {
+  it('routes 401 export to onUnauthorized and throws ConsoleError', async () => {
+    const s = scope();
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ error: { code: 'unauthorized' } }), { status: 401, headers: { 'Content-Type': 'application/json' } })));
+    const client = new ApiClient(s as any);
+    let caught: any;
+    try { await client.downloadReport('workspace/requests/export'); } catch (error) { caught = error; }
+    expect(caught).toBeInstanceOf(ConsoleError);
+    expect((caught as any).status).toBe(401);
+    expect(s.onUnauthorized).toHaveBeenCalledTimes(1);
+    expect(s.onForbidden).not.toHaveBeenCalled();
+  });
+
+  it('routes 403 export to onForbidden and throws ConsoleError', async () => {
+    const s = scope();
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ error: { code: 'forbidden' } }), { status: 403, headers: { 'Content-Type': 'application/json' } })));
+    const client = new ApiClient(s as any);
+    let caught: any;
+    try { await client.downloadReport('workspace/requests/export'); } catch (error) { caught = error; }
+    expect(caught).toBeInstanceOf(ConsoleError);
+    expect((caught as any).status).toBe(403);
+    expect(s.onForbidden).toHaveBeenCalledTimes(1);
+    expect(s.onUnauthorized).not.toHaveBeenCalled();
+  });
+
+  it('keeps bill export (no X-Export-Rows) as a file', async () => {
+    const s = scope();
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('kind,id\nusage,x\n', { status: 200, headers: { 'Content-Type': 'text/csv; charset=utf-8' } })));
+    const client = new ApiClient(s as any);
+    const result = await client.downloadReport('bills/b/export');
+    expect(result.kind).toBe('file');
+  });
+
+  it('reports an empty call-detail export from X-Export-Rows: 0', async () => {
+    const s = scope();
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('id,time\n', { status: 200, headers: { 'Content-Type': 'text/csv; charset=utf-8', 'X-Export-Rows': '0' } })));
+    const client = new ApiClient(s as any);
+    const result = await client.downloadReport('workspace/requests/export');
+    expect(result.kind).toBe('empty');
+  });
+});

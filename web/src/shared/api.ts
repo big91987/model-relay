@@ -1,4 +1,4 @@
-import { ConsoleError, StaleScopeError } from './errors';
+import { ConsoleError, StaleScopeError, isStale } from './errors';
 import { list } from './format';
 
 export interface ApiScope {
@@ -8,6 +8,16 @@ export interface ApiScope {
   onUnauthorized(): void;
   onForbidden(): void;
 }
+
+// ReportDownload is the typed result of a report export. The call-detail export
+// declares its row count in the X-Export-Rows response header (see
+// docs/engineering/console-architecture.md); the shared client owns that
+// interpretation so features only branch on a declared variant, never on a
+// transport header. Responses without the header (bill exports) and non-empty
+// files both yield the `file` variant.
+export type ReportDownload =
+  | { kind: 'file'; blob: Blob }
+  | { kind: 'empty' };
 
 // ApiClient is the only transport for management reads and writes. It pins
 // every request to the epoch and user that started it so a late response can
@@ -132,12 +142,55 @@ export class ApiClient {
     return value;
   }
 
-  async download(path: string): Promise<Blob> {
+  // downloadResponse performs a GET that may answer with a file or a JSON
+  // error. It keeps the epoch pinning of request(), routes 401/403 through the
+  // existing session handlers, and turns a structured error code into the same
+  // localized ConsoleError the rest of the console shows. Network failures get
+  // a retryable Chinese message instead of an opaque TypeError.
+  private async downloadResponse(path: string): Promise<{ response: Response; epoch: number }> {
     const epoch = this.epoch;
-    const response = await this.requestRaw(path, { method: 'GET' });
-    if (!response.ok) throw new Error('导出失败，请缩小筛选或检查权限');
+    let response: Response;
+    try {
+      response = await this.requestRaw(path, { method: 'GET' });
+    } catch (error) {
+      if (isStale(error)) throw error;
+      throw new Error('下载失败，请检查网络连接后重试');
+    }
+    if (!response.ok) {
+      let code = 'invalid_request';
+      const text = await response.text();
+      if (text) {
+        try {
+          code = JSON.parse(text)?.error?.code ?? 'invalid_request';
+        } catch {
+          code = 'invalid_request';
+        }
+      }
+      if (epoch !== this.epoch) throw new StaleScopeError();
+      if (response.status === 401) this.scope.onUnauthorized();
+      if (response.status === 403) this.scope.onForbidden();
+      throw new ConsoleError(code, response.status);
+    }
+    return { response, epoch };
+  }
+
+  async download(path: string): Promise<Blob> {
+    const { response, epoch } = await this.downloadResponse(path);
     const blob = await response.blob();
     if (epoch !== this.epoch) throw new StaleScopeError();
     return blob;
+  }
+
+  // downloadReport interprets the documented export row count and returns the
+  // declared ReportDownload variant. A missing or malformed header keeps the
+  // previous download behavior instead of guessing.
+  async downloadReport(path: string): Promise<ReportDownload> {
+    const { response, epoch } = await this.downloadResponse(path);
+    const raw = response.headers.get('X-Export-Rows');
+    const blob = await response.blob();
+    if (epoch !== this.epoch) throw new StaleScopeError();
+    const rows = raw !== null && raw.trim() !== '' && Number.isInteger(Number(raw)) ? Number(raw) : null;
+    if (rows === 0) return { kind: 'empty' };
+    return { kind: 'file', blob };
   }
 }

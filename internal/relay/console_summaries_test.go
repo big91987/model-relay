@@ -5,10 +5,13 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
+	"os"
 	"reflect"
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestConsoleSummariesInProcess(test *testing.T)  { summariesScenario(test, false) }
@@ -193,5 +196,589 @@ func summariesScenario(test *testing.T, actual bool) {
 	invalidated := catalog["items"].([]any)[0].(map[string]any)["summary"].(map[string]any)["sources"].([]any)[2].(map[string]any)
 	if invalidated["tenant_input_rate"] != nil || invalidated["tenant_output_rate"] != nil {
 		test.Fatal("prior execution price must be shown as unknown, not current")
+	}
+}
+
+// exportCSV fetches the management export route with the client cookie and
+// keeps the response headers, which call()/raw() drop. CSV and the 0-row marker
+// live in the same response.
+func exportCSV(test *testing.T, fixture *governedFixture, client *consoleClient, query string) (int, http.Header, string) {
+	test.Helper()
+	request := httptest.NewRequest("GET", fixture.origin+"/admin/api/workspace/requests/export?"+query, nil)
+	request.Header.Set("Origin", fixture.origin)
+	if client.csrf != "" {
+		request.Header.Set("X-CSRF-Token", client.csrf)
+	}
+	if client.cookie != nil {
+		request.AddCookie(client.cookie)
+	}
+	writer := httptest.NewRecorder()
+	if fixture.server.Config.Authority == "127.0.0.1:5544" {
+		fixture.server.ServeHTTP(writer, request)
+	} else {
+		request.RequestURI = ""
+		response, err := http.DefaultClient.Do(request)
+		if err != nil {
+			test.Fatal("export HTTP", err)
+		}
+		defer response.Body.Close()
+		data, _ := io.ReadAll(response.Body)
+		return response.StatusCode, response.Header, string(data)
+	}
+	response := writer.Result()
+	defer response.Body.Close()
+	data, _ := io.ReadAll(response.Body)
+	return response.StatusCode, response.Header, string(data)
+}
+
+func parseExport(test *testing.T, body string) ([]map[string]string, []string) {
+	test.Helper()
+	rows, err := csv.NewReader(strings.NewReader(body)).ReadAll()
+	if err != nil || len(rows) < 1 {
+		test.Fatal("export CSV parse", err, len(rows))
+	}
+	index := map[string]int{}
+	for position, name := range rows[0] {
+		index[name] = position
+	}
+	data := []map[string]string{}
+	order := []string{}
+	for _, row := range rows[1:] {
+		cell := map[string]string{}
+		for name, position := range index {
+			cell[name] = row[position]
+		}
+		order = append(order, row[index["id"]])
+		data = append(data, cell)
+	}
+	return data, order
+}
+
+type exportAdmission struct {
+	period              string
+	running             int64
+	pending             int64
+	feeReserved         int64
+	tokensReservedInput int64
+}
+
+type exportCharge struct {
+	ordinal  int64
+	revision int64
+	input    int64
+	output   int64
+	cost     int64
+	fee      int64
+}
+
+func addExportRequest(test *testing.T, fixture *governedFixture, id, alias, state string, prompt, completion, total any, admission *exportAdmission, legacy bool, charges []exportCharge) {
+	test.Helper()
+	transaction, err := fixture.store.DB.Begin()
+	if err != nil {
+		test.Fatal("export fixture transaction", err)
+	}
+	defer transaction.Rollback()
+	if _, err := transaction.Exec("INSERT INTO requests(id,time,key_id,alias,model,stream,revision,state,error_code,upstream_status,duration_ms,prompt_tokens,completion_tokens,total_tokens) VALUES(?,?,?,?,?,0,1,?,'',200,10,?,?,?)", id, "2026-09-30T23:59:00Z", fixture.keyID, alias, "controlled", state, prompt, completion, total); err != nil {
+		test.Fatal("export fixture request", err)
+	}
+	if admission != nil {
+		if _, err := transaction.Exec("INSERT INTO admissions(request_id,tenant_id,key_id,period,minute,accepted,running,tokens_reserved,fee_reserved,pending) VALUES(?,?,?,?,?,?,?,0,?,?)", id, fixture.tenant, fixture.keyID, admission.period, "2026-09-30T2359", "2026-09-30T23:59:00Z", admission.running, admission.feeReserved, admission.pending); err != nil {
+			test.Fatal("export fixture admission", err)
+		}
+		for position, charge := range charges {
+			if _, err := transaction.Exec("INSERT INTO charge_entries(id,request_id,ordinal,revision,period,input_tokens,output_tokens,cost,fee,reason,evidence) VALUES(?,?,?,?,?,?,?,?,?,?,?)", id+"-charge-"+strconv.Itoa(position), id, charge.ordinal, charge.revision, admission.period, charge.input, charge.output, charge.cost, charge.fee, "controlled", "controlled"); err != nil {
+				test.Fatal("export fixture charge", err)
+			}
+		}
+	}
+	if legacy {
+		if _, err := transaction.Exec("INSERT INTO legacy_pending(request_id,tenant_id,period,resolved) VALUES(?,?,?,0)", id, fixture.tenant, "2026-09"); err != nil {
+			test.Fatal("export fixture legacy pending", err)
+		}
+	}
+	if err := transaction.Commit(); err != nil {
+		test.Fatal("export fixture commit", err)
+	}
+}
+
+func exportCell(test *testing.T, body, id, column string) string {
+	test.Helper()
+	data, _ := parseExport(test, body)
+	for _, cell := range data {
+		if cell["id"] == id {
+			return cell[column]
+		}
+	}
+	test.Fatalf("export row %s missing", id)
+	return ""
+}
+
+func TestConsoleSummariesExportFullRange(test *testing.T) {
+	test.Parallel()
+	fixture := governedInstallation(test, false)
+	const records = 26
+	for index := 0; index < records; index++ {
+		status, id := fixture.generate(map[string]any{"model": "governed", "messages": []map[string]string{{"role": "user", "content": "controlled export range"}}}, "export-range-"+strconv.Itoa(index))
+		if status != 200 || id == "" {
+			test.Fatal("export range dispatch", index, status)
+		}
+	}
+	scope := "tenant=" + fixture.tenant
+	status, listing := fixture.admin.call("GET", "workspace/requests?"+scope+"&page=1&page_size=10", nil, "")
+	if status != 200 || listing["total"] != float64(records) {
+		test.Fatal("export range list total", status, listing["total"])
+	}
+	// Read the list page by page: the export must be exactly that union in the
+	// same order, regardless of the page/page_size sent to the export route.
+	union := []string{}
+	for page := 1; len(union) < records; page++ {
+		status, values := fixture.admin.call("GET", "workspace/requests?"+scope+"&page="+strconv.Itoa(page)+"&page_size=10", nil, "")
+		if status != 200 {
+			test.Fatal("export range page", page, status)
+		}
+		for _, item := range values["items"].([]any) {
+			union = append(union, item.(map[string]any)["id"].(string))
+		}
+	}
+	status, header, body := exportCSV(test, fixture, &fixture.admin, scope+"&page=2&page_size=5")
+	if status != 200 || header.Get("X-Export-Rows") != strconv.Itoa(records) {
+		test.Fatal("export range response", status, header.Get("X-Export-Rows"))
+	}
+	if !strings.HasPrefix(header.Get("Content-Type"), "text/csv") || !strings.Contains(header.Get("Content-Disposition"), "relay-export.csv") {
+		test.Fatal("export range headers", header.Get("Content-Type"), header.Get("Content-Disposition"))
+	}
+	_, order := parseExport(test, body)
+	if len(order) != records || !reflect.DeepEqual(order, union) {
+		limit := len(order)
+		if len(union) < limit {
+			limit = len(union)
+		}
+		firstDifference := -1
+		for index := 0; index < limit; index++ {
+			if order[index] != union[index] {
+				firstDifference = index
+				break
+			}
+		}
+		test.Fatalf("export must contain every filtered row in list order: len=%d union=%d first-diff=%d export-head=%v list-head=%v export-tail=%v list-tail=%v", len(order), len(union), firstDifference, order[:min(3, len(order))], union[:min(3, len(union))], order[max(0, len(order)-3):], union[max(0, len(union)-3):])
+	}
+	first := order[0]
+	status, detail := fixture.admin.call("GET", "workspace/requests/"+first, nil, "")
+	if status != 200 {
+		test.Fatal("export detail", status)
+	}
+	for _, column := range []string{"time", "key_id", "alias", "state", "error_code"} {
+		if exportCell(test, body, first, column) != detail[column].(string) {
+			test.Fatal("export field mismatch", column)
+		}
+	}
+	if exportCell(test, body, first, "tenant_id") != fixture.tenant {
+		test.Fatal("export tenant column")
+	}
+	if duration, ok := detail["duration_ms"].(float64); !ok || exportCell(test, body, first, "duration_ms") != strconv.FormatInt(int64(duration), 10) {
+		test.Fatalf("export duration detail=%#v/%T export=%q", detail["duration_ms"], detail["duration_ms"], exportCell(test, body, first, "duration_ms"))
+	}
+	status, _, invalid := exportCSV(test, fixture, &fixture.admin, scope+"&from=not-a-time")
+	if status != 400 || !strings.Contains(invalid, "invalid_time_filter") || strings.Contains(invalid, "id,time,tenant_id") {
+		test.Fatal("invalid time filter must be a readable JSON failure", status, invalid)
+	}
+}
+
+// TestConsoleSummariesExportFilters pins that model, key, state and closed
+// time filters reach the ledger export through its explicit scope, that pasted
+// values are trimmed exactly like the list path, and that the exported row set
+// equals the list total for the same filter.
+func TestConsoleSummariesExportFilters(test *testing.T) {
+	test.Parallel()
+	fixture := governedInstallation(test, false)
+	addExportRequest(test, fixture, "filter-alpha", "alpha-model", "success", 1, 1, 2, &exportAdmission{period: "2026-09"}, false, nil)
+	addExportRequest(test, fixture, "filter-alpha-rejected", "alpha-model", "rejected", 1, 1, 2, nil, false, nil)
+	addExportRequest(test, fixture, "filter-beta", "beta-model", "success", 1, 1, 2, &exportAdmission{period: "2026-09"}, false, nil)
+	if _, err := fixture.store.DB.Exec("INSERT INTO app_keys(id,name,digest,hint,enabled,created) VALUES('filter-key-2','controlled second key',x'01','hint',1,'2026-09-01T00:00:00Z')"); err != nil {
+		test.Fatal("filter second key fixture", err)
+	}
+	if _, err := fixture.store.DB.Exec("INSERT INTO key_controls(key_id,tenant_id,application,expires,revoked,revision,legacy) VALUES('filter-key-2',?,'tests',NULL,0,1,0)", fixture.tenant); err != nil {
+		test.Fatal("filter second key control fixture", err)
+	}
+	for id, at := range map[string]string{
+		"filter-alpha":          "2026-09-01T00:00:00Z",
+		"filter-alpha-rejected": "2026-09-02T23:59:59Z",
+		"filter-beta":           "2026-09-03T00:00:00Z",
+	} {
+		if _, err := fixture.store.DB.Exec("UPDATE requests SET time=? WHERE id=?", at, id); err != nil {
+			test.Fatal("filter time fixture", id, err)
+		}
+	}
+	if _, err := fixture.store.DB.Exec("UPDATE requests SET key_id='filter-key-2' WHERE id='filter-beta'"); err != nil {
+		test.Fatal("filter key assignment fixture", err)
+	}
+	scope := "tenant=" + fixture.tenant
+	cases := []struct {
+		name, query string
+		want        []string
+	}{
+		{"model with pasted whitespace", "model=" + url.QueryEscape("  alpha-model  "), []string{"filter-alpha", "filter-alpha-rejected"}},
+		{"state", "state=rejected", []string{"filter-alpha-rejected"}},
+		{"key", "key=filter-key-2", []string{"filter-beta"}},
+		{"closed time window", "from=" + url.QueryEscape("2026-09-01T00:00:00Z") + "&to=" + url.QueryEscape("2026-09-02T23:59:59Z"), []string{"filter-alpha", "filter-alpha-rejected"}},
+		{"combined model and state", "model=alpha-model&state=success", []string{"filter-alpha"}},
+	}
+	for _, item := range cases {
+		status, _, body := exportCSV(test, fixture, &fixture.admin, scope+"&"+item.query)
+		if status != 200 {
+			test.Fatal("filtered export", item.name, status)
+		}
+		_, order := parseExport(test, body)
+		got := map[string]bool{}
+		for _, id := range order {
+			got[id] = true
+		}
+		want := map[string]bool{}
+		for _, id := range item.want {
+			want[id] = true
+		}
+		if !reflect.DeepEqual(got, want) {
+			test.Fatalf("filtered export rows %s: got %v want %v", item.name, order, item.want)
+		}
+		status, listing := fixture.admin.call("GET", "workspace/requests?"+scope+"&page_size=100&"+item.query, nil, "")
+		if status != 200 || listing["total"] != float64(len(item.want)) {
+			test.Fatalf("filtered export must match list scope %s: status=%d total=%v want=%d", item.name, status, listing["total"], len(item.want))
+		}
+	}
+}
+
+func TestConsoleSummariesExportFeeStatus(test *testing.T) {
+	test.Parallel()
+	cases := []struct {
+		name                           string
+		state                          string
+		admission                      bool
+		running, pending, legacy, held int64
+		want                           string
+	}{
+		{"legacy wins over rejected", "rejected", false, 0, 0, 1, 0, feeStatusPending},
+		{"rejected without admission", "rejected", false, 0, 0, 0, 0, feeStatusNotCharged},
+		{"terminal without admission", "success", false, 0, 0, 0, 0, feeStatusPending},
+		{"started request", "started", true, 0, 0, 0, 0, feeStatusPending},
+		{"running admission", "success", true, 1, 0, 0, 0, feeStatusPending},
+		{"pending usage", "success", true, 0, 1, 0, 0, feeStatusPending},
+		{"reserved fee", "success", true, 0, 0, 0, 5, feeStatusPending},
+		{"settled", "success", true, 0, 0, 0, 0, feeStatusConfirmed},
+		{"settled rejection", "rejected", true, 0, 0, 0, 0, feeStatusConfirmed},
+	}
+	for _, item := range cases {
+		if got := feeStatus(item.state, item.admission, item.running, item.pending, item.legacy, item.held); got != item.want {
+			test.Fatal("fee status", item.name, got, item.want)
+		}
+	}
+	fixture := governedInstallation(test, false)
+	// A real partial-unknown request starts as pending and becomes confirmed
+	// after the unknown attempt is reconciled, with exact ledger amounts. It is
+	// generated before the historical fixture below: an unresolved
+	// legacy_pending row intentionally blocks new bounded admissions.
+	status, id := fixture.generate(map[string]any{"model": "governed", "messages": []map[string]string{{"role": "user", "content": "controlled export pending"}}}, "export-pending")
+	if status != 200 {
+		test.Fatal("pending dispatch", status)
+	}
+	status, _, before := exportCSV(test, fixture, &fixture.admin, "tenant="+fixture.tenant+"&request_id="+id)
+	if status != 200 || exportCell(test, before, id, "fee_status") != feeStatusPending || exportCell(test, before, id, "pending") != "1" {
+		test.Fatal("partial attempt must export as pending", status)
+	}
+	reconciliation := map[string]any{"input_tokens": 3, "output_tokens": 4, "expected_revision": 1, "reason": "controlled export receipt", "evidence": "test-only authority"}
+	if status, _ := fixture.admin.call("POST", "workspace/requests/"+id+"/reconciliations/2", reconciliation, "export-reconcile"); status != 200 {
+		test.Fatal("export reconciliation", status)
+	}
+	status, _, after := exportCSV(test, fixture, &fixture.admin, "tenant="+fixture.tenant+"&request_id="+id)
+	if status != 200 || exportCell(test, after, id, "fee_status") != feeStatusConfirmed || exportCell(test, after, id, "pending") != "0" {
+		test.Fatal("reconciled request must export as confirmed", status)
+	}
+	for _, column := range []string{"cost_micro_usd", "fee_micro_usd"} {
+		if _, err := strconv.ParseInt(exportCell(test, after, id, column), 10, 64); err != nil {
+			test.Fatal("exported amount precision", column, err)
+		}
+	}
+	addExportRequest(test, fixture, "export-zero", "governed", "success", 0, 0, 0, &exportAdmission{period: "2026-09"}, false, nil)
+	addExportRequest(test, fixture, "export-legacy", "governed", "success", 1, 1, 2, &exportAdmission{period: "2026-09"}, true, nil)
+	addExportRequest(test, fixture, "export-not-charged", "governed", "rejected", nil, nil, nil, nil, false, nil)
+	addExportRequest(test, fixture, "export-no-admission", "governed", "success", 1, 2, 3, nil, false, nil)
+	addExportRequest(test, fixture, "export-started", "governed", "started", 1, 2, 3, &exportAdmission{period: "2026-09", running: 1}, false, nil)
+	addExportRequest(test, fixture, "export-partial", "governed", "success", 1, 2, 3, &exportAdmission{period: "2026-09", pending: 1, feeReserved: 5}, false, nil)
+	addExportRequest(test, fixture, "export-settled", "governed", "success", 1, 2, 3, &exportAdmission{period: "2026-09"}, false, []exportCharge{{ordinal: 1, revision: 1, input: 1, output: 2, cost: -5, fee: -5}})
+	status, _, body := exportCSV(test, fixture, &fixture.admin, "tenant="+fixture.tenant)
+	if status != 200 {
+		test.Fatal("fee status export", status)
+	}
+	expectations := map[string]string{
+		"export-zero":         feeStatusConfirmed,
+		"export-legacy":       feeStatusPending,
+		"export-not-charged":  feeStatusNotCharged,
+		"export-no-admission": feeStatusPending,
+		"export-started":      feeStatusPending,
+		"export-partial":      feeStatusPending,
+		"export-settled":      feeStatusConfirmed,
+	}
+	for rowID, want := range expectations {
+		if got := exportCell(test, body, rowID, "fee_status"); got != want {
+			test.Fatal("exported fee status", rowID, got, want)
+		}
+	}
+	if exportCell(test, body, "export-zero", "prompt_tokens") != "0" || exportCell(test, body, "export-not-charged", "prompt_tokens") != "" {
+		test.Fatal("unknown usage must stay blank while a real zero is 0")
+	}
+	if exportCell(test, body, "export-settled", "cost_micro_usd") != "-5" || exportCell(test, body, "export-settled", "fee_micro_usd") != "-5" {
+		test.Fatal("negative ledger amounts must keep their literal value")
+	}
+	if exportCell(test, body, "export-partial", "pending") != "1" || exportCell(test, body, "export-partial", "fee_reserved") != "5" {
+		test.Fatal("pending counters must stay machine readable")
+	}
+}
+
+func TestConsoleSummariesExportSafetyAndScope(test *testing.T) {
+	test.Parallel()
+	fixture := governedInstallation(test, false)
+	addExportRequest(test, fixture, "export-inject", "-A1", "success", 1, 1, 2, &exportAdmission{period: "2026-09"}, false, nil)
+	addExportRequest(test, fixture, "export-formula", "=1+1", "success", 1, 1, 2, &exportAdmission{period: "2026-09"}, false, nil)
+	scope := "tenant=" + fixture.tenant
+	status, header, body := exportCSV(test, fixture, &fixture.admin, scope)
+	if status != 200 || !strings.HasPrefix(header.Get("Content-Type"), "text/csv; charset=utf-8") {
+		test.Fatal("safety export", status, header.Get("Content-Type"))
+	}
+	if exportCell(test, body, "export-inject", "alias") != "'-A1" {
+		test.Fatal("dangerous alias must be neutralized but readable", exportCell(test, body, "export-inject", "alias"))
+	}
+	if exportCell(test, body, "export-formula", "alias") != "'=1+1" {
+		test.Fatal("formula alias must be neutralized", exportCell(test, body, "export-formula", "alias"))
+	}
+	for _, secret := range []string{fixture.key, "controlled-only", fixture.keyID + "-hint"} {
+		if strings.Contains(body, secret) {
+			test.Fatal("export leaked a secret")
+		}
+	}
+	status, other := fixture.admin.call("POST", "tenants", map[string]any{"name": "Other export team"}, "")
+	if status != 201 {
+		test.Fatal("other tenant", status)
+	}
+	otherTenant := other["id"].(string)
+	people := map[string]*consoleClient{}
+	for _, role := range []string{"administrator", "finance", "developer"} {
+		account := role + "@export.example.test"
+		status, invitation := fixture.admin.call("POST", "tenants/"+fixture.tenant+"/invitations", map[string]any{"account": account, "role": role}, "")
+		if status != 201 {
+			test.Fatal("export invitation", role, status)
+		}
+		person := &consoleClient{test: test, server: fixture.server}
+		if status, _ := person.call("POST", "invitations/accept", map[string]any{"token": invitation["acceptance_token"], "password": "controlled-export-password"}, ""); status != 200 {
+			test.Fatal("export acceptance", role, status)
+		}
+		if status, _ := person.call("POST", "login", map[string]any{"account": account, "password": "controlled-export-password"}, ""); status != 200 {
+			test.Fatal("export login", role, status)
+		}
+		people[role] = person
+	}
+	for _, role := range []string{"administrator", "finance"} {
+		status, _, body := exportCSV(test, fixture, people[role], scope)
+		if status != 200 {
+			test.Fatal("tenant role export", role, status)
+		}
+		_, order := parseExport(test, body)
+		if len(order) != 2 {
+			test.Fatal("tenant role row count", role, len(order))
+		}
+	}
+	status, emptyHeader, emptyForDeveloper := exportCSV(test, fixture, people["developer"], scope)
+	if status != 200 || emptyHeader.Get("X-Export-Rows") != "0" || strings.Contains(emptyForDeveloper, "export-inject") {
+		test.Fatal("developer must not export unassigned keys", status)
+	}
+	status, _, crossTenant := exportCSV(test, fixture, people["administrator"], "tenant="+otherTenant)
+	if status != 404 || strings.Contains(crossTenant, "id,time,tenant_id") {
+		test.Fatal("tenant administrator cross-tenant export", status)
+	}
+	status, _, missingTenant := exportCSV(test, fixture, people["finance"], "")
+	if status != 400 || !strings.Contains(missingTenant, "scope_unavailable") {
+		test.Fatal("non-platform export without tenant", status, missingTenant)
+	}
+	anonymous := &consoleClient{test: test, server: fixture.server}
+	status, _, unauthenticated := exportCSV(test, fixture, anonymous, scope)
+	if status != 401 || !strings.Contains(unauthenticated, "unauthorized") {
+		test.Fatal("unauthenticated export", status, unauthenticated)
+	}
+	// Platform scope: no tenant means every tenant, selecting one narrows it.
+	status, _, all := exportCSV(test, fixture, &fixture.admin, "")
+	if status != 200 {
+		test.Fatal("platform export", status)
+	}
+	if exportCell(test, all, "export-inject", "tenant_id") != fixture.tenant {
+		test.Fatal("platform export row tenant")
+	}
+}
+
+// TestConsoleSummariesExportBillingNeutralization pins the boundary between the two
+// CSV contracts sharing one writer. The call-detail export emits server-issued
+// ids byte-for-byte (finance matches them against the page), while the existing
+// billing export keeps the baseline apostrophe so a bill id beginning with '-'
+// is not reinterpreted by a spreadsheet. A leading '-' is legal in production
+// ids because randomSecret uses base64url, so this is a reachable state, not a
+// synthetic impossibility.
+func TestConsoleSummariesExportBillingNeutralization(test *testing.T) {
+	test.Parallel()
+	fixture := governedInstallation(test, false)
+	addExportRequest(test, fixture, "-bill-request", "governed", "success", 1, 1, 2,
+		&exportAdmission{period: "2026-09"}, false,
+		[]exportCharge{{ordinal: 1, revision: 1, input: 1, output: 1, cost: 5, fee: 5}})
+	addExportRequest(test, fixture, "-detail-request", "governed", "success", 1, 1, 2, &exportAdmission{period: "2026-09"}, false, nil)
+	if _, err := fixture.store.DB.Exec("INSERT INTO app_keys(id,name,digest,hint,enabled,created) VALUES('-controlled-key','controlled key',x'00','hint',1,'2026-09-01T00:00:00Z')"); err != nil {
+		test.Fatal("controlled key id fixture", err)
+	}
+	if _, err := fixture.store.DB.Exec("INSERT INTO key_controls(key_id,tenant_id,application,expires,revoked,revision,legacy) VALUES('-controlled-key',?,'tests',NULL,0,1,0)", fixture.tenant); err != nil {
+		test.Fatal("controlled key control fixture", err)
+	}
+	if _, err := fixture.store.DB.Exec("UPDATE requests SET key_id='-controlled-key' WHERE id='-detail-request'"); err != nil {
+		test.Fatal("controlled key assignment fixture", err)
+	}
+	fixture.clock.Store(time.Date(2026, 10, 2, 12, 0, 0, 0, time.UTC).UnixNano())
+	status, closed := fixture.admin.call("POST", "tenants/"+fixture.tenant+"/bills", map[string]any{"period": "2026-09"}, "billing-export-neutralization")
+	if status != 201 {
+		test.Fatal("billing export close", status)
+	}
+	billID := closed["id"].(string)
+	if _, err := fixture.store.DB.Exec("INSERT INTO bill_corrections(id,bill_id,period,amount,reason,actor,created) VALUES(?,?,?,?,?,?,?)",
+		"-bill-correction", billID, "2026-09", -10, "controlled credit", "controlled-actor", "2026-10-02T00:00:00Z"); err != nil {
+		test.Fatal("billing export correction", err)
+	}
+	status, body := fixture.admin.raw("GET", "bills/"+billID+"/export?tenant="+fixture.tenant)
+	if status != 200 {
+		test.Fatal("billing export", status)
+	}
+	records, err := csv.NewReader(strings.NewReader(body)).ReadAll()
+	if err != nil || len(records) != 3 {
+		test.Fatalf("billing export CSV: err=%v rows=%d", err, len(records))
+	}
+	wantHeader := []string{"kind", "id", "period", "request_id", "ordinal", "cost_micro_usd", "fee_micro_usd", "reason", "evidence"}
+	if !reflect.DeepEqual(records[0], wantHeader) {
+		test.Fatalf("billing export columns changed: %v", records[0])
+	}
+	index := map[string]int{}
+	for position, name := range records[0] {
+		index[name] = position
+	}
+	rows := map[string]map[string]string{}
+	for _, record := range records[1:] {
+		cell := map[string]string{}
+		for name, position := range index {
+			cell[name] = record[position]
+		}
+		rows[cell["kind"]+"/"+cell["id"]] = cell
+	}
+	// Billing ids stay neutralized exactly like the baseline export: both the
+	// charge entry and the correction id carry the leading apostrophe, and the
+	// request id follows the same rule.
+	usage, ok := rows["usage/'-bill-request-charge-0"]
+	if !ok {
+		test.Fatalf("billing export must neutralize the charge id, got rows %v", records[1:])
+	}
+	if usage["request_id"] != "'-bill-request" || usage["cost_micro_usd"] != "5" || usage["fee_micro_usd"] != "5" {
+		test.Fatalf("billing usage row: %v", usage)
+	}
+	adjustment, ok := rows["adjustment/'-bill-correction"]
+	if !ok {
+		test.Fatalf("billing export must neutralize the correction id, got rows %v", records[1:])
+	}
+	if adjustment["fee_micro_usd"] != "-10" {
+		test.Fatalf("billing adjustment row: %v", adjustment)
+	}
+	// The call-detail export is the explicit exception: server-issued id and
+	// key id stay byte-for-byte so a finance row can be matched to the ledger.
+	status, _, detail := exportCSV(test, fixture, &fixture.admin, "tenant="+fixture.tenant+"&request_id=-detail-request")
+	if status != 200 {
+		test.Fatal("detail export", status)
+	}
+	if got := exportCell(test, detail, "-detail-request", "id"); got != "-detail-request" {
+		test.Fatalf("detail export id must stay literal, got %q", got)
+	}
+	if got := exportCell(test, detail, "-detail-request", "key_id"); got != "-controlled-key" {
+		test.Fatalf("detail export key id must stay literal, got %q", got)
+	}
+}
+
+func TestConsoleSummariesExportFeedback(test *testing.T) {
+	test.Parallel()
+	fixture := governedInstallation(test, false)
+	status, header, body := exportCSV(test, fixture, &fixture.admin, "tenant="+fixture.tenant+"&request_id=missing-export-id")
+	if status != 200 || header.Get("X-Export-Rows") != "0" {
+		test.Fatal("empty export marker", status, header.Get("X-Export-Rows"))
+	}
+	rows, err := csv.NewReader(strings.NewReader(body)).ReadAll()
+	if err != nil || len(rows) != 1 || rows[0][len(rows[0])-1] != "fee_status" {
+		test.Fatal("empty export is header only", err, len(rows))
+	}
+	if _, err := fixture.store.DB.Exec(`INSERT INTO requests(id,time,key_id,alias,model,stream,revision,state,error_code,upstream_status,duration_ms,prompt_tokens,completion_tokens,total_tokens)
+SELECT 'bulk-'||printf('%05d',n),'2026-09-01T00:00:00Z',?,'governed','controlled',0,1,'success','',200,10,0,0,0 FROM (WITH RECURSIVE counter(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM counter WHERE n<10001) SELECT n FROM counter)`, fixture.keyID); err != nil {
+		test.Fatal("bulk export fixture", err)
+	}
+	status, header, body = exportCSV(test, fixture, &fixture.admin, "tenant="+fixture.tenant)
+	if status != 413 || !strings.Contains(body, "export_requires_narrower_filter") || header.Get("X-Export-Rows") != "" || strings.Contains(body, "id,time,tenant_id") {
+		test.Fatal("oversized export must reject without a file", status, header.Get("X-Export-Rows"))
+	}
+
+	broken := governedInstallation(test, false)
+	if _, err := broken.store.DB.Exec("DROP TABLE charge_entries"); err != nil {
+		test.Fatal("storage failure fixture", err)
+	}
+	status, header, body = exportCSV(test, broken, &broken.admin, "tenant="+broken.tenant)
+	if status != 503 || !strings.Contains(body, "storage_unavailable") || header.Get("X-Export-Rows") != "" || strings.Contains(body, "id,time,tenant_id") {
+		test.Fatal("storage failure must stay a JSON error", status, body)
+	}
+}
+
+// TestConsoleSummariesExportOwnershipContract pins the single owning module of
+// the call-ledger export (architecture review: module_responsibilities).
+// ledger_export.go owns the fee finality rule, the typed export scope, its
+// predicate, the read model and the published projection; the HTTP adapter
+// (console_reports.go) only maps filters and serializes. A second copy in
+// accounting.go, the handler or any other file fails here.
+func TestConsoleSummariesExportOwnershipContract(test *testing.T) {
+	test.Parallel()
+	owners := map[string]bool{"ledger_export.go": true}
+	markers := []string{
+		"func feeStatus(",
+		"func requestFeeStatus(",
+		"func int64Value(",
+		"type requestLedgerExportScope struct",
+		"func (scope requestLedgerExportScope) predicate(",
+		"func requestLedgerExport(transaction *sql.Tx",
+		"var requestLedgerExportColumns =",
+		"feeStatusConfirmed",
+		"feeStatusPending",
+		"feeStatusNotCharged",
+	}
+	entries, err := os.ReadDir(".")
+	if err != nil {
+		test.Fatal("package directory", err)
+	}
+	for _, entry := range entries {
+		name := entry.Name()
+		if entry.IsDir() || !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") || owners[name] {
+			continue
+		}
+		source, readErr := os.ReadFile(name)
+		if readErr != nil {
+			test.Fatal("read", name, readErr)
+		}
+		for _, marker := range markers {
+			if strings.Contains(string(source), marker) {
+				test.Fatal("call-ledger export responsibility outside its owning module", name, marker)
+			}
+		}
+	}
+	adapter, err := os.ReadFile("console_reports.go")
+	if err != nil {
+		test.Fatal("read adapter", err)
+	}
+	text := string(adapter)
+	if !strings.Contains(text, "requestLedgerExport(transaction") {
+		test.Fatal("the call-detail export adapter must delegate to the owning module")
+	}
+	if strings.Contains(text, "AS admission_running") {
+		test.Fatal("the adapter must not rebuild the export projection")
 	}
 }

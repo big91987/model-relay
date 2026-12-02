@@ -1,0 +1,57 @@
+=== RUN   TestConsoleAssetsMatchSources
+--- PASS: TestConsoleAssetsMatchSources (0.01s)
+=== RUN   TestConsoleGovernanceInProcess
+=== PAUSE TestConsoleGovernanceInProcess
+=== RUN   TestConsolePeopleScopeInProcess
+=== PAUSE TestConsolePeopleScopeInProcess
+=== RUN   TestConsoleAccountingInProcess
+=== PAUSE TestConsoleAccountingInProcess
+=== RUN   TestConsoleRequestIDQueryInProcess
+=== PAUSE TestConsoleRequestIDQueryInProcess
+=== RUN   TestConsoleSummariesInProcess
+=== PAUSE TestConsoleSummariesInProcess
+=== RUN   TestConsoleSummariesExportFullRange
+=== PAUSE TestConsoleSummariesExportFullRange
+=== RUN   TestConsoleSummariesExportFilters
+=== PAUSE TestConsoleSummariesExportFilters
+=== RUN   TestConsoleSummariesExportFeeStatus
+=== PAUSE TestConsoleSummariesExportFeeStatus
+=== RUN   TestConsoleSummariesExportSafetyAndScope
+=== PAUSE TestConsoleSummariesExportSafetyAndScope
+=== RUN   TestConsoleSummariesExportBillingNeutralization
+=== PAUSE TestConsoleSummariesExportBillingNeutralization
+=== RUN   TestConsoleSummariesExportFeedback
+=== PAUSE TestConsoleSummariesExportFeedback
+=== RUN   TestConsoleSummariesExportOwnershipContract
+=== PAUSE TestConsoleSummariesExportOwnershipContract
+=== RUN   TestConsoleOverviewAndExactRecords
+=== PAUSE TestConsoleOverviewAndExactRecords
+=== CONT  TestConsoleSummariesInProcess
+=== CONT  TestConsoleSummariesExportFeedback
+=== CONT  TestConsoleSummariesExportOwnershipContract
+=== CONT  TestConsoleOverviewAndExactRecords
+=== CONT  TestConsoleSummariesExportFilters
+=== CONT  TestConsoleGovernanceInProcess
+=== CONT  TestConsoleSummariesExportSafetyAndScope
+=== CONT  TestConsolePeopleScopeInProcess
+=== CONT  TestConsoleSummariesExportBillingNeutralization
+=== CONT  TestConsoleAccountingInProcess
+=== CONT  TestConsoleSummariesExportFullRange
+=== CONT  TestConsoleRequestIDQueryInProcess
+=== CONT  TestConsoleSummariesExportFeeStatus
+--- PASS: TestConsoleSummariesExportOwnershipContract (0.05s)
+--- PASS: TestConsoleOverviewAndExactRecords (6.51s)
+--- PASS: TestConsoleSummariesExportFeeStatus (6.57s)
+--- PASS: TestConsoleSummariesExportFilters (6.61s)
+--- PASS: TestConsoleSummariesExportBillingNeutralization (6.67s)
+2026/12/02 21:19:06 effective_clock_rollback: UTC high water retained; verify host time synchronization; do not reset database windows
+--- PASS: TestConsoleGovernanceInProcess (6.70s)
+--- PASS: TestConsoleAccountingInProcess (6.76s)
+--- PASS: TestConsoleSummariesExportFullRange (6.84s)
+--- PASS: TestConsoleSummariesExportFeedback (11.30s)
+--- PASS: TestConsoleRequestIDQueryInProcess (18.21s)
+--- PASS: TestConsoleSummariesInProcess (18.22s)
+--- PASS: TestConsoleSummariesExportSafetyAndScope (18.25s)
+--- PASS: TestConsolePeopleScopeInProcess (18.30s)
+PASS
+ok  	model-relay/internal/relay	19.998s

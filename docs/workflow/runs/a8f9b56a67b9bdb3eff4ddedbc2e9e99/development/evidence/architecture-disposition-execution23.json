@@ -1,0 +1,455 @@
+{
+  "mode": "incremental",
+  "base_snapshot": "ea75b274f14ebfac52e024aa966396f0fbde40fcd086b5504d508178f7600beb",
+  "candidate_snapshot": "ac10e6ce7556ff7c2ca50b45ce71a36e6bc784597ad5526bcc16cf8a50f23478",
+  "changed_paths": [
+    "docs/engineering/console-architecture.md",
+    "internal/relay/console_collection.go",
+    "internal/relay/console_reports.go",
+    "internal/relay/ledger_export.go",
+    "web/src/features/editors.tsx",
+    "web/src/features/records.tsx",
+    "web/src/shared/api.ts"
+  ],
+  "model_called": true,
+  "static_regressions": 0,
+  "findings": [
+    {
+      "kind": "model",
+      "disposition": "new_or_extended",
+      "finding": {
+        "check": "module_responsibilities",
+        "change_ids": [
+          "C185",
+          "C187",
+          "C190",
+          "C201",
+          "C273",
+          "C283",
+          "C311",
+          "C327"
+        ],
+        "disposition": "new_or_extended",
+        "reason": "On main the call-detail export projection, predicate building and fee classification had no dedicated owning unit; the candidate introduces ledger_export.go as a self-declared single owning module for the export contract, SQL predicate, read model and fee finality rule, in the same package as the console HTTP adapters. It does not create a new Go package boundary and its cohesion rests only on file naming and a contract test, which the module_responsibilities check states does not establish isolation. This spreads business/query ownership rather than consolidating it at a real interface.",
+        "evidence": [
+          {
+            "path": "internal/relay/ledger_export.go",
+            "line": "+package relay"
+          },
+          {
+            "path": "internal/relay/ledger_export.go",
+            "line": "+// This file is the single owning module of the call-ledger reconciliation"
+          },
+          {
+            "path": "internal/relay/ledger_export.go",
+            "line": "+// console_reports.go is only the HTTP adapter: it maps query parameters and the"
+          },
+          {
+            "path": "internal/relay/ledger_export.go",
+            "line": "+import ("
+          },
+          {
+            "path": "internal/relay/ledger_export.go",
+            "line": "+type requestLedgerExportScope struct {"
+          },
+          {
+            "path": "internal/relay/ledger_export.go",
+            "line": "+func (scope requestLedgerExportScope) predicate() (string, []any) {"
+          },
+          {
+            "path": "internal/relay/ledger_export.go",
+            "line": "+var requestLedgerExportColumns = []string{\"id\", \"time\", \"tenant_id\", \"key_id\", \"alias\", \"state\", \"error_code\", \"duration_ms\", \"prompt_tokens\", \"completion_tokens\", \"total_tokens\", \"confirmed_input_tokens\", \"confirmed_output_tokens\", \"period\", \"pending\", \"fee_reserved\", \"cost_micro_usd\", \"fee_micro_usd\", \"legacy_pending\", \"fee_status\"}"
+          },
+          {
+            "path": "internal/relay/ledger_export.go",
+            "line": "+func requestLedgerExport(transaction *sql.Tx, scope requestLedgerExportScope) (requestLedgerExportResult, error) {"
+          }
+        ]
+      }
+    },
+    {
+      "kind": "model",
+      "disposition": "new_or_extended",
+      "finding": {
+        "check": "dependency_direction",
+        "change_ids": [
+          "C189",
+          "C190",
+          "C195",
+          "C197",
+          "C199",
+          "C273",
+          "C274",
+          "C284"
+        ],
+        "disposition": "new_or_extended",
+        "reason": "The new capability receives reportVisibility by embedding and directly calls reportVisibility.predicate(), the adapter's SQL predicate renderer, so the export read model depends on the console adapter's visibility SQL instead of an explicit visibility interface. On main this coupling did not exist as a separate capability; the candidate makes the export module dependent on adapter-owned SQL text, mixing policy/use-case ownership with protocol/SQL details.",
+        "evidence": [
+          {
+            "path": "internal/relay/ledger_export.go",
+            "line": "+// fee finality rule that decides whether published amounts are final."
+          },
+          {
+            "path": "internal/relay/ledger_export.go",
+            "line": "+// console_reports.go is only the HTTP adapter: it maps query parameters and the"
+          },
+          {
+            "path": "internal/relay/ledger_export.go",
+            "line": "+//"
+          },
+          {
+            "path": "internal/relay/ledger_export.go",
+            "line": "+// derives the visibility predicate from the same reportVisibility.predicate"
+          },
+          {
+            "path": "internal/relay/ledger_export.go",
+            "line": "+// cannot drift."
+          },
+          {
+            "path": "internal/relay/ledger_export.go",
+            "line": "+type requestLedgerExportScope struct {"
+          },
+          {
+            "path": "internal/relay/ledger_export.go",
+            "line": "+\treportVisibility"
+          },
+          {
+            "path": "internal/relay/ledger_export.go",
+            "line": "+\twhere, args := scope.reportVisibility.predicate()"
+          }
+        ]
+      }
+    },
+    {
+      "kind": "model",
+      "disposition": "new_or_extended",
+      "finding": {
+        "check": "business_rule_ownership",
+        "change_ids": [
+          "C219",
+          "C225",
+          "C247",
+          "C250",
+          "C341",
+          "C342",
+          "C334"
+        ],
+        "disposition": "new_or_extended",
+        "reason": "The fee finality classification rule (legacy pending precedence, rejected-not-charged, started/running pending) is relocated into ledger_export.go and applied by populating a fee_status column inside the query result maps. The rule now lives alongside a specific SQL read model in the console relay package rather than in the settlement/accounting capability that owns charge state. On main this classification was not present; the candidate places the business rule in an export read model, coupling the rule to one query projection.",
+        "evidence": [
+          {
+            "path": "internal/relay/ledger_export.go",
+            "line": "+// feeStatus classifies whether the ledger amounts for one request are final."
+          },
+          {
+            "path": "internal/relay/ledger_export.go",
+            "line": "+func feeStatus(state string, admission bool, running, pending, legacyPending, feeReserved int64) string {"
+          },
+          {
+            "path": "internal/relay/ledger_export.go",
+            "line": "+func requestFeeStatus(value map[string]any) string {"
+          },
+          {
+            "path": "internal/relay/ledger_export.go",
+            "line": "+\treturn feeStatus(state, admissionID != \"\", int64Value(value[\"admission_running\"]), int64Value(value[\"pending\"]), int64Value(value[\"legacy_pending\"]), int64Value(value[\"fee_reserved\"]))"
+          },
+          {
+            "path": "internal/relay/ledger_export.go",
+            "line": "+\t\tvalue[\"fee_status\"] = requestFeeStatus(value)"
+          },
+          {
+            "path": "internal/relay/ledger_export.go",
+            "line": "+\t}"
+          },
+          {
+            "path": "internal/relay/ledger_export.go",
+            "line": "+\tquery := \"SELECT r.id,r.time,c.tenant_id,r.key_id,r.alias,r.state,r.error_code,r.duration_ms,r.prompt_tokens,r.completion_tokens,r.total_tokens,(SELECT coalesce(sum(e.input_tokens),0) FROM charge_entries e WHERE e.request_id=r.id) AS confirmed_input_tokens,(SELECT coalesce(sum(e.output_tokens),0) FROM charge_entries e WHERE e.request_id=r.id) AS confirmed_output_tokens,a.period,coalesce(a.pending,0) AS pending,coalesce(a.fee_reserved,0) AS fee_reserved,(SELECT coalesce(sum(e.cost),0) FROM charge_entries e WHERE e.request_id=r.id) AS cost_micro_usd,(SELECT coalesce(sum(e.fee),0) FROM charge_entries e WHERE e.request_id=r.id) AS fee_micro_usd,(SELECT count(*) FROM legacy_pending l WHERE l.request_id=r.id AND l.resolved=0) AS legacy_pending,a.request_id AS admission_id,coalesce(a.running,0) AS admission_running\" + base + \" ORDER BY r.time DESC,r.id DESC LIMIT ? OFFSET ?\""
+          }
+        ]
+      }
+    },
+    {
+      "kind": "model",
+      "disposition": "new_or_extended",
+      "finding": {
+        "check": "necessary_abstractions",
+        "change_ids": [
+          "C201",
+          "C273",
+          "C315",
+          "C327"
+        ],
+        "disposition": "new_or_extended",
+        "reason": "A new requestLedgerExportScope type, requestLedgerExportResult type and requestLedgerExport function are added in the same package as the HTTP handler with no new package interface boundary; the handler in console_reports.go maps parameters into this scope and calls it directly. The abstraction layer claims a capability boundary but is a same-package helper rather than a constrained interface, so it does not own a present layer responsibility distinct from the adapter.",
+        "evidence": [
+          {
+            "path": "internal/relay/ledger_export.go",
+            "line": "+import ("
+          },
+          {
+            "path": "internal/relay/ledger_export.go",
+            "line": "+type requestLedgerExportScope struct {"
+          },
+          {
+            "path": "internal/relay/ledger_export.go",
+            "line": "+type requestLedgerExportResult struct {"
+          },
+          {
+            "path": "internal/relay/ledger_export.go",
+            "line": "+func requestLedgerExport(transaction *sql.Tx, scope requestLedgerExportScope) (requestLedgerExportResult, error) {"
+          }
+        ]
+      }
+    },
+    {
+      "kind": "model",
+      "disposition": "new_or_extended",
+      "finding": {
+        "check": "state_ownership",
+        "change_ids": [
+          "C109",
+          "C110",
+          "C111",
+          "C151",
+          "C152",
+          "C159"
+        ],
+        "disposition": "new_or_extended",
+        "reason": "Report visibility resolution is split: resolveReportVisibility returns a reportVisibility value that the handler then carries into the export scope, while the handler still builds the list predicate itself via visibility.predicate(). The export boundary now depends on a mutable-in-flow visibility object being threaded from the adapter into the new export capability, so the visibility state owner is ambiguous between the handler and ledger_export.go rather than a single explicit owner.",
+        "evidence": [
+          {
+            "path": "internal/relay/console_reports.go",
+            "line": "-\twhere, args, status := reportScope(transaction, principal, tenantID)"
+          },
+          {
+            "path": "internal/relay/console_reports.go",
+            "line": "+\tvisibility, status := resolveReportVisibility(transaction, principal, tenantID)"
+          },
+          {
+            "path": "internal/relay/console_reports.go",
+            "line": "+\twhere, args := visibility.predicate()"
+          },
+          {
+            "path": "internal/relay/console_reports.go",
+            "line": "+\t\tresult, err := requestLedgerExport(transaction, requestLedgerExportScope{"
+          },
+          {
+            "path": "internal/relay/console_reports.go",
+            "line": "+\t\t\treportVisibility: visibility,"
+          },
+          {
+            "path": "internal/relay/console_reports.go",
+            "line": "+\t\t})"
+          }
+        ]
+      }
+    }
+  ],
+  "model_batch_count": 1,
+  "model_batches": [
+    {
+      "paths": [
+        "docs/engineering/console-architecture.md",
+        "internal/relay/console_collection.go",
+        "internal/relay/console_reports.go",
+        "internal/relay/ledger_export.go",
+        "web/src/features/editors.tsx",
+        "web/src/features/records.tsx",
+        "web/src/shared/api.ts"
+      ],
+      "status": "complete",
+      "response": {
+        "reviewed_paths": [
+          "docs/engineering/console-architecture.md",
+          "internal/relay/console_collection.go",
+          "internal/relay/console_reports.go",
+          "internal/relay/ledger_export.go",
+          "web/src/features/editors.tsx",
+          "web/src/features/records.tsx",
+          "web/src/shared/api.ts"
+        ],
+        "blockers": [],
+        "findings": [
+          {
+            "check": "module_responsibilities",
+            "change_ids": [
+              "C185",
+              "C187",
+              "C190",
+              "C201",
+              "C273",
+              "C283",
+              "C311",
+              "C327"
+            ],
+            "disposition": "new_or_extended",
+            "reason": "On main the call-detail export projection, predicate building and fee classification had no dedicated owning unit; the candidate introduces ledger_export.go as a self-declared single owning module for the export contract, SQL predicate, read model and fee finality rule, in the same package as the console HTTP adapters. It does not create a new Go package boundary and its cohesion rests only on file naming and a contract test, which the module_responsibilities check states does not establish isolation. This spreads business/query ownership rather than consolidating it at a real interface."
+          },
+          {
+            "check": "dependency_direction",
+            "change_ids": [
+              "C189",
+              "C190",
+              "C195",
+              "C197",
+              "C199",
+              "C273",
+              "C274",
+              "C284"
+            ],
+            "disposition": "new_or_extended",
+            "reason": "The new capability receives reportVisibility by embedding and directly calls reportVisibility.predicate(), the adapter's SQL predicate renderer, so the export read model depends on the console adapter's visibility SQL instead of an explicit visibility interface. On main this coupling did not exist as a separate capability; the candidate makes the export module dependent on adapter-owned SQL text, mixing policy/use-case ownership with protocol/SQL details."
+          },
+          {
+            "check": "business_rule_ownership",
+            "change_ids": [
+              "C219",
+              "C225",
+              "C247",
+              "C250",
+              "C341",
+              "C342",
+              "C334"
+            ],
+            "disposition": "new_or_extended",
+            "reason": "The fee finality classification rule (legacy pending precedence, rejected-not-charged, started/running pending) is relocated into ledger_export.go and applied by populating a fee_status column inside the query result maps. The rule now lives alongside a specific SQL read model in the console relay package rather than in the settlement/accounting capability that owns charge state. On main this classification was not present; the candidate places the business rule in an export read model, coupling the rule to one query projection."
+          },
+          {
+            "check": "necessary_abstractions",
+            "change_ids": [
+              "C201",
+              "C273",
+              "C315",
+              "C327"
+            ],
+            "disposition": "new_or_extended",
+            "reason": "A new requestLedgerExportScope type, requestLedgerExportResult type and requestLedgerExport function are added in the same package as the HTTP handler with no new package interface boundary; the handler in console_reports.go maps parameters into this scope and calls it directly. The abstraction layer claims a capability boundary but is a same-package helper rather than a constrained interface, so it does not own a present layer responsibility distinct from the adapter."
+          },
+          {
+            "check": "state_ownership",
+            "change_ids": [
+              "C109",
+              "C110",
+              "C111",
+              "C151",
+              "C152",
+              "C159"
+            ],
+            "disposition": "new_or_extended",
+            "reason": "Report visibility resolution is split: resolveReportVisibility returns a reportVisibility value that the handler then carries into the export scope, while the handler still builds the list predicate itself via visibility.predicate(). The export boundary now depends on a mutable-in-flow visibility object being threaded from the adapter into the new export capability, so the visibility state owner is ambiguous between the handler and ledger_export.go rather than a single explicit owner."
+          }
+        ],
+        "reviewer": {
+          "model": "deepseek-flash",
+          "usage": {
+            "prompt_tokens": 12788,
+            "completion_tokens": 769,
+            "total_tokens": 13557,
+            "prompt_tokens_details": {
+              "cached_tokens": 128
+            },
+            "prompt_cache_hit_tokens": 128,
+            "prompt_cache_miss_tokens": 12660
+          },
+          "duration_seconds": 7.56
+        }
+      }
+    }
+  ],
+  "model_response": {
+    "reviewed_paths": [
+      "docs/engineering/console-architecture.md",
+      "internal/relay/console_collection.go",
+      "internal/relay/console_reports.go",
+      "internal/relay/ledger_export.go",
+      "web/src/features/editors.tsx",
+      "web/src/features/records.tsx",
+      "web/src/shared/api.ts"
+    ],
+    "blockers": [],
+    "findings": [
+      {
+        "check": "module_responsibilities",
+        "change_ids": [
+          "C185",
+          "C187",
+          "C190",
+          "C201",
+          "C273",
+          "C283",
+          "C311",
+          "C327"
+        ],
+        "disposition": "new_or_extended",
+        "reason": "On main the call-detail export projection, predicate building and fee classification had no dedicated owning unit; the candidate introduces ledger_export.go as a self-declared single owning module for the export contract, SQL predicate, read model and fee finality rule, in the same package as the console HTTP adapters. It does not create a new Go package boundary and its cohesion rests only on file naming and a contract test, which the module_responsibilities check states does not establish isolation. This spreads business/query ownership rather than consolidating it at a real interface."
+      },
+      {
+        "check": "dependency_direction",
+        "change_ids": [
+          "C189",
+          "C190",
+          "C195",
+          "C197",
+          "C199",
+          "C273",
+          "C274",
+          "C284"
+        ],
+        "disposition": "new_or_extended",
+        "reason": "The new capability receives reportVisibility by embedding and directly calls reportVisibility.predicate(), the adapter's SQL predicate renderer, so the export read model depends on the console adapter's visibility SQL instead of an explicit visibility interface. On main this coupling did not exist as a separate capability; the candidate makes the export module dependent on adapter-owned SQL text, mixing policy/use-case ownership with protocol/SQL details."
+      },
+      {
+        "check": "business_rule_ownership",
+        "change_ids": [
+          "C219",
+          "C225",
+          "C247",
+          "C250",
+          "C341",
+          "C342",
+          "C334"
+        ],
+        "disposition": "new_or_extended",
+        "reason": "The fee finality classification rule (legacy pending precedence, rejected-not-charged, started/running pending) is relocated into ledger_export.go and applied by populating a fee_status column inside the query result maps. The rule now lives alongside a specific SQL read model in the console relay package rather than in the settlement/accounting capability that owns charge state. On main this classification was not present; the candidate places the business rule in an export read model, coupling the rule to one query projection."
+      },
+      {
+        "check": "necessary_abstractions",
+        "change_ids": [
+          "C201",
+          "C273",
+          "C315",
+          "C327"
+        ],
+        "disposition": "new_or_extended",
+        "reason": "A new requestLedgerExportScope type, requestLedgerExportResult type and requestLedgerExport function are added in the same package as the HTTP handler with no new package interface boundary; the handler in console_reports.go maps parameters into this scope and calls it directly. The abstraction layer claims a capability boundary but is a same-package helper rather than a constrained interface, so it does not own a present layer responsibility distinct from the adapter."
+      },
+      {
+        "check": "state_ownership",
+        "change_ids": [
+          "C109",
+          "C110",
+          "C111",
+          "C151",
+          "C152",
+          "C159"
+        ],
+        "disposition": "new_or_extended",
+        "reason": "Report visibility resolution is split: resolveReportVisibility returns a reportVisibility value that the handler then carries into the export scope, while the handler still builds the list predicate itself via visibility.predicate(). The export boundary now depends on a mutable-in-flow visibility object being threaded from the adapter into the new export capability, so the visibility state owner is ambiguous between the handler and ledger_export.go rather than a single explicit owner."
+      }
+    ],
+    "reviewer": {
+      "model": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 12788,
+        "completion_tokens": 769,
+        "total_tokens": 13557,
+        "prompt_tokens_details": {
+          "cached_tokens": 128
+        },
+        "prompt_cache_hit_tokens": 128,
+        "prompt_cache_miss_tokens": 12660
+      },
+      "duration_seconds": 7.56
+    }
+  }
+}

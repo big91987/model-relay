@@ -1,0 +1,144 @@
+{
+  "mode": "incremental",
+  "base_snapshot": "ea75b274f14ebfac52e024aa966396f0fbde40fcd086b5504d508178f7600beb",
+  "candidate_snapshot": "4c4a80fed98d1807d60c27e75f989bd5d0ae7c4730dadbec88c1fd629fb1d2cb",
+  "changed_paths": [
+    "docs/engineering/console-architecture.md",
+    "internal/relay/accounting.go",
+    "internal/relay/console_collection.go",
+    "internal/relay/console_reports.go",
+    "web/src/features/editors.tsx",
+    "web/src/features/records.tsx",
+    "web/src/shared/api.ts"
+  ],
+  "model_called": true,
+  "static_regressions": 0,
+  "findings": [
+    {
+      "kind": "model",
+      "disposition": "new_or_extended",
+      "finding": {
+        "check": "module_responsibilities",
+        "change_ids": [
+          "C27",
+          "C49",
+          "C128",
+          "C281"
+        ],
+        "disposition": "new_or_extended",
+        "reason": "The fee_status business rule (C21-C44) and the whole export read model (C120-C145) are placed in accounting.go under package relay, and console_reports.go (the HTTP handler) now calls requestLedgerExport and passes a requestLedgerExportScope built from visibility. Previously C272-C274 built the count and C308-C315 assembled export columns directly in the handler; now the ledger capability both owns the predicate (C86-C118) and is invoked by the handler with adapter-built scope. This collapses the report/ledger capability and the HTTP adapter responsibility into one package: the visibility type reportVisibility (C151-C155) lives in console_collection.go, while the export scope duplicates the same fields (C74-C84). The new rule/persistence code has no separate owning capability boundary, so a changed failure would require either duplicating the join and fee_status logic or coupling to the handler's package. The new or worsened problem is that a newly extracted ledger capability (C120) is owned inside the adapter file set and is only reachable from the console handler, so the capability's predicate and projection (C130-C135) are inseparable from the transport mapping in C281-C291.",
+        "evidence": [
+          {
+            "path": "internal/relay/accounting.go",
+            "line": "+func feeStatus(state string, admission bool, running, pending, legacyPending, feeReserved int64) string {"
+          },
+          {
+            "path": "internal/relay/accounting.go",
+            "line": "+func requestFeeStatus(value map[string]any) string {"
+          },
+          {
+            "path": "internal/relay/accounting.go",
+            "line": "+func requestLedgerExport(transaction *sql.Tx, scope requestLedgerExportScope, limit int) ([]map[string]any, int64, error) {"
+          },
+          {
+            "path": "internal/relay/console_reports.go",
+            "line": "+\t\tvalues, total, err := requestLedgerExport(transaction, requestLedgerExportScope{"
+          }
+        ]
+      }
+    }
+  ],
+  "model_batch_count": 1,
+  "model_batches": [
+    {
+      "paths": [
+        "docs/engineering/console-architecture.md",
+        "internal/relay/accounting.go",
+        "internal/relay/console_collection.go",
+        "internal/relay/console_reports.go",
+        "web/src/features/editors.tsx",
+        "web/src/features/records.tsx",
+        "web/src/shared/api.ts"
+      ],
+      "status": "complete",
+      "response": {
+        "reviewed_paths": [
+          "docs/engineering/console-architecture.md",
+          "internal/relay/accounting.go",
+          "internal/relay/console_collection.go",
+          "internal/relay/console_reports.go",
+          "web/src/features/editors.tsx",
+          "web/src/features/records.tsx",
+          "web/src/shared/api.ts"
+        ],
+        "blockers": [],
+        "findings": [
+          {
+            "check": "module_responsibilities",
+            "change_ids": [
+              "C27",
+              "C49",
+              "C128",
+              "C281"
+            ],
+            "disposition": "new_or_extended",
+            "reason": "The fee_status business rule (C21-C44) and the whole export read model (C120-C145) are placed in accounting.go under package relay, and console_reports.go (the HTTP handler) now calls requestLedgerExport and passes a requestLedgerExportScope built from visibility. Previously C272-C274 built the count and C308-C315 assembled export columns directly in the handler; now the ledger capability both owns the predicate (C86-C118) and is invoked by the handler with adapter-built scope. This collapses the report/ledger capability and the HTTP adapter responsibility into one package: the visibility type reportVisibility (C151-C155) lives in console_collection.go, while the export scope duplicates the same fields (C74-C84). The new rule/persistence code has no separate owning capability boundary, so a changed failure would require either duplicating the join and fee_status logic or coupling to the handler's package. The new or worsened problem is that a newly extracted ledger capability (C120) is owned inside the adapter file set and is only reachable from the console handler, so the capability's predicate and projection (C130-C135) are inseparable from the transport mapping in C281-C291."
+          }
+        ],
+        "reviewer": {
+          "model": "deepseek-flash",
+          "usage": {
+            "prompt_tokens": 12263,
+            "completion_tokens": 367,
+            "total_tokens": 12630,
+            "prompt_tokens_details": {
+              "cached_tokens": 128
+            },
+            "prompt_cache_hit_tokens": 128,
+            "prompt_cache_miss_tokens": 12135
+          },
+          "duration_seconds": 2.815
+        }
+      }
+    }
+  ],
+  "model_response": {
+    "reviewed_paths": [
+      "docs/engineering/console-architecture.md",
+      "internal/relay/accounting.go",
+      "internal/relay/console_collection.go",
+      "internal/relay/console_reports.go",
+      "web/src/features/editors.tsx",
+      "web/src/features/records.tsx",
+      "web/src/shared/api.ts"
+    ],
+    "blockers": [],
+    "findings": [
+      {
+        "check": "module_responsibilities",
+        "change_ids": [
+          "C27",
+          "C49",
+          "C128",
+          "C281"
+        ],
+        "disposition": "new_or_extended",
+        "reason": "The fee_status business rule (C21-C44) and the whole export read model (C120-C145) are placed in accounting.go under package relay, and console_reports.go (the HTTP handler) now calls requestLedgerExport and passes a requestLedgerExportScope built from visibility. Previously C272-C274 built the count and C308-C315 assembled export columns directly in the handler; now the ledger capability both owns the predicate (C86-C118) and is invoked by the handler with adapter-built scope. This collapses the report/ledger capability and the HTTP adapter responsibility into one package: the visibility type reportVisibility (C151-C155) lives in console_collection.go, while the export scope duplicates the same fields (C74-C84). The new rule/persistence code has no separate owning capability boundary, so a changed failure would require either duplicating the join and fee_status logic or coupling to the handler's package. The new or worsened problem is that a newly extracted ledger capability (C120) is owned inside the adapter file set and is only reachable from the console handler, so the capability's predicate and projection (C130-C135) are inseparable from the transport mapping in C281-C291."
+      }
+    ],
+    "reviewer": {
+      "model": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 12263,
+        "completion_tokens": 367,
+        "total_tokens": 12630,
+        "prompt_tokens_details": {
+          "cached_tokens": 128
+        },
+        "prompt_cache_hit_tokens": 128,
+        "prompt_cache_miss_tokens": 12135
+      },
+      "duration_seconds": 2.815
+    }
+  }
+}

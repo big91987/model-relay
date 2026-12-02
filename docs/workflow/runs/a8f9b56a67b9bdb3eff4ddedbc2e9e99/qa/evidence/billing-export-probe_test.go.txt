@@ -1,0 +1,78 @@
+package relay
+
+import (
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+)
+
+// TestQABillingExportProbe is an acceptance probe, not a product test. It
+// builds a controlled tenant ledger whose charge_entries.id and
+// bill_corrections.id start with '-' and prints the bytes of both the billing
+// export and the request-detail export. Running the same probe against the
+// baseline and candidate trees lets QA compare behavior byte for byte.
+func TestQABillingExportProbe(test *testing.T) {
+	fixture := governedInstallation(test, false)
+	db := fixture.store.DB
+	mustExec := func(query string, arguments ...any) {
+		test.Helper()
+		if _, err := db.Exec(query, arguments...); err != nil {
+			test.Fatalf("qa probe fixture: %v", err)
+		}
+	}
+
+	// A second controlled key whose id starts with '-' so the detail export
+	// exercises the key_id exemption.
+	mustExec("INSERT INTO app_keys(id,name,digest,hint,enabled,created) VALUES(?,?,?,?,1,?)", "-qa-key-id", "qa controlled key", []byte("qa-controlled-digest-163"), "-qa-hint", "2026-09-30T23:00:00Z")
+	mustExec("INSERT INTO key_controls(key_id,tenant_id,application,expires,revoked,revision,legacy) VALUES(?,?,?,NULL,0,1,0)", "-qa-key-id", fixture.tenant, "qa")
+	mustExec("INSERT INTO key_generations(id,key_id,digest,hint,created,expires,retired) VALUES(?,?,?,?,?,NULL,0)", "-qa-key-generation", "-qa-key-id", []byte("qa-controlled-generation-digest-163"), "-qa-hint", "2026-09-30T23:00:00Z")
+
+	// Billing export fixture: request_id begins with '=' to prove the
+	// request_id column keeps its formula neutralization; charge id and
+	// correction id begin with '-' which is legal base64url.
+	mustExec("INSERT INTO requests(id,time,key_id,alias,model,stream,revision,state,error_code,upstream_status,duration_ms,prompt_tokens,completion_tokens,total_tokens) VALUES(?,?,?,?,?,0,1,?, '', 200,10,3,4,7)", "=qa-formula-request", "2026-09-30T23:59:00Z", "-qa-key-id", "-A1", "governed", "success")
+	mustExec("INSERT INTO admissions(request_id,tenant_id,key_id,period,minute,accepted,running,tokens_reserved,fee_reserved,pending,revision) VALUES(?,?,?,?,?,?,?,0,0,0,1)", "=qa-formula-request", fixture.tenant, "-qa-key-id", "2026-09", "2026-09-30T2359", "2026-09-30T23:59:00Z", 0)
+	mustExec("INSERT INTO charge_entries(id,request_id,ordinal,revision,period,input_tokens,output_tokens,cost,fee,reason,evidence) VALUES(?,?,1,1,?,3,4,44,14,'controlled','controlled')", "-qa-charge-entry", "=qa-formula-request", "2026-09")
+	mustExec("INSERT INTO charge_entries(id,request_id,ordinal,revision,period,input_tokens,output_tokens,cost,fee,reason,evidence) VALUES(?,?,2,1,?,3,4,1,1,'controlled','controlled')", "qa-plain-charge", "=qa-formula-request", "2026-09")
+	mustExec("INSERT INTO bills(id,tenant_id,period,original_cost,original_fee,closed) VALUES(?,?,?,?,?,?)", "-qa-bill-id", fixture.tenant, "2026-09", 45, 15, "2026-10-02T00:00:00Z")
+	mustExec("INSERT INTO bill_corrections(id,bill_id,period,amount,reason,actor,created) VALUES(?,?,?,?,?,?,?)", "-qa-correction-id", "-qa-bill-id", "2026-09", -10, "controlled credit", "platform-admin", "2026-10-02T00:00:00Z")
+
+	// Detail export fixture: request id and key id start with '-', alias is
+	// operator text with a dangerous prefix.
+	mustExec("INSERT INTO requests(id,time,key_id,alias,model,stream,revision,state,error_code,upstream_status,duration_ms,prompt_tokens,completion_tokens,total_tokens) VALUES(?,?,?,?,?,0,1,?, '', 200,10,3,4,7)", "-qa-leading-request", "2026-09-30T23:58:00Z", "-qa-key-id", "-A1", "governed", "success")
+	mustExec("INSERT INTO admissions(request_id,tenant_id,key_id,period,minute,accepted,running,tokens_reserved,fee_reserved,pending,revision) VALUES(?,?,?,?,?,?,?,0,0,0,1)", "-qa-leading-request", fixture.tenant, "-qa-key-id", "2026-09", "2026-09-30T2358", "2026-09-30T23:58:00Z", 0)
+	mustExec("INSERT INTO charge_entries(id,request_id,ordinal,revision,period,input_tokens,output_tokens,cost,fee,reason,evidence) VALUES(?,?,1,1,?,3,4,10,5,'controlled','controlled')", "-qa-detail-charge", "-qa-leading-request", "2026-09")
+
+	fmt.Println("PROBE_INPUTS charge_id=-qa-charge-entry correction_id=-qa-correction-id bill_id=-qa-bill-id bill_request_id==qa-formula-request detail_id=-qa-leading-request detail_key=-qa-key-id detail_alias=-A1")
+
+	status, header, body := qaProbeRaw(test, &fixture.admin, "GET", "bills/-qa-bill-id/export?tenant="+fixture.tenant)
+	fmt.Printf("PROBE_BILL_STATUS %d\n", status)
+	fmt.Printf("PROBE_BILL_CONTENT_TYPE %q\n", header.Get("Content-Type"))
+	fmt.Printf("PROBE_BILL_DISPOSITION %q\n", header.Get("Content-Disposition"))
+	for _, line := range strings.Split(strings.TrimSuffix(body, "\n"), "\n") {
+		fmt.Printf("PROBE_BILL_LINE %q\n", line)
+	}
+
+	status, header, body = qaProbeRaw(test, &fixture.admin, "GET", "workspace/requests/export?tenant="+fixture.tenant+"&request_id=-qa-leading-request")
+	fmt.Printf("PROBE_DETAIL_STATUS %d\n", status)
+	fmt.Printf("PROBE_DETAIL_CONTENT_TYPE %q\n", header.Get("Content-Type"))
+	fmt.Printf("PROBE_DETAIL_DISPOSITION %q\n", header.Get("Content-Disposition"))
+	for _, line := range strings.Split(strings.TrimSuffix(body, "\n"), "\n") {
+		fmt.Printf("PROBE_DETAIL_LINE %q\n", line)
+	}
+}
+
+func qaProbeRaw(test *testing.T, client *consoleClient, method, path string) (int, http.Header, string) {
+	test.Helper()
+	request := httptest.NewRequest(method, "http://"+client.server.Config.Authority+"/admin/api/"+path, nil)
+	request.Header.Set("Origin", "http://"+client.server.Config.Authority)
+	request.Header.Set("X-CSRF-Token", client.csrf)
+	if client.cookie != nil {
+		request.AddCookie(client.cookie)
+	}
+	writer := httptest.NewRecorder()
+	client.server.ServeHTTP(writer, request)
+	return writer.Code, writer.Result().Header, writer.Body.String()
+}
