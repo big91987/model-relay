@@ -15,45 +15,72 @@ export function RecordsPage() {
   });
   const canAudit = c.user.platform || c.role() === 'administrator';
   return (
-    <AsyncBody state={state}>
-      {({ report }) => (
-        <section>
-          <FilterForm />
-          <p>Token总量为原始上游响应，未知保持未知；已确认计费Token累计全部尝试及核对差额，待确认不视为零用量。</p>
-          {canAudit ? (
-            <ActionButton label="管理审计" onClick={async () => {
-              const audit = await c.api.request(c.scoped('audit'));
-              c.detail('人员与配置审计（最近100条）', <FactTree value={audit} />);
-            }} />
-          ) : null}
-          <DataTable
-            columns={[
-              col('时间', 'time'),
-              col('Request ID', 'id'),
-              col('公共模型', 'alias'),
-              col('状态', 'state'),
-              col('Token总量', 'total_tokens'),
-              { label: '已确认计费Token（输入 / 输出）', render: row => `${row.confirmed_input_tokens} / ${row.confirmed_output_tokens}` },
-              col('已确认租户费', 'fee_micro_usd', value => money(value)),
-              col('已确认供应商成本', 'cost_micro_usd', value => money(value)),
-              col('耗时ms', 'duration_ms'),
-              col('待确认', 'pending'),
-              {
-                label: '操作',
-                render: row => (
-                  <ActionButton label="详情 / 核对" onClick={() => requestDetail(c, row.id)} />
-                ),
-              },
-            ]}
-            values={report.items ?? report.data ?? []}
-          />
-          <div className="toolbar">
-            <button type="button" disabled={c.pageNumber <= 1} onClick={() => c.setPageNumber(c.pageNumber - 1)}>上一页</button>
-            <span>{`第${c.pageNumber}页 · ${report.total}条`}</span>
-            <button type="button" disabled={c.pageNumber * report.page_size >= report.total} onClick={() => c.setPageNumber(c.pageNumber + 1)}>下一页</button>
-          </div>
-        </section>
-      )}
-    </AsyncBody>
+    <section>
+      {/* The filter form lives outside AsyncBody on purpose: when a read fails
+          (for example an invalid time filter returns a readable 400), AsyncBody
+          replaces only the result area with the error and retry action. Keeping
+          the form editable lets the user correct the value and submit again;
+          stale rows stay withheld because they are rendered inside AsyncBody. */}
+      <FilterForm />
+      <AsyncBody state={state}>
+        {({ report }) => (
+          <>
+            <p>Token总量为原始上游响应，未知保持未知；已确认计费Token累计全部尝试及核对差额，待确认不视为零用量。</p>
+            {canAudit ? (
+              <ActionButton label="管理审计" onClick={async () => {
+                const audit = await c.api.request(c.scoped('audit'));
+                c.detail('人员与配置审计（最近100条）', <FactTree value={audit} />);
+              }} />
+            ) : null}
+            <RecordsTable report={report} />
+            <div className="toolbar">
+              <button type="button" disabled={c.pageNumber <= 1} onClick={() => c.setPageNumber(c.pageNumber - 1)}>上一页</button>
+              <span>{`第${c.pageNumber}页 · ${report.total}条`}</span>
+              <button type="button" disabled={c.pageNumber * report.page_size >= report.total} onClick={() => c.setPageNumber(c.pageNumber + 1)}>下一页</button>
+            </div>
+          </>
+        )}
+      </AsyncBody>
+    </section>
+  );
+}
+
+// The zero-result copy must follow the active filters, judged by the
+// server-side total (not the current page length, so a sparse tail page never
+// reads as "no data"). An exact Request ID miss gets its own explanation;
+// other filter combinations get a generic one; an unfiltered empty scope keeps
+// the shared default copy.
+function RecordsTable({ report }: { report: any }) {
+  const c = useConsole();
+  const active = Object.entries(c.filters).filter(([, value]) => value.trim() !== '');
+  let empty: string | undefined;
+  if (report.total === 0 && active.length > 0) {
+    empty = active.length === 1 && active[0][0] === 'request_id'
+      ? '未找到该 Request ID 对应的请求，请确认 ID 完整无误'
+      : '当前筛选条件下无匹配请求，请调整或清空筛选后重试';
+  }
+  return (
+    <DataTable
+      empty={empty}
+      columns={[
+        col('时间', 'time'),
+        col('Request ID', 'id'),
+        col('公共模型', 'alias'),
+        col('状态', 'state'),
+        col('Token总量', 'total_tokens'),
+        { label: '已确认计费Token（输入 / 输出）', render: row => `${row.confirmed_input_tokens} / ${row.confirmed_output_tokens}` },
+        col('已确认租户费', 'fee_micro_usd', value => money(value)),
+        col('已确认供应商成本', 'cost_micro_usd', value => money(value)),
+        col('耗时ms', 'duration_ms'),
+        col('待确认', 'pending'),
+        {
+          label: '操作',
+          render: row => (
+            <ActionButton label="详情 / 核对" onClick={() => requestDetail(c, row.id)} />
+          ),
+        },
+      ]}
+      values={report.items ?? report.data ?? []}
+    />
   );
 }

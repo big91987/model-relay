@@ -50,14 +50,18 @@ func (server *Server) consoleReports(writer http.ResponseWriter, request *http.R
 		reply(writer, 200, map[string]any{"items": values, "page_size": 100, "more_requires_filter": len(values) == 100})
 		return
 	}
+	// Filter values are operator-pasted text: surrounding whitespace must not
+	// turn an exact query into a silent zero-row result. A value that trims to
+	// empty means "filter not filled in". The detail route below keeps its raw
+	// path segment because the UI passes back server-issued identifiers.
 	for _, filter := range []struct{ parameter, column string }{{"model", "r.alias"}, {"key", "r.key_id"}, {"state", "r.state"}, {"request_id", "r.id"}} {
-		if value := request.URL.Query().Get(filter.parameter); value != "" {
+		if value := strings.TrimSpace(request.URL.Query().Get(filter.parameter)); value != "" {
 			where += " AND " + filter.column + "=?"
 			args = append(args, value)
 		}
 	}
 	for _, filter := range []struct{ parameter, operator string }{{"from", ">="}, {"to", "<="}} {
-		if value := request.URL.Query().Get(filter.parameter); value != "" {
+		if value := strings.TrimSpace(request.URL.Query().Get(filter.parameter)); value != "" {
 			if _, err := time.Parse(time.RFC3339Nano, value); err != nil {
 				failure(writer, 400, "invalid_time_filter", "")
 				return

@@ -115,7 +115,10 @@ function Rows({ columns, values }: { columns: Column[]; values: any[] }) {
 // DataTable keeps the existing table semantics: a client search over the
 // current list, groups of 25 rows, and a focusable horizontally scrollable
 // container. Search never invents rows that the server did not return.
-export function DataTable({ columns, values, filtered = false }: { columns: Column[]; values: any[]; filtered?: boolean }) {
+// `empty` lets a page explain a server-side zero match (for example an exact
+// Request ID query); when it is omitted the default copy is unchanged, and a
+// miss of the in-table client search keeps that default copy as before.
+export function DataTable({ columns, values, filtered = false, empty = '当前范围暂无数据' }: { columns: Column[]; values: any[]; filtered?: boolean; empty?: string }) {
   const [query, setQuery] = useState('');
   const [group, setGroup] = useState(1);
   if (!filtered && values.length) {
@@ -137,7 +140,7 @@ export function DataTable({ columns, values, filtered = false }: { columns: Colu
       </div>
     );
   }
-  if (!values.length) return <div className="empty">当前范围暂无数据</div>;
+  if (!values.length) return <div className="empty">{empty}</div>;
   if (values.length > 25) {
     const pages = Math.max(1, Math.ceil(values.length / 25));
     const current = Math.min(group, pages);
@@ -336,7 +339,13 @@ export function FilterForm() {
       className="filters"
       onSubmit={event => {
         event.preventDefault();
-        console.setFilters(values);
+        // Pasted filter values must not carry surrounding whitespace into an
+        // exact match; a value that trims to empty counts as "not filled in".
+        // Programmatic navigation writes console.filters directly and does not
+        // go through this submit point.
+        const trimmed: Record<string, string> = {};
+        for (const [name, value] of Object.entries(values)) trimmed[name] = value.trim();
+        console.setFilters(trimmed);
       }}
     >
       {fields.map(([name, label]) => (
