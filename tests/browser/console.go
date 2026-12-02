@@ -192,7 +192,16 @@ func consoleJourneyAtWidth(width int) error {
 		}
 		if request.Method == "GET" && request.URL.Path == "/v1/models" {
 			writer.Header().Set("Content-Type", "application/json")
-			fmt.Fprint(writer, `{"object":"list","data":[{"id":"controlled-model","object":"model"}]}`)
+			// A controlled listing for the import journey: an already-routed
+			// model (dedupe), a long but legal alias, legal `._-` characters,
+			// and a remote ID whose default alias needs editing. This fixture is
+			// an isolated test upstream, not a real supplier.
+			fmt.Fprint(writer, `{"object":"list","data":[
+				{"id":"controlled-model","object":"model"},
+				{"id":"controlled-embedding-very-long-name-abcdefghijklmnopqrstuvwxyz-0123456789-ABCDEFGHIJKLMNOPQRSTUVWXYZ","object":"model"},
+				{"id":"controlled.embedding_v2-alpha","object":"model"},
+				{"id":"vendor/model:beta-1","object":"model"}
+			]}`)
 			return
 		}
 		// Controlled MiniMax v2 video surface. The artifact link is signed and

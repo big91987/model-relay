@@ -1,0 +1,135 @@
+# QA targeted Go acceptance tests — candidate working_tree_sha256 d26c62624654ad0e2e30b49519e79b554445fa9c1be21d0c44c1513ffc97e599
+# run 17212d738ff61ecc5b0118030a33d76b node qa execution 21
+# date: 2026-12-02T03:03:40Z
+
+$ go test -count=1 -timeout=300s -run "TestUpstreamModelImport(WritesSelectedKind|RejectsUnsupportedKindWithoutWrites|BatchLimitIdempotentReplayAndGrants|LeavesGrantRowsUntouched)|TestVideoFreshInstallAndKindGates|TestEmbeddingsRejectsInProcess" ./internal/relay -v
+=== RUN   TestEmbeddingsRejectsInProcess
+=== PAUSE TestEmbeddingsRejectsInProcess
+=== RUN   TestUpstreamModelImportBatchLimitIdempotentReplayAndGrants
+=== PAUSE TestUpstreamModelImportBatchLimitIdempotentReplayAndGrants
+=== RUN   TestUpstreamModelImportWritesSelectedKind
+=== PAUSE TestUpstreamModelImportWritesSelectedKind
+=== RUN   TestUpstreamModelImportRejectsUnsupportedKindWithoutWrites
+=== PAUSE TestUpstreamModelImportRejectsUnsupportedKindWithoutWrites
+=== RUN   TestUpstreamModelImportLeavesGrantRowsUntouched
+=== PAUSE TestUpstreamModelImportLeavesGrantRowsUntouched
+=== RUN   TestVideoFreshInstallAndKindGates
+=== PAUSE TestVideoFreshInstallAndKindGates
+=== CONT  TestEmbeddingsRejectsInProcess
+=== CONT  TestUpstreamModelImportRejectsUnsupportedKindWithoutWrites
+=== CONT  TestUpstreamModelImportWritesSelectedKind
+=== CONT  TestVideoFreshInstallAndKindGates
+=== RUN   TestUpstreamModelImportRejectsUnsupportedKindWithoutWrites/invalid-and-unsupported-values
+=== PAUSE TestUpstreamModelImportRejectsUnsupportedKindWithoutWrites/invalid-and-unsupported-values
+=== RUN   TestUpstreamModelImportRejectsUnsupportedKindWithoutWrites/schema-without-kind-column
+=== PAUSE TestUpstreamModelImportRejectsUnsupportedKindWithoutWrites/schema-without-kind-column
+=== CONT  TestUpstreamModelImportRejectsUnsupportedKindWithoutWrites/invalid-and-unsupported-values
+=== CONT  TestUpstreamModelImportBatchLimitIdempotentReplayAndGrants
+=== CONT  TestUpstreamModelImportLeavesGrantRowsUntouched
+=== CONT  TestUpstreamModelImportRejectsUnsupportedKindWithoutWrites/schema-without-kind-column
+=== RUN   TestEmbeddingsRejectsInProcess/bad_json
+=== RUN   TestEmbeddingsRejectsInProcess/missing_model
+=== RUN   TestEmbeddingsRejectsInProcess/missing_input
+=== RUN   TestEmbeddingsRejectsInProcess/empty_string_input
+=== RUN   TestEmbeddingsRejectsInProcess/empty_array_input
+=== RUN   TestEmbeddingsRejectsInProcess/non_string_element
+=== RUN   TestEmbeddingsRejectsInProcess/token_array
+=== RUN   TestEmbeddingsRejectsInProcess/null_input
+=== RUN   TestEmbeddingsRejectsInProcess/dimensions_zero
+=== RUN   TestEmbeddingsRejectsInProcess/encoding_base64
+--- PASS: TestUpstreamModelImportLeavesGrantRowsUntouched (0.56s)
+=== RUN   TestEmbeddingsRejectsInProcess/user_number
+=== RUN   TestEmbeddingsRejectsInProcess/chat_only_field
+=== RUN   TestEmbeddingsRejectsInProcess/stream_field
+--- PASS: TestVideoFreshInstallAndKindGates (0.56s)
+--- PASS: TestEmbeddingsRejectsInProcess (0.57s)
+    --- PASS: TestEmbeddingsRejectsInProcess/bad_json (0.00s)
+    --- PASS: TestEmbeddingsRejectsInProcess/missing_model (0.00s)
+    --- PASS: TestEmbeddingsRejectsInProcess/missing_input (0.00s)
+    --- PASS: TestEmbeddingsRejectsInProcess/empty_string_input (0.00s)
+    --- PASS: TestEmbeddingsRejectsInProcess/empty_array_input (0.00s)
+    --- PASS: TestEmbeddingsRejectsInProcess/non_string_element (0.00s)
+    --- PASS: TestEmbeddingsRejectsInProcess/token_array (0.00s)
+    --- PASS: TestEmbeddingsRejectsInProcess/null_input (0.00s)
+    --- PASS: TestEmbeddingsRejectsInProcess/dimensions_zero (0.00s)
+    --- PASS: TestEmbeddingsRejectsInProcess/encoding_base64 (0.00s)
+    --- PASS: TestEmbeddingsRejectsInProcess/user_number (0.00s)
+    --- PASS: TestEmbeddingsRejectsInProcess/chat_only_field (0.00s)
+    --- PASS: TestEmbeddingsRejectsInProcess/stream_field (0.00s)
+--- PASS: TestUpstreamModelImportRejectsUnsupportedKindWithoutWrites (0.00s)
+    --- PASS: TestUpstreamModelImportRejectsUnsupportedKindWithoutWrites/schema-without-kind-column (0.56s)
+    --- PASS: TestUpstreamModelImportRejectsUnsupportedKindWithoutWrites/invalid-and-unsupported-values (0.57s)
+--- PASS: TestUpstreamModelImportWritesSelectedKind (0.57s)
+--- PASS: TestUpstreamModelImportBatchLimitIdempotentReplayAndGrants (0.59s)
+PASS
+ok  	model-relay/internal/relay	1.135s
+exit=0
+
+$ go test -count=1 -timeout=300s -run "TestUpstreamModelsRead(ReturnsSortedListTransiently|GuardsAndSuffixRouting|FailureTaxonomyPreservesState)|TestUpstreamModelImport(DedupAliasConflictAndPartialFailure|RequiresPlatformSession|RunsWhileReadHoldsReentryGuard)" ./internal/relay -v
+=== RUN   TestUpstreamModelsReadReturnsSortedListTransiently
+=== PAUSE TestUpstreamModelsReadReturnsSortedListTransiently
+=== RUN   TestUpstreamModelsReadGuardsAndSuffixRouting
+=== PAUSE TestUpstreamModelsReadGuardsAndSuffixRouting
+=== RUN   TestUpstreamModelsReadFailureTaxonomyPreservesState
+=== PAUSE TestUpstreamModelsReadFailureTaxonomyPreservesState
+=== RUN   TestUpstreamModelImportDedupAliasConflictAndPartialFailure
+=== PAUSE TestUpstreamModelImportDedupAliasConflictAndPartialFailure
+=== RUN   TestUpstreamModelImportRequiresPlatformSession
+=== PAUSE TestUpstreamModelImportRequiresPlatformSession
+=== RUN   TestUpstreamModelImportRunsWhileReadHoldsReentryGuard
+=== PAUSE TestUpstreamModelImportRunsWhileReadHoldsReentryGuard
+=== CONT  TestUpstreamModelsReadReturnsSortedListTransiently
+=== CONT  TestUpstreamModelImportDedupAliasConflictAndPartialFailure
+=== CONT  TestUpstreamModelImportRunsWhileReadHoldsReentryGuard
+=== CONT  TestUpstreamModelImportRequiresPlatformSession
+=== CONT  TestUpstreamModelsReadFailureTaxonomyPreservesState
+=== RUN   TestUpstreamModelsReadFailureTaxonomyPreservesState/connection
+=== PAUSE TestUpstreamModelsReadFailureTaxonomyPreservesState/connection
+=== RUN   TestUpstreamModelsReadFailureTaxonomyPreservesState/rejected401
+=== PAUSE TestUpstreamModelsReadFailureTaxonomyPreservesState/rejected401
+=== RUN   TestUpstreamModelsReadFailureTaxonomyPreservesState/rejected403
+=== PAUSE TestUpstreamModelsReadFailureTaxonomyPreservesState/rejected403
+=== RUN   TestUpstreamModelsReadFailureTaxonomyPreservesState/http500
+=== CONT  TestUpstreamModelsReadGuardsAndSuffixRouting
+=== PAUSE TestUpstreamModelsReadFailureTaxonomyPreservesState/http500
+=== RUN   TestUpstreamModelsReadFailureTaxonomyPreservesState/protocol-shape
+=== PAUSE TestUpstreamModelsReadFailureTaxonomyPreservesState/protocol-shape
+=== RUN   TestUpstreamModelsReadFailureTaxonomyPreservesState/protocol-json
+=== PAUSE TestUpstreamModelsReadFailureTaxonomyPreservesState/protocol-json
+=== RUN   TestUpstreamModelsReadFailureTaxonomyPreservesState/protocol-type
+=== PAUSE TestUpstreamModelsReadFailureTaxonomyPreservesState/protocol-type
+=== RUN   TestUpstreamModelsReadFailureTaxonomyPreservesState/protocol-empty-id
+=== PAUSE TestUpstreamModelsReadFailureTaxonomyPreservesState/protocol-empty-id
+=== RUN   TestUpstreamModelsReadFailureTaxonomyPreservesState/protocol-oversize
+=== PAUSE TestUpstreamModelsReadFailureTaxonomyPreservesState/protocol-oversize
+=== RUN   TestUpstreamModelsReadFailureTaxonomyPreservesState/timeout
+=== PAUSE TestUpstreamModelsReadFailureTaxonomyPreservesState/timeout
+=== CONT  TestUpstreamModelsReadFailureTaxonomyPreservesState/connection
+=== CONT  TestUpstreamModelsReadFailureTaxonomyPreservesState/protocol-json
+=== CONT  TestUpstreamModelsReadFailureTaxonomyPreservesState/http500
+=== CONT  TestUpstreamModelsReadFailureTaxonomyPreservesState/protocol-oversize
+=== CONT  TestUpstreamModelsReadFailureTaxonomyPreservesState/timeout
+=== CONT  TestUpstreamModelsReadFailureTaxonomyPreservesState/protocol-empty-id
+=== CONT  TestUpstreamModelsReadFailureTaxonomyPreservesState/protocol-type
+=== CONT  TestUpstreamModelsReadFailureTaxonomyPreservesState/rejected403
+=== CONT  TestUpstreamModelsReadFailureTaxonomyPreservesState/rejected401
+--- PASS: TestUpstreamModelsReadReturnsSortedListTransiently (0.50s)
+=== CONT  TestUpstreamModelsReadFailureTaxonomyPreservesState/protocol-shape
+--- PASS: TestUpstreamModelImportRunsWhileReadHoldsReentryGuard (0.51s)
+--- PASS: TestUpstreamModelImportDedupAliasConflictAndPartialFailure (0.57s)
+--- PASS: TestUpstreamModelsReadGuardsAndSuffixRouting (0.57s)
+--- PASS: TestUpstreamModelImportRequiresPlatformSession (1.08s)
+--- PASS: TestUpstreamModelsReadFailureTaxonomyPreservesState (0.00s)
+    --- PASS: TestUpstreamModelsReadFailureTaxonomyPreservesState/rejected403 (0.57s)
+    --- PASS: TestUpstreamModelsReadFailureTaxonomyPreservesState/protocol-type (0.67s)
+    --- PASS: TestUpstreamModelsReadFailureTaxonomyPreservesState/http500 (0.76s)
+    --- PASS: TestUpstreamModelsReadFailureTaxonomyPreservesState/protocol-json (0.83s)
+    --- PASS: TestUpstreamModelsReadFailureTaxonomyPreservesState/connection (0.83s)
+    --- PASS: TestUpstreamModelsReadFailureTaxonomyPreservesState/protocol-oversize (0.84s)
+    --- PASS: TestUpstreamModelsReadFailureTaxonomyPreservesState/protocol-empty-id (0.84s)
+    --- PASS: TestUpstreamModelsReadFailureTaxonomyPreservesState/rejected401 (0.84s)
+    --- PASS: TestUpstreamModelsReadFailureTaxonomyPreservesState/protocol-shape (0.48s)
+    --- PASS: TestUpstreamModelsReadFailureTaxonomyPreservesState/timeout (10.57s)
+PASS
+ok  	model-relay/internal/relay	11.054s
+exit=0

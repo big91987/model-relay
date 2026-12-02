@@ -1,0 +1,26 @@
+# QA supplementary probe: AC-6 / AC-11 import -> grant -> gateway chain
+# Temporary Go test fixture, removed after the run; it is not product source and was not committed.
+# Command: GOCACHE=<temporary-dir> go test -race -count=1 -v -timeout 300s -run '^TestQAImportGrantGatewayChain$' ./internal/relay
+# Environment: local TCP bind is denied in this sandbox (EPERM); the production handler is driven through ServeHTTP
+# with real HTTP request objects, and the isolated controlled upstream is a real http.Handler. No external upstream.
+# Candidate working_tree_sha256 before and after: d26c62624654ad0e2e30b49519e79b554445fa9c1be21d0c44c1513ffc97e599
+# Controlled fixture only (explicitly not a real supplier); no credential or key value is printed.
+
+=== RUN   TestQAImportGrantGatewayChain
+    qa_import_grant_gateway_probe_test.go:141: READ source=isolated-controlled ids=[chat-remote embed-remote video-remote] private_credential_used=true
+    qa_import_grant_gateway_probe_test.go:148: IMPORT kind=chat remote=chat-remote alias=imported-chat status=imported
+    qa_import_grant_gateway_probe_test.go:148: IMPORT kind=embeddings remote=embed-remote alias=imported-embed status=imported
+    qa_import_grant_gateway_probe_test.go:148: IMPORT kind=video remote=video-remote alias=imported-video status=imported
+    qa_import_grant_gateway_probe_test.go:162: IMPORT_GRANTS rows_before=0 rows_after=0 (no implicit authorization)
+    qa_import_grant_gateway_probe_test.go:192: UNAUTHORIZED catalog=0 v1_models=0 chat=403/model_forbidden embeddings=403/model_forbidden upstream_chat=0 upstream_embeddings=0
+    qa_import_grant_gateway_probe_test.go:221: GRANTED tenant_aliases=3 key_aliases=3 v1_models=[imported-chat imported-embed imported-video]
+    qa_import_grant_gateway_probe_test.go:229: CALL chat status=200 remote_model=chat-remote upstream_hits=1
+    qa_import_grant_gateway_probe_test.go:234: CALL embeddings status=200 remote_model=embed-remote upstream_hits=1
+    qa_import_grant_gateway_probe_test.go:244: MISMATCH /v1/embeddings model=imported-chat status=400 code=model_not_embeddings
+    qa_import_grant_gateway_probe_test.go:244: MISMATCH /v1/chat/completions model=imported-embed status=400 code=model_not_chat
+    qa_import_grant_gateway_probe_test.go:244: MISMATCH /v1/chat/completions model=imported-video status=400 code=model_not_chat
+    qa_import_grant_gateway_probe_test.go:244: MISMATCH /v1/embeddings model=imported-video status=400 code=model_not_embeddings
+    qa_import_grant_gateway_probe_test.go:262: MISMATCH_NO_UPSTREAM chat_hits=1 embeddings_hits=1 unexpected=0 grants_unchanged=true
+--- PASS: TestQAImportGrantGatewayChain (2.57s)
+PASS
+ok  	model-relay/internal/relay	4.187s
