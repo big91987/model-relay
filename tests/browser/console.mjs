@@ -3,7 +3,7 @@ import {mkdir,readFile,writeFile} from 'node:fs/promises';
 import {createHash} from 'node:crypto';
 import zlib from 'node:zlib';
 import {chromium} from 'playwright';
-import {consoleFaults} from './console-faults.mjs';
+import {consoleFaults,upstreamDispatches} from './console-faults.mjs';
 const origin=process.env.RELAY_CONSOLE_ORIGIN;
 const selectedWidth=Number(process.env.RELAY_CONSOLE_WIDTH||0);
 const consoleWidths=[1280,1440,390];
@@ -317,6 +317,24 @@ async function noDownload(page,action) {
   await action();
   return settled;
 }
+// 读取服务端权威的在途计数。先校验响应形状，使服务端返回错误体或字段丢失时
+// 抛出可归因的受控错误，而不是深层的 TypeError 丢掉最后观察值。
+async function keyConcurrencyLimits(page,tenant,keyID) {
+  return page.evaluate(async({tenant,keyID})=>{
+    const response=await fetch(`/admin/api/tenants/${encodeURIComponent(tenant)}/keys/${encodeURIComponent(keyID)}/limits`,{credentials:'same-origin'});
+    if(!response.ok)throw new Error('controlled key limits '+response.status);
+    const value=await response.json();
+    if(!value||typeof value.limits!=='object'||value.limits===null||typeof value.usage!=='object'||value.usage===null||typeof value.usage.concurrency!=='number')throw new Error('controlled key limits payload shape');
+    return value;
+  },{tenant,keyID});
+}
+async function waitForKeyConcurrency(page,tenant,keyID,want) {
+  const deadline=Date.now()+5000;
+  for(;;){const value=await keyConcurrencyLimits(page,tenant,keyID);if(value.usage.concurrency===want)return value;if(Date.now()>deadline)throw new Error('controlled key concurrency '+want+' not reached; last '+value.usage.concurrency);await new Promise(resolve=>setTimeout(resolve,50));}
+}
+// Both the public Bearer route and the console-authenticated selected-key route
+// enter the same gateway; match either when waiting for or counting a call.
+const gatewayPath=value=>{const path=new URL(value.url()).pathname;return path==='/v1/chat/completions'||path==='/admin/api/workspace/playground/chat/completions';};
 async function interruptedEditorJourney(page,pressNav,write,width) {
   const pattern=/\/admin\/api\/tenants(?:\?[^#]*)?$/;
   let releaseReadback,readbackStarted,timeout;
@@ -543,6 +561,142 @@ try {
     assert.ok(!stoppedExport.text.includes('tokens'));
     diagnostics.playground_export_stopped=true;
     await page.getByRole('button',{name:'查看同Request ID日志'}).click();await page.locator('#detail-title').waitFor();await page.getByRole('button',{name:'关闭详情',exact:true}).click();
+    stage=`key-concurrency-limits-${width}`;
+    await pressNav('配额与预算');
+    const keyCard=()=>page.locator('.card').filter({hasText:'Application '+width});
+    await keyCard().getByRole('button',{name:'调整Key限额',exact:true}).click();
+    await page.getByLabel('在途请求上限',{exact:true}).fill('2');
+    // The canceled SSE above releases its slot only when the server-side
+    // handler observes the disconnect. Poll the authoritative count to zero
+    // before saving: the edit() success path snapshots the rendered summary
+    // from a single one-shot GET, so that render must run after the slot is
+    // actually free, otherwise the card would keep showing a stale held slot.
+    await waitForKeyConcurrency(page,tenant,issued.id,0);
+    await save(page,`/admin/api/tenants/${tenant}/keys/${issued.id}/limits`,'PUT',200);
+    await keyCard().getByText('在途请求上限 2 / 当前在途 0').first().waitFor();
+    await pressNav('API Keys');
+    const keyRow=()=>page.getByRole('row').filter({hasText:'Application '+width});
+    await keyRow().getByRole('cell',{name:'0 / 2',exact:true}).waitFor();
+    stage=`key-concurrency-zero-${width}`;
+    await pressNav('配额与预算');
+    await keyCard().getByRole('button',{name:'调整Key限额',exact:true}).click();
+    await page.getByLabel('在途请求上限',{exact:true}).fill('0');
+    await save(page,`/admin/api/tenants/${tenant}/keys/${issued.id}/limits`,'PUT',200);
+    await keyCard().getByText('在途请求上限 0 / 当前在途 0').first().waitFor();
+    await pressNav('API Keys');
+    await keyRow().getByRole('cell',{name:'0 / 0',exact:true}).waitFor();
+    // Count the gateway calls this page actually issues: one denied action must
+    // send exactly one request and never retry behind the user's back.
+    let gatewayRequests=0;
+    page.on('request',request=>{if(gatewayPath(request))gatewayRequests++;});
+    stage=`key-concurrency-denied-${width}`;
+    await pressNav('调用测试');
+    await page.getByLabel('应用API Key（不会保存）').fill(issued.key);
+    await page.getByLabel('公共模型名',{exact:true}).selectOption('model-'+width);
+    await page.getByLabel('消息',{exact:true}).fill('controlled concurrency input');
+    const streaming=page.getByLabel('SSE流式',{exact:true});
+    const beforeDenied=await upstreamDispatches(page);
+    // Resolve the response wait and the click together so a click failure
+    // surfaces immediately instead of leaving a dangling waitForResponse.
+    const beforeManualRequests=gatewayRequests;
+    let keyDeniedCall=(await Promise.all([page.waitForResponse(gatewayPath),page.getByRole('button',{name:'发送',exact:true}).click()]))[0];
+    assert.equal(gatewayRequests-beforeManualRequests,1,'a denied manual call must send exactly one gateway request');
+    assert.equal(keyDeniedCall.status(),429);
+    const keyDeniedID=keyDeniedCall.headers()['x-request-id'];assert.ok(keyDeniedID);
+    await page.locator('#call-output').filter({hasText:'在途请求已达上限（该 API Key）。'}).waitFor();
+    let keyDeniedText=await page.locator('#call-output').textContent();assert.ok(keyDeniedText.includes('错误码：key_concurrency_exceeded'));assert.ok(keyDeniedText.includes('Request ID：'+keyDeniedID));
+    assert.equal(await upstreamDispatches(page),beforeDenied);
+    await page.getByRole('button',{name:'查看同Request ID日志'}).click();
+    await page.locator('#detail-title').filter({hasText:keyDeniedID}).waitFor();
+    await page.locator('#detail-content').getByText('已拒绝',{exact:true}).first().waitFor();
+    await page.getByRole('button',{name:'关闭详情',exact:true}).click();
+    // The selected-key SSE source resolves to the same application key, so it
+    // must hit the same slot instead of bypassing the cap.
+    stage=`key-concurrency-denied-sse-${width}`;
+    await page.getByRole('radio',{name:'选择已有 Key'}).click();
+    await page.locator('#call-key-select option[value="'+issued.id+'"]').waitFor({state:'attached'});
+    await page.getByLabel('已有 Key',{exact:true}).selectOption(issued.id);
+    await page.locator('#call-model option[value="model-'+width+'"]').waitFor({state:'attached'});
+    await page.getByLabel('公共模型名',{exact:true}).selectOption('model-'+width);
+    await streaming.check();
+    // send() clears the message after every attempt, and the message field is
+    // required: refill it so the selected-key SSE attempt is a real gateway
+    // call rather than a browser-local validation stop (which would leave
+    // waitForResponse dangling and falsely blame the server).
+    await page.getByLabel('消息',{exact:true}).fill('controlled concurrency input');
+    const beforeSelectedRequests=gatewayRequests;
+    keyDeniedCall=(await Promise.all([page.waitForResponse(gatewayPath),page.getByRole('button',{name:'发送',exact:true}).click()]))[0];
+    assert.equal(gatewayRequests-beforeSelectedRequests,1,'a denied selected-key SSE call must send exactly one gateway request');
+    assert.equal(keyDeniedCall.status(),429);
+    // Scope to the round this attempt appended and to the response's own
+    // Request ID: the earlier manual round rendered the same reason text, so a
+    // container-wide match could pass without the selected-key path producing
+    // anything (or while rejected as tenant_concurrency_exceeded).
+    const selectedDeniedID=keyDeniedCall.headers()['x-request-id'];assert.ok(selectedDeniedID,'selected-key 429 must carry a Request ID');
+    const selectedRound=page.locator('#call-output .round').last();
+    await selectedRound.filter({hasText:'在途请求已达上限（该 API Key）。'}).waitFor();
+    keyDeniedText=await selectedRound.textContent();
+    assert.ok(keyDeniedText.includes('错误码：key_concurrency_exceeded'));
+    assert.ok(keyDeniedText.includes('Request ID：'+selectedDeniedID));
+    assert.equal(await upstreamDispatches(page),beforeDenied);
+    await streaming.uncheck();
+    await page.getByRole('radio',{name:'手工输入 Key'}).click();
+    stage=`key-concurrency-inflight-${width}`;
+    await pressNav('配额与预算');
+    await keyCard().getByRole('button',{name:'调整Key限额',exact:true}).click();
+    await page.getByLabel('在途请求上限',{exact:true}).fill('1');
+    await save(page,`/admin/api/tenants/${tenant}/keys/${issued.id}/limits`,'PUT',200);
+    await keyCard().getByText('在途请求上限 1 / 当前在途 0').first().waitFor();
+    await pressNav('API Keys');
+    await keyRow().getByRole('cell',{name:'0 / 1',exact:true}).waitFor();
+    const external=new AbortController();
+    const externalResponse=await fetch(origin+'/v1/chat/completions',{method:'POST',signal:external.signal,headers:{'Content-Type':'application/json','Authorization':'Bearer '+issued.key},body:JSON.stringify({model:'model-'+width,messages:[{role:'user',content:'controlled cancel input'}],stream:true})});
+    assert.equal(externalResponse.status,200);
+    const externalReader=externalResponse.body.getReader();
+    const firstChunk=await externalReader.read();
+    assert.ok(new TextDecoder().decode(firstChunk.value).includes('controlled SSE response'));
+    await waitForKeyConcurrency(page,tenant,issued.id,1);
+    await pressNav('API Keys');
+    await keyRow().getByRole('cell',{name:'1 / 1',exact:true}).waitFor();
+    stage=`key-concurrency-release-${width}`;
+    await pressNav('调用测试');
+    await page.getByLabel('应用API Key（不会保存）').fill(issued.key);
+    await page.getByLabel('公共模型名',{exact:true}).selectOption('model-'+width);
+    await page.getByLabel('消息',{exact:true}).fill('controlled concurrency input');
+    keyDeniedCall=(await Promise.all([page.waitForResponse(gatewayPath),page.getByRole('button',{name:'发送',exact:true}).click()]))[0];
+    assert.equal(keyDeniedCall.status(),429);
+    await page.locator('#call-output').filter({hasText:'在途请求已达上限（该 API Key）。'}).waitFor();
+    external.abort();
+    try{await externalReader.read();}catch{}
+    await waitForKeyConcurrency(page,tenant,issued.id,0);
+    // send() clears the message after each attempt; refill before the allowed
+    // retry so a local validation error cannot masquerade as the release.
+    await page.getByLabel('消息',{exact:true}).fill('controlled concurrency input');
+    const allowed=(await Promise.all([page.waitForResponse(gatewayPath),page.getByRole('button',{name:'发送',exact:true}).click()]))[0];
+    assert.equal(allowed.status(),200);
+    await page.locator('#call-output').filter({hasText:'controlled upstream response'}).waitFor();
+    stage=`key-concurrency-clear-${width}`;
+    await pressNav('配额与预算');
+    await keyCard().getByRole('button',{name:'调整Key限额',exact:true}).click();
+    await page.getByLabel('在途请求上限',{exact:true}).fill('');
+    await save(page,`/admin/api/tenants/${tenant}/keys/${issued.id}/limits`,'PUT',200);
+    // Scope to the edited key's card: the tenant summary above the cards always
+    // reads "在途请求上限 不限", so an unscoped first() match could pass even if
+    // the PUT left the key capped. Confirm the cleared cap from the server's
+    // authoritative readback as well, not only the rendered DOM.
+    await keyCard().getByText('在途请求上限 不限 / 当前在途 0').first().waitFor();
+    const cleared=await keyConcurrencyLimits(page,tenant,issued.id);
+    // The limits payload declares concurrency without omitempty, so a genuine
+    // clear reads back an explicit "concurrency":null; a missing limits object
+    // or dropped field means the response shape changed and must fail here
+    // instead of passing through optional chaining.
+    diagnostics.key_cap_cleared=typeof cleared.limits==='object'&&cleared.limits!==null&&Object.hasOwn(cleared.limits,'concurrency')&&cleared.limits.concurrency===null;
+    assert.equal(diagnostics.key_cap_cleared,true,'server must read back the cleared key cap as explicit concurrency:null');
+    assert.equal(cleared.usage.concurrency,0);
+    // The cleared key row must render "不限", not a literal null or a stale
+    // cap, and the assertion stays scoped to the key this stage edited.
+    await pressNav('API Keys');
+    await keyRow().getByRole('cell',{name:'0 / 不限',exact:true}).waitFor();
     stage=`records-request-id-${width}`;await pressNav('调用日志');
     const recordFilter=page.getByLabel('Request ID');
     const recordShot=async name=>{assert.ok(await page.evaluate(()=>[...document.querySelectorAll('.secret,input[type=password]')].every(input=>input.value==='')));await page.screenshot({path:`test-results/records-${name}-${width}.png`,fullPage:true});};
@@ -821,7 +975,10 @@ try {
     stage=`playground-export-failed-${width}`;
     const failedExport=await downloadMarkdown(page);
     assert.ok(failedExport.text.includes('**模型**\n\ncontrolled SSE response'));
-    assert.ok(failedExport.text.includes('> 状态：失败（上游响应不符合协议；费用可能待确认）'));
+    // 200 流已开始的失败导出必须保留真实中断语义：说明流已开始、费用可能待确认，
+    // 且不得出现入站并发拒绝专属的“未触达上游 / 不计入 RPM”声明。
+    assert.ok(failedExport.text.includes('> 状态：失败（上游响应不符合协议；流已开始，费用可能待确认；本页不会自动重试。）'));
+    for(const claim of ['未触达上游','不计入 RPM','不计入RPM'])assert.ok(!failedExport.text.includes(claim),'mid-stream failure export must not claim an inbound rejection');
     assert.ok(!failedExport.text.includes('生成中'));
     for(const value of [interruptID,'tokens','请求 ','耗时'])assert.ok(!failedExport.text.includes(value),'failed export must stay free of request metadata');
     diagnostics.playground_export_failed=true;

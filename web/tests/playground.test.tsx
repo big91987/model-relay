@@ -352,7 +352,7 @@ describe('Playground 失败呈现与恢复', () => {
     handlers.push(() => new Response(JSON.stringify({ error: { code: 'tenant_calls_exceeded' } }), { status: 429, headers: { 'X-Request-ID': 'req-429' } }));
     fireEvent.click(screen.getByRole('button', { name: '发送' }));
     await screen.findByText('调用失败：本周期调用次数已用尽');
-    expect(screen.getByText('请等待限额窗口后重发、调整限额或更换 Key。')).toBeTruthy();
+    expect(screen.getByText('请稍后自行重发、调整限额或更换 Key；本页不会自动重试。')).toBeTruthy();
   });
 
   it('流中错误帧标记失败并可重发，重发上下文不含未完成轮', async () => {
@@ -437,6 +437,128 @@ describe('Playground 失败呈现与恢复', () => {
     await screen.findByText('controlled unknown');
     expect(screen.getByText(/用量未知/)).toBeTruthy();
     expect(screen.queryByText(/共 .* tokens/)).toBeNull();
+  });
+});
+
+describe('Playground 在途请求拒绝与错误体边界', () => {
+  it('Key 并发拒绝显示专属原因、错误码与 Request ID，且一个动作只发一次', async () => {
+    const handlers: Handler[] = [];
+    const fetchMock = stubFetch(handlers);
+    await readyPlayground();
+    await fillBasics();
+    handlers.push(() => new Response(JSON.stringify({ request_id: 'req-concurrency', error: { code: 'key_concurrency_exceeded' } }), { status: 429, headers: { 'X-Request-ID': 'req-concurrency' } }));
+    fireEvent.click(screen.getByRole('button', { name: '发送' }));
+    await screen.findByText('调用失败：在途请求已达上限（该 API Key）。');
+    expect(screen.getByText('错误码：key_concurrency_exceeded')).toBeTruthy();
+    expect(screen.getByText('Request ID：req-concurrency')).toBeTruthy();
+    expect(screen.getByText(/本次请求未触达上游，不计入 RPM、TPM 或费用/)).toBeTruthy();
+    expect(screen.queryByText(/限额窗口/)).toBeNull();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect((screen.getByRole('button', { name: '查看同Request ID日志' }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it('租户并发拒绝使用租户专属原因', async () => {
+    const handlers: Handler[] = [];
+    const fetchMock = stubFetch(handlers);
+    await readyPlayground();
+    await fillBasics();
+    handlers.push(() => new Response(JSON.stringify({ error: { code: 'tenant_concurrency_exceeded' }, request_id: 'body-req' }), { status: 429 }));
+    fireEvent.click(screen.getByRole('button', { name: '发送' }));
+    // The body request_id is the fallback only because the header is absent.
+    await screen.findByText('调用失败：在途请求已达租户上限（该租户全部 Key 合计）。');
+    expect(screen.getByText('Request ID：body-req')).toBeTruthy();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  const errorBodyCases: Array<[string, number, string, string]> = [
+    ['非 JSON 文本', 503, 'oops', '调用失败：服务返回 HTTP 503（错误响应不是 JSON）。'],
+    ['空错误响应', 502, '', '调用失败：服务返回 HTTP 502（空错误响应）。'],
+    ['JSON 语法错误', 400, '{"error":', '调用失败：服务返回 HTTP 400（错误响应无法解析）。'],
+    ['缺少 error.code', 500, '{"error":{}}', '调用失败：服务返回 HTTP 500（未识别的错误结构）。'],
+  ];
+  it.each(errorBodyCases)('%s 保留 HTTP 状态且不冒充并发拒绝', async (_label, status, body, expected) => {
+    const handlers: Handler[] = [];
+    const fetchMock = stubFetch(handlers);
+    await readyPlayground();
+    await fillBasics();
+    handlers.push(() => new Response(body, { status, headers: { 'Content-Type': 'application/json' } }));
+    fireEvent.click(screen.getByRole('button', { name: '发送' }));
+    await screen.findByText(expected);
+    expect(screen.queryByText(/未触达上游/)).toBeNull();
+    expect(screen.queryByText(/在途请求已达上限/)).toBeNull();
+    expect(screen.getByText('Request ID：未知')).toBeTruthy();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('失败轮缺少 Request ID 时详情按钮不指向此前轮次', async () => {
+    const handlers: Handler[] = [];
+    const fetchMock = stubFetch(handlers);
+    await readyPlayground();
+    await fillBasics();
+    await sendNonStreaming(handlers, 'turn one', 'first reply', 'req-1');
+    await screen.findByText('first reply');
+    // The newest round has no X-Request-ID (empty error body). The detail
+    // button must not silently fall back to the earlier round's req-1.
+    fireEvent.change(screen.getByLabelText('消息', { exact: true }), { target: { value: 'turn two' } });
+    handlers.push(() => new Response('', { status: 502 }));
+    fireEvent.click(screen.getByRole('button', { name: '发送' }));
+    await screen.findByText('调用失败：服务返回 HTTP 502（空错误响应）。');
+    expect(screen.getByText('Request ID：未知')).toBeTruthy();
+    expect((screen.getByRole('button', { name: '查看同Request ID日志' }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByText('本轮没有可用的 Request ID，暂时无法打开同 ID 记录。')).toBeTruthy();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('未知 429 错误码原样回显，不显示并发专属声明', async () => {
+    const handlers: Handler[] = [];
+    const fetchMock = stubFetch(handlers);
+    await readyPlayground();
+    await fillBasics();
+    handlers.push(() => new Response(JSON.stringify({ error: { code: 'key_mystery_limited' } }), { status: 429, headers: { 'X-Request-ID': 'req-unknown' } }));
+    fireEvent.click(screen.getByRole('button', { name: '发送' }));
+    await screen.findByText('调用失败：未知错误（key_mystery_limited）');
+    expect(screen.getByText('错误码：key_mystery_limited')).toBeTruthy();
+    expect(screen.queryByText(/未触达上游/)).toBeNull();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('错误体读取中途失败保留 HTTP 状态与费用待确认提示', async () => {
+    const handlers: Handler[] = [];
+    const fetchMock = stubFetch(handlers);
+    await readyPlayground();
+    await fillBasics();
+    handlers.push(() => {
+      const stream = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.error(new Error('controlled body read failure'));
+        },
+      });
+      return new Response(stream, { status: 503, headers: { 'Content-Type': 'application/json', 'X-Request-ID': 'req-read' } });
+    });
+    fireEvent.click(screen.getByRole('button', { name: '发送' }));
+    await screen.findByText(/调用失败：服务返回 HTTP 503（读取错误响应失败：controlled body read failure）/);
+    expect(screen.getByText('费用可能待确认')).toBeTruthy();
+    expect(screen.getByText('Request ID：req-read')).toBeTruthy();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('200 已开始流式后的并发错误码按真实中断呈现，不宣称未触达上游', async () => {
+    const handlers: Handler[] = [];
+    const fetchMock = stubFetch(handlers);
+    await readyPlayground();
+    await fillBasics();
+    fireEvent.click(screen.getByLabelText('SSE流式', { exact: true }));
+    const { handler, open } = abortableSse([deltaFrame('started'), sseFrame(JSON.stringify({ error: { code: 'key_concurrency_exceeded' } }))]);
+    handlers.push(handler);
+    fireEvent.click(screen.getByRole('button', { name: '发送' }));
+    open();
+    await screen.findByText('调用失败：在途请求已达上限');
+    expect(screen.getByText('流已开始，费用可能待确认；本页不会自动重试。')).toBeTruthy();
+    expect(screen.queryByText(/未触达上游/)).toBeNull();
+    expect(screen.queryByText(/不计入 RPM/)).toBeNull();
+    expect(screen.queryByText('错误码：key_concurrency_exceeded')).toBeNull();
+    expect(screen.getByText('started')).toBeTruthy();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -606,7 +728,7 @@ describe('Playground 导出 Markdown', () => {
     await waitFor(() => expect(download.blobs.length).toBe(1));
     const text = await download.blobs[0].text();
     expect(text).toContain('**模型**\n\npar');
-    expect(text).toContain('> 状态：失败（上游响应不符合协议；费用可能待确认）');
+    expect(text).toContain('> 状态：失败（上游响应不符合协议；流已开始，费用可能待确认；本页不会自动重试。）');
     expect(text).not.toContain('生成中');
     expect(text).not.toContain('req-1');
   });

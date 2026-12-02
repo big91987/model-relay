@@ -29,6 +29,18 @@ export function KeysPage() {
               col('安全标识', 'hint'),
               col('模型授权', 'models', value => (Array.isArray(value) ? value.join('、') || '无授权' : '未知')),
               { label: '状态', render: row => keyStatus(row) },
+              {
+                label: '在途请求（当前 / 上限）',
+                render: row => {
+                  // Only an explicit null is "not limited"; a missing field is
+                  // unknown and must never render as unlimited (or undefined).
+                  const usage = row.resources.usage.concurrency;
+                  const cap = row.resources.limits.concurrency;
+                  const current = usage === undefined || usage === null ? '未知' : String(usage);
+                  const limit = cap === null ? '不限' : cap === undefined ? '未知' : String(cap);
+                  return `${current} / ${limit}`;
+                },
+              },
               col('期限', 'expires_at', value => value ?? '无限'),
               { label: '费用已用 / 预留 / 上限', render: row => `${money(row.resources.usage.fee_micro_usd)} / ${money(row.resources.usage.reserved_micro_usd)} / ${row.resources.limits.budget_micro_usd === null || row.resources.limits.budget_micro_usd === undefined ? '无限' : money(row.resources.limits.budget_micro_usd)}` },
               {

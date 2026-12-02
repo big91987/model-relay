@@ -279,24 +279,31 @@ export function LimitSummary({ report }: { report: any }) {
     ['本周期次数', 'calls', usage.calls],
     ['每分钟请求 RPM', 'rpm', usage.rpm],
     ['每分钟收费Token TPM（含预留）', 'tpm', usage.tpm],
-    ['本地活跃并发', 'concurrency', usage.concurrency],
+    ['当前在途请求', 'concurrency', usage.concurrency],
     ['费用预算（USD）', 'budget_micro_usd', BigInt(usage.fee_micro_usd) + BigInt(usage.reserved_micro_usd)],
   ].map(([name, field, used]: any[]) => {
     const monetary = field === 'budget_micro_usd';
     const limit = limits[field];
-    const remaining = limit === null || limit === undefined ? null : BigInt(limit) - BigInt(used);
+    // An explicit null means "not limited"; a missing field is unknown and
+    // must never read as unlimited. The in-flight cap keeps its own wording so
+    // it stays distinct from the other dimensions.
+    const unsetLabel = field === 'concurrency' ? '不限' : '无限';
+    const missing = limit === undefined;
+    const remaining = missing || limit === null ? null : BigInt(limit) - BigInt(used);
     const platform = report.platform_limits?.[field];
     return {
       name,
-      limit: limit === null || limit === undefined ? '无限' : monetary ? money(limit) : limit,
+      limit: missing ? '未知' : limit === null ? unsetLabel : monetary ? money(limit) : limit,
       used: monetary ? money(used) : String(used),
-      remaining: remaining === null ? '无限' : monetary ? money(remaining) : String(remaining),
+      remaining: missing ? '未知' : remaining === null ? unsetLabel : monetary ? money(remaining) : String(remaining),
       platform: platform === null || platform === undefined ? '未设置' : monetary ? money(platform) : platform,
     };
   });
+  const inFlightLimit = limits.concurrency === null ? '不限' : limits.concurrency === undefined ? '未知' : String(limits.concurrency);
+  const inFlightUsage = usage.concurrency === undefined ? '未知' : String(usage.concurrency);
   return (
     <div>
-      <p>{`${report.period} UTC · ${limits.hard ? '硬费用准入（可信上界必需）' : '软预算（超额告警，仍允许调用）'}`}</p>
+      <p>{`${report.period} UTC · ${limits.hard ? '硬费用准入（可信上界必需）' : '软预算（超额告警，仍允许调用）'} · 在途请求上限 ${inFlightLimit} / 当前在途 ${inFlightUsage}`}</p>
       <DataTable
         columns={[col('独立维度', 'name'), col('有效上限', 'limit'), col('已用 / 含预留', 'used'), col('剩余', 'remaining'), col('平台上界', 'platform')]}
         values={rows}

@@ -23,6 +23,7 @@ interface Round {
   durationMs: number | null;
   errorText: string;
   errorHint: string;
+  errorCode: string;
 }
 
 // The selected-key path only ever reads management-safe fields: an opaque key
@@ -70,10 +71,67 @@ function gatewayFailure(status: number, code: string, selected: boolean, request
       hint: selected ? '请改用该 Key 已授权的模型、更换 Key，或联系管理员调整授权。' : '请改用已授权模型，或联系管理员调整授权。',
     };
   }
-  if (status === 429 && (code.startsWith('tenant_') || code.startsWith('key_'))) {
-    return { text: errorMessage(code), hint: '请等待限额窗口后重发、调整限额或更换 Key。' };
+  // Only these two exact codes carry the in-flight rejection contract. Prefix
+  // matching would mislabel an unknown tenant_/key_ code as a concurrency stop
+  // and make the "never reached upstream" claim without evidence.
+  if (code === 'key_concurrency_exceeded' || code === 'tenant_concurrency_exceeded') {
+    const reason = code === 'key_concurrency_exceeded'
+      ? '在途请求已达上限（该 API Key）。'
+      : '在途请求已达租户上限（该租户全部 Key 合计）。';
+    return {
+      text: reason,
+      hint: '本次请求未触达上游，不计入 RPM、TPM 或费用；名额在请求结束后归还，本页不会自动重试，请稍后自行重发。',
+    };
+  }
+  if (status === 429) {
+    return { text: errorMessage(code), hint: '请稍后自行重发、调整限额或更换 Key；本页不会自动重试。' };
   }
   return { text: errorMessage(code), hint: '' };
+}
+
+interface FailureBody {
+  text: string;
+  hint: string;
+  code: string;
+  requestId: string;
+}
+
+// classifyFailureBody reads one already-decoded error body and always keeps the
+// HTTP status. Only valid JSON carrying a string error.code maps to a known or
+// concurrency reason; empty, non-JSON, malformed JSON and code-less JSON stay
+// distinct status messages instead of masquerading as a concurrency rejection
+// or a success.
+function classifyFailureBody(status: number, raw: string, selected: boolean, headerRequestId: string): FailureBody {
+  const trimmed = raw.trim();
+  if (trimmed === '') {
+    return { text: `服务返回 HTTP ${status}（空错误响应）。`, hint: '', code: '', requestId: '' };
+  }
+  let value: unknown;
+  try {
+    value = JSON.parse(trimmed);
+  } catch {
+    const looksStructured = trimmed.startsWith('{') || trimmed.startsWith('[');
+    return {
+      text: `服务返回 HTTP ${status}（${looksStructured ? '错误响应无法解析' : '错误响应不是 JSON'}）。`,
+      hint: '',
+      code: '',
+      requestId: '',
+    };
+  }
+  // Untrusted JSON is narrowed to the two fields this page reads instead of
+  // keeping an `any` escape hatch.
+  const payload = typeof value === 'object' && value !== null
+    ? (value as { error?: { code?: unknown }; request_id?: unknown })
+    : {};
+  const code = typeof payload.error?.code === 'string' ? payload.error.code : '';
+  const bodyRequestId = typeof payload.request_id === 'string' && payload.request_id ? payload.request_id : '';
+  if (!code) {
+    return { text: `服务返回 HTTP ${status}（未识别的错误结构）。`, hint: '', code: '', requestId: bodyRequestId };
+  }
+  // The response header is authoritative for distinguishing a key-level 401
+  // from a console-session 401; the body value is only the fallback.
+  const failure = gatewayFailure(status, code, selected, headerRequestId || bodyRequestId);
+  return { text: failure.text, hint: failure.hint, code, requestId: bodyRequestId };
 }
 
 // roundMeta renders one contiguous line so request ID、耗时与用量在界面与
@@ -233,7 +291,7 @@ export function PlaygroundPage() {
     busyRef.current = true;
     setBusy(true);
     const roundId = ++roundSeq.current;
-    setRounds(current => [...current, { id: roundId, user: text, assistant: '', status: 'pending', requestId: '', usage: null, durationMs: null, errorText: '', errorHint: '' }]);
+    setRounds(current => [...current, { id: roundId, user: text, assistant: '', status: 'pending', requestId: '', usage: null, durationMs: null, errorText: '', errorHint: '', errorCode: '' }]);
     setMessage('');
     // 上下文只取完成轮：停止/失败/中断轮整轮排除，避免悬空或伪装的成功轮。
     const history = rounds.filter(round => round.status === 'complete').flatMap(round => [
@@ -278,15 +336,34 @@ export function PlaygroundPage() {
       );
       requestId = response.headers.get('X-Request-ID') ?? '';
       if (!response.ok) {
-        let code = 'invalid_request';
+        // One user action issues one request: read the error body once and
+        // classify it, never retrying or re-sending on a parse failure.
+        let raw: string;
         try {
-          const value = await response.json();
-          code = value.error?.code ?? code;
-        } catch {
-          // keep the generic code
+          raw = await response.text();
+        } catch (readError) {
+          if ((readError as Error)?.name === 'AbortError') throw readError;
+          const message = readError instanceof Error ? readError.message : String(readError);
+          patchRound(roundId, {
+            status: 'failed',
+            requestId,
+            durationMs: finishTime(),
+            errorText: `服务返回 HTTP ${response.status}（读取错误响应失败：${message}）`,
+            errorHint: '费用可能待确认',
+          });
+          return;
         }
-        const failure = gatewayFailure(response.status, code, usingSelected, requestId);
-        patchRound(roundId, { status: 'failed', requestId, durationMs: finishTime(), errorText: failure.text, errorHint: failure.hint });
+        const failure = classifyFailureBody(response.status, raw, usingSelected, requestId);
+        // The response header is authoritative; the body is only a fallback.
+        if (!requestId) requestId = failure.requestId;
+        patchRound(roundId, {
+          status: 'failed',
+          requestId,
+          durationMs: finishTime(),
+          errorText: failure.text,
+          errorHint: failure.hint,
+          errorCode: failure.code,
+        });
         return;
       }
       if (!stream) {
@@ -335,8 +412,12 @@ export function PlaygroundPage() {
             }
             const value = JSON.parse(data);
             if (value.error) {
+              // The 200 response already began streaming, so this is a real
+              // interruption, not an inbound admission rejection: keep the
+              // dictionary reason but never claim the upstream was untouched or
+              // that no fee can apply.
               failureText = errorMessage(value.error.code ?? 'stream_interrupted');
-              failureHint = '费用可能待确认';
+              failureHint = '流已开始，费用可能待确认；本页不会自动重试。';
               break;
             }
             const delta = value.choices?.[0]?.delta?.content;
@@ -387,7 +468,12 @@ export function PlaygroundPage() {
     void send(last.user);
   };
 
-  const latestRequestId = rounds.reduce((id, round) => round.requestId || id, '');
+  // The detail button follows the newest round only. Falling back to an older
+  // round's id would open the previous request's log when the latest attempt
+  // failed without an X-Request-ID.
+  const latestRound = rounds[rounds.length - 1];
+  const latestRequestId = latestRound?.requestId ?? '';
+  const latestRoundSettled = latestRound !== undefined && latestRound.status !== 'pending';
   const sourceSummary =
     source === 'manual'
       ? '本次调用来源：手工输入的应用 API Key'
@@ -542,6 +628,8 @@ export function PlaygroundPage() {
               {round.status === 'failed' ? (
                 <div className="error">
                   {`调用失败：${round.errorText}`}
+                  {round.errorCode ? <small>{`错误码：${round.errorCode}`}</small> : null}
+                  <small>{`Request ID：${round.requestId || '未知'}`}</small>
                   {round.errorHint ? <small>{` ${round.errorHint}`}</small> : null}
                 </div>
               ) : null}
@@ -550,6 +638,7 @@ export function PlaygroundPage() {
           ))}
         </div>
         <button type="button" disabled={!latestRequestId} onClick={() => { requestDetail(c, latestRequestId).catch(error => c.notice(error instanceof Error ? error.message : String(error))); }}>查看同Request ID日志</button>
+        {latestRoundSettled && !latestRequestId ? <small>本轮没有可用的 Request ID，暂时无法打开同 ID 记录。</small> : null}
       </form>
     </section>
   );

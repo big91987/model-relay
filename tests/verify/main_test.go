@@ -301,7 +301,10 @@ func TestRunnerSIGTERMPersistsCleanup(test *testing.T) {
 		test.Fatal(err)
 	}
 	ready := filepath.Join(root, "ready")
-	script := "#!/bin/sh\nsleep 30 & child=$!; printf '%s %s\\n' \"$PPID\" \"$child\" > \"$CANCEL_READY\"; wait\n"
+	// The receipt must appear atomically: the watcher polls for the path and a
+	// plain redirection is observable while still empty (same race class as the
+	// cancel-ready fixture in TestFixedRunnerReceipts).
+	script := "#!/bin/sh\nsleep 30 & child=$!; printf '%s %s\\n' \"$PPID\" \"$child\" > \"$CANCEL_READY.part\"; mv \"$CANCEL_READY.part\" \"$CANCEL_READY\"; wait\n"
 	if err := os.WriteFile(filepath.Join(tools, "git"), []byte(script), 0700); err != nil {
 		test.Fatal(err)
 	}
@@ -651,6 +654,10 @@ func TestFixedRunnerReceipts(test *testing.T) {
 				}()
 			}
 			var err error
+			// The fixture gate must spawn /bin/sh and its sleep child before
+			// the deadline fires; the shared timeoutGateFixtureBudget constant
+			// feeds both this call and the expected receipt below so the two
+			// cannot silently desynchronize when the call site is tuned.
 			if scenario == "timeout_gate" {
 				err = runWithGateTimeout(ctx, timeoutGateFixtureBudget)
 			} else if quick {
