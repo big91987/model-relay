@@ -1,19 +1,20 @@
 package relay
 
 // This file is the single owning module of the call-ledger reconciliation
-// export and the same-scope usage report: the typed filter contract, its SQL
+// export and the same-scope totals: the typed filter contract, its SQL
 // predicate and projection, the fee finality rule that decides whether
 // published amounts are final, and the scope-wide total read model built from
 // that one rule. The export and the totals select the same settlement
 // projection and classify it with the same feeStatus call, so a second
-// read-model copy cannot drift from the published CSV. The usage grouping and
-// its totals are exposed through one capability call that reads a single
-// transaction snapshot. console_reports.go is only the HTTP adapter: it maps
-// query parameters and the resolved report visibility into
-// requestLedgerExportScope, then serializes the returned items and totals. No
-// other file may grow a second export predicate, projection or fee
-// classification; TestConsoleSummariesExportOwnershipContract pins that
-// ownership.
+// read-model copy cannot drift from the published CSV. The model usage report
+// (usage_report.go) consumes this module's settlement projection and
+// requestLedgerFrom, so the page groups and the totals describe the same
+// ledger rows without restating the fee rule.
+//
+// This module deliberately reads only ledger tables. Stable model identity is
+// request-time history, and current model configuration belongs to
+// model_identity.go; the ledger never joins the models table, so a rename,
+// alias change or deletion cannot influence ledger scope or amounts.
 //
 // The export embeds reportVisibility instead of repeating its field set, and
 // derives the visibility predicate from the same reportVisibility.predicate
@@ -23,7 +24,6 @@ package relay
 import (
 	"database/sql"
 	"strconv"
-	"strings"
 )
 
 // requestLedgerExportLimit is the hard export bound. The caller rejects a
@@ -169,9 +169,12 @@ const requestLedgerSettlementProjection = "r.state,coalesce(a.pending,0) AS pend
 // one place instead of being repeated in the adapter.
 const requestLedgerExportProjection = "r.id,r.time,c.tenant_id,r.key_id,r.alias,r.error_code,r.duration_ms,r.prompt_tokens,r.completion_tokens,r.total_tokens,a.period,(SELECT coalesce(sum(e.input_tokens),0) FROM charge_entries e WHERE e.request_id=r.id) AS confirmed_input_tokens,(SELECT coalesce(sum(e.output_tokens),0) FROM charge_entries e WHERE e.request_id=r.id) AS confirmed_output_tokens," + requestLedgerSettlementProjection
 
-// requestLedgerFrom is the single join and predicate boundary all ledger reads
-// share. Callers append the scope predicate produced by requestLedgerExportScope.
-const requestLedgerFrom = " FROM requests r LEFT JOIN key_controls c ON c.key_id=r.key_id LEFT JOIN admissions a ON a.request_id=r.id WHERE "
+// requestLedgerFrom is the single join boundary all ledger reads share.
+// Callers append the scope predicate produced by requestLedgerExportScope, so
+// every ledger read uses the same request/admission prefixes and cannot bypass
+// the visibility predicate. It deliberately joins no configuration table: the
+// request row already carries its request-time identity snapshot.
+const requestLedgerFrom = " FROM requests r LEFT JOIN key_controls c ON c.key_id=r.key_id LEFT JOIN admissions a ON a.request_id=r.id"
 
 // requestLedgerExportColumns is the ordered projection this capability
 // publishes. The adapter serializes exactly these columns, so a projection
@@ -242,69 +245,72 @@ func (totals *requestLedgerTotalsResult) accumulate(settlement requestLedgerSett
 	}
 }
 
-// requestLedgerTotals aggregates every request in the explicit scope, ignoring
-// pagination and grouping. It selects the same settlement projection and calls
-// the same feeStatus rule as the export, so the totals can never disagree with
-// the CSV rows or invent a second fee rule. Rows are scanned one at a time, so
-// memory stays constant regardless of how much history the scope matches; a
-// scalar SQL aggregate could sum the amounts but would have to restate the
-// fee-status rule in SQL, which is exactly the second classification this
-// capability forbids.
-func requestLedgerTotals(transaction *sql.Tx, scope requestLedgerExportScope) (requestLedgerTotalsResult, error) {
+// requestLedgerRow is one request of the shared ledger scan: the settlement
+// inputs feeStatus classifies, the request-time model identity snapshot and the
+// confirmed token aggregates the usage page publishes. The identity snapshot is
+// ledger history written on the request row, not current configuration; this
+// module never resolves it.
+type requestLedgerRow struct {
+	ID                    string
+	Time                  string
+	Alias                 string
+	ModelID               string
+	ModelDisplayName      string
+	ConfirmedInputTokens  int64
+	ConfirmedOutputTokens int64
+	Settlement            requestLedgerSettlement
+}
+
+// requestLedgerRowProjection adds the request-time identity snapshot and the
+// confirmed token aggregates to the one settlement projection. The usage report
+// consumes this row stream instead of growing a second SQL read model.
+const requestLedgerRowProjection = "r.id,r.time,r.alias,r.model_id,r.model_display_name," +
+	"(SELECT coalesce(sum(e.input_tokens),0) FROM charge_entries e WHERE e.request_id=r.id) AS confirmed_input_tokens," +
+	"(SELECT coalesce(sum(e.output_tokens),0) FROM charge_entries e WHERE e.request_id=r.id) AS confirmed_output_tokens," +
+	requestLedgerSettlementProjection
+
+// scanRequestLedger streams every request in the explicit scope through visit,
+// from one transaction snapshot and the shared settlement projection. Rows are
+// processed one at a time, so memory stays constant regardless of how much
+// history the scope matches. The scope totals and the model usage report fold
+// exactly this stream, so neither can invent a second read model or fee rule.
+func scanRequestLedger(transaction *sql.Tx, scope requestLedgerExportScope, visit func(requestLedgerRow) error) error {
 	where, args := scope.predicate()
-	rows, err := transaction.Query("SELECT "+requestLedgerSettlementProjection+requestLedgerFrom+where, args...)
+	rows, err := transaction.Query("SELECT "+requestLedgerRowProjection+requestLedgerFrom+" WHERE "+where+" ORDER BY r.time,r.id", args...)
 	if err != nil {
-		return requestLedgerTotalsResult{}, err
+		return err
 	}
 	defer rows.Close()
-	totals := requestLedgerTotalsResult{}
 	for rows.Next() {
-		var settlement requestLedgerSettlement
+		var id, at, alias, modelID, display sql.NullString
 		var admissionID sql.NullString
-		if err := rows.Scan(&settlement.State, &settlement.Pending, &settlement.FeeReserved, &settlement.LegacyPending, &admissionID, &settlement.AdmissionRunning, &settlement.CostMicroUSD, &settlement.FeeMicroUSD); err != nil {
-			return requestLedgerTotalsResult{}, err
+		var row requestLedgerRow
+		if err := rows.Scan(&id, &at, &alias, &modelID, &display, &row.ConfirmedInputTokens, &row.ConfirmedOutputTokens, &row.Settlement.State, &row.Settlement.Pending, &row.Settlement.FeeReserved, &row.Settlement.LegacyPending, &admissionID, &row.Settlement.AdmissionRunning, &row.Settlement.CostMicroUSD, &row.Settlement.FeeMicroUSD); err != nil {
+			return err
 		}
-		settlement.AdmissionID = admissionID.String
-		totals.accumulate(settlement)
+		row.ID, row.Time, row.Alias = id.String, at.String, alias.String
+		row.ModelID, row.ModelDisplayName = modelID.String, display.String
+		row.Settlement.AdmissionID = admissionID.String
+		if err := visit(row); err != nil {
+			return err
+		}
 	}
-	if err := rows.Err(); err != nil {
-		return requestLedgerTotalsResult{}, err
-	}
-	return totals, nil
+	return rows.Err()
 }
 
-// requestLedgerUsageResult is the usage page's scope read model: the alias
-// groups and the scope-wide totals, both derived from one predicate and one
-// transaction snapshot by the owning module.
-type requestLedgerUsageResult struct {
-	Items  []map[string]any
-	Totals requestLedgerTotalsResult
-}
-
-// requestLedgerUsage reads the usage groups and the scope totals through the
-// same capability and transaction, so the adapter cannot sequence the two
-// reads against different snapshots or apply different scope rules. The alias
-// subqueries keep the original ledger semantics: each group's ledger amounts
-// are joined by alias under the same predicate with the alias-local table
-// prefixes.
-func requestLedgerUsage(transaction *sql.Tx, scope requestLedgerExportScope) (requestLedgerUsageResult, error) {
-	where, args := scope.predicate()
-	ledgerSum := func(field string) string {
-		return "(SELECT coalesce(sum(e." + field + "),0) FROM charge_entries e JOIN requests er ON er.id=e.request_id LEFT JOIN key_controls ec ON ec.key_id=er.key_id WHERE er.alias=r.alias AND " + strings.ReplaceAll(strings.ReplaceAll(where, "c.", "ec."), "r.", "er.") + ")"
-	}
-	arguments := []any{}
-	for index := 0; index < 5; index++ {
-		arguments = append(arguments, args...)
-	}
-	items, err := queryMaps(transaction, "SELECT r.alias,count(*) AS requests,coalesce(sum(a.pending),0) AS pending,coalesce(sum(a.fee_reserved),0) AS reserved_micro_usd,"+ledgerSum("fee")+" AS fee_micro_usd,"+ledgerSum("cost")+" AS cost_micro_usd,"+ledgerSum("input_tokens")+" AS confirmed_input_tokens,"+ledgerSum("output_tokens")+" AS confirmed_output_tokens"+requestLedgerFrom+where+" GROUP BY r.alias ORDER BY r.alias", arguments...)
-	if err != nil {
-		return requestLedgerUsageResult{}, err
-	}
-	totals, err := requestLedgerTotals(transaction, scope)
-	if err != nil {
-		return requestLedgerUsageResult{}, err
-	}
-	return requestLedgerUsageResult{Items: items, Totals: totals}, nil
+// requestLedgerTotals aggregates every request in the explicit scope, ignoring
+// pagination and grouping. It folds the shared ledger scan and calls the same
+// feeStatus rule as the export, so the totals can never disagree with the CSV
+// rows or invent a second fee rule. A scalar SQL aggregate could sum the
+// amounts but would have to restate the fee-status rule in SQL, which is
+// exactly the second classification this capability forbids.
+func requestLedgerTotals(transaction *sql.Tx, scope requestLedgerExportScope) (requestLedgerTotalsResult, error) {
+	totals := requestLedgerTotalsResult{}
+	err := scanRequestLedger(transaction, scope, func(row requestLedgerRow) error {
+		totals.accumulate(row.Settlement)
+		return nil
+	})
+	return totals, err
 }
 
 // requestLedgerExport reads the reconciliation export projection for one
@@ -316,7 +322,7 @@ func requestLedgerUsage(transaction *sql.Tx, scope requestLedgerExportScope) (re
 // per-row lookups.
 func requestLedgerExport(transaction *sql.Tx, scope requestLedgerExportScope) (requestLedgerExportResult, error) {
 	where, args := scope.predicate()
-	base := requestLedgerFrom + where
+	base := requestLedgerFrom + " WHERE " + where
 	var total int64
 	if err := transaction.QueryRow("SELECT count(*)"+base, args...).Scan(&total); err != nil {
 		return requestLedgerExportResult{}, err

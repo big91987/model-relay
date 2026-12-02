@@ -352,7 +352,7 @@ func consoleJourneyAtWidth(width int) error {
 			if err != nil {
 				return fmt.Errorf("console UI %d: %w", width, err)
 			}
-			fmt.Fprintf(os.Stdout, "BROWSER_CONSOLE_SETUP width=%d schema=6 sqlite=custom serve=in-process-production-handler policy=controlled-loopback video_poll=1s\n", width)
+			fmt.Fprintf(os.Stdout, "BROWSER_CONSOLE_SETUP width=%d schema=7 sqlite=custom serve=in-process-production-handler policy=controlled-loopback video_poll=1s\n", width)
 			journey := exec.Command("node", "tests/browser/console.mjs")
 			journey.Env = append(os.Environ(),
 				"RELAY_CONSOLE_ORIGIN="+ui.origin,
@@ -404,12 +404,18 @@ type consoleUI struct {
 }
 
 // usageFixtureAliases is the number of distinct aliases the usage fixture
-// writes, sized above the table's 25-row group so the journey can page.
+// writes, sized above the table's 25-row group so the journey can page. One
+// alias is a second history entry of the first stable model, so 27 requests
+// produce 26 stable-identity groups.
 const usageFixtureAliases = 26
 
 // seedUsageFixture writes one isolated tenant into the journey's own temp
-// SQLite: 26 alias groups, a boundary-inclusive window, every fee state and one
-// amount above 2^53. It is harness data preparation, not a product write path.
+// SQLite: 26 stable model identity groups (including a renamed/re-aliased
+// model, two distinct identities sharing a display name, a disabled model, a
+// deleted model and an explicit unknown group), a boundary-inclusive window,
+// every fee state and one amount above 2^53. Every product request row carries
+// its request-time identity snapshot; the journey never depends on migration
+// guessing. It is harness data preparation, not a product write path.
 func seedUsageFixture(store *relay.Store) (string, error) {
 	suffix := make([]byte, 8)
 	if _, err := rand.Read(suffix); err != nil {
@@ -421,6 +427,77 @@ func seedUsageFixture(store *relay.Store) (string, error) {
 	digest := make([]byte, 32)
 	if _, err := rand.Read(digest); err != nil {
 		return "", err
+	}
+	modelID := func(index int) string {
+		return fmt.Sprintf("mdl_%s%08x", token[:16], index)
+	}
+	type fixtureRequest struct {
+		index       int
+		id          string
+		alias       string
+		modelID     any
+		displayName any
+		state       string
+		at          string
+		pending     int64
+		reserved    int64
+		fee, cost   int64
+	}
+	// Index 1 and the extra history request below share modelID(1); index 23
+	// keeps a snapshot for a model row that does not exist (deleted/missing);
+	// index 24 has no identity at all (unknown); index 25 belongs to a disabled
+	// model; index 26 carries the amount above 2^53 outside the closed window.
+	planned := []fixtureRequest{
+		{index: 0, id: "history", alias: "usage-alias-01-legacy", modelID: modelID(1), displayName: "显示模型 01 旧名", state: "success", at: "2026-09-01T12:00:00Z"},
+	}
+	for index := 1; index <= usageFixtureAliases; index++ {
+		at := "2026-09-01T12:00:00Z"
+		if index == 1 {
+			at = "2026-09-01T00:00:00Z"
+		}
+		if index == usageFixtureAliases {
+			at = "2026-09-02T00:00:00Z"
+		}
+		state := "success"
+		if index == 23 || index == 24 {
+			state = "rejected"
+		}
+		entry := fixtureRequest{
+			index:   index,
+			id:      fmt.Sprintf("usage-fixture-%s-%02d", token, index),
+			alias:   fmt.Sprintf("usage-alias-%02d", index),
+			modelID: modelID(index),
+			state:   state,
+			at:      at,
+		}
+		entry.displayName = fmt.Sprintf("显示模型 %02d", index)
+		if index == 22 {
+			// Same display name as index 21, different stable identity.
+			entry.displayName = "显示模型 21"
+		}
+		if index == 23 {
+			// Snapshot of a model that no longer exists.
+			entry.displayName = "已删除模型"
+		}
+		if index == 24 {
+			entry.modelID, entry.displayName = nil, nil
+		}
+		if index == 25 {
+			entry.displayName = "停用模型"
+		}
+		if index == usageFixtureAliases {
+			entry.displayName = "大额模型"
+		}
+		if index == 25 {
+			entry.pending, entry.reserved = 1, 777
+		}
+		switch {
+		case index <= 21:
+			entry.fee, entry.cost = int64(1000+index-1), int64(100+index-1)
+		case index == usageFixtureAliases:
+			entry.fee, entry.cost = 9007199254740993, 1
+		}
+		planned = append(planned, entry)
 	}
 	transaction, err := store.DB.Begin()
 	if err != nil {
@@ -436,42 +513,47 @@ func seedUsageFixture(store *relay.Store) (string, error) {
 	if _, err := transaction.Exec("INSERT INTO key_controls(key_id,tenant_id,application,expires,revoked,revision,legacy) VALUES(?,?,'tests',NULL,0,1,0)", keyID, tenantID); err != nil {
 		return "", err
 	}
+	// Current model rows for every identity except the deleted and unknown
+	// cases. Alias equals the request alias so known groups keep an exact
+	// public key; display names carry the controlled same-name pair.
 	for index := 1; index <= usageFixtureAliases; index++ {
-		id := fmt.Sprintf("usage-fixture-%s-%02d", token, index)
-		alias := fmt.Sprintf("usage-alias-%02d", index)
-		at := "2026-09-01T12:00:00Z"
-		if index == 1 {
-			at = "2026-09-01T00:00:00Z"
-		}
-		if index == usageFixtureAliases {
-			at = "2026-09-02T00:00:00Z"
-		}
-		state := "success"
-		if index == 23 || index == 24 {
-			state = "rejected"
-		}
-		if _, err := transaction.Exec("INSERT INTO requests(id,time,key_id,alias,model,stream,revision,state,error_code,upstream_status,duration_ms,prompt_tokens,completion_tokens,total_tokens) VALUES(?,?,?,?,'controlled',0,1,?,'',200,10,1,1,2)", id, at, keyID, alias, state); err != nil {
-			return "", err
-		}
 		if index == 23 || index == 24 {
 			continue
 		}
-		pending, reserved := int64(0), int64(0)
-		if index == 25 {
-			pending, reserved = 1, 777
+		displayName := fmt.Sprintf("显示模型 %02d", index)
+		if index == 22 {
+			displayName = "显示模型 21"
 		}
-		if _, err := transaction.Exec("INSERT INTO admissions(request_id,tenant_id,key_id,period,minute,accepted,running,tokens_reserved,fee_reserved,pending) VALUES(?,?,?,'2026-09',?,'2026-09-01T12:00:00Z',0,0,?,?)", id, tenantID, keyID, at, reserved, pending); err != nil {
+		if index == 25 {
+			displayName = "停用模型"
+		}
+		if index == usageFixtureAliases {
+			displayName = "大额模型"
+		}
+		enabled := 1
+		if index == 25 {
+			enabled = 0
+		}
+		if _, err := transaction.Exec("INSERT INTO models(alias,enabled,revision,model_id,display_name) VALUES(?,?,1,?,?)", fmt.Sprintf("usage-alias-%02d", index), enabled, modelID(index), displayName); err != nil {
 			return "", err
 		}
-		fee, cost := int64(0), int64(0)
-		switch {
-		case index <= 21:
-			fee, cost = int64(1000+index-1), int64(100+index-1)
-		case index == usageFixtureAliases:
-			fee, cost = 9007199254740993, 1
+	}
+	for _, entry := range planned {
+		requestID := entry.id
+		if _, err := transaction.Exec("INSERT INTO requests(id,time,key_id,alias,model,stream,revision,state,error_code,upstream_status,duration_ms,prompt_tokens,completion_tokens,total_tokens,model_id,model_display_name) VALUES(?,?,?,?,'controlled',0,1,?,'',200,10,1,1,2,?,?)", requestID, entry.at, keyID, entry.alias, entry.state, entry.modelID, entry.displayName); err != nil {
+			return "", err
 		}
-		if fee != 0 || cost != 0 {
-			if _, err := transaction.Exec("INSERT INTO charge_entries(id,request_id,ordinal,revision,period,input_tokens,output_tokens,cost,fee,reason,evidence) VALUES(?,?,1,1,'2026-09',1,1,?,?,'controlled','controlled')", id+"-charge", id, cost, fee); err != nil {
+		if entry.state == "rejected" {
+			continue
+		}
+		if entry.state == "rejected" {
+			continue
+		}
+		if _, err := transaction.Exec("INSERT INTO admissions(request_id,tenant_id,key_id,period,minute,accepted,running,tokens_reserved,fee_reserved,pending) VALUES(?,?,?,'2026-09',?,'2026-09-01T12:00:00Z',0,0,?,?)", requestID, tenantID, keyID, entry.at, entry.reserved, entry.pending); err != nil {
+			return "", err
+		}
+		if entry.fee != 0 || entry.cost != 0 {
+			if _, err := transaction.Exec("INSERT INTO charge_entries(id,request_id,ordinal,revision,period,input_tokens,output_tokens,cost,fee,reason,evidence) VALUES(?,?,1,1,'2026-09',1,1,?,?,'controlled','controlled')", requestID+"-charge", requestID, entry.cost, entry.fee); err != nil {
 				return "", err
 			}
 		}
@@ -496,9 +578,9 @@ func openConsoleHandlerWithSeed(location relay.Location, authority, testAuthorit
 	if err != nil {
 		return nil, nil, fmt.Errorf("open SQLITE_PATH installation: %w", err)
 	}
-	if store.Schema != 6 {
+	if store.Schema != 7 {
 		store.Close()
-		return nil, nil, fmt.Errorf("installation schema %d is not 6", store.Schema)
+		return nil, nil, fmt.Errorf("installation schema %d is not 7", store.Schema)
 	}
 	server := relay.New(store, relay.Config{
 		Authority: authority,

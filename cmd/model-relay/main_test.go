@@ -232,7 +232,7 @@ func TestCLIInstallationCommands(t *testing.T) {
 		Version       string
 		StorageSchema int `json:"storage_schema"`
 	}
-	if response.StatusCode != 200 || json.NewDecoder(response.Body).Decode(&health) != nil || health.Status != "ok" || health.Version != buildVersion || health.StorageSchema != 6 {
+	if response.StatusCode != 200 || json.NewDecoder(response.Body).Decode(&health) != nil || health.Status != "ok" || health.Version != buildVersion || health.StorageSchema != 7 {
 		t.Fatal("CLI health did not report the running version")
 	}
 	response.Body.Close()

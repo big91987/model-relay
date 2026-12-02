@@ -64,7 +64,7 @@ make console-test     tests/errorcodes → tsc --noEmit → vitest run
 
 视频能力的模块归属（架构返工两轮后的落点）：`video_store.go` 是 `video_tasks`/`video_images` 全部存储语句的唯一归属（API 只做传输与事务编排、worker 只做调度与厂商 seam、policy 只做冻结规则，契约测试 `TestVideoStorageOwnershipContract` 钉死）；`video_policy.go` 持有每 kind 能力元数据表（catalog 投影引用，不再内联协议字面量）、`videoKindSchema` 门槛级别、创建上下文解耦规则 `videoCreateContext`（客户端断连不决定创建结果，任务落真实厂商结论，刷新可查回）与轮询停机中断语义 `videoShutdownInterrupt`（停机不是厂商裁决，标注原因并保持状态）；轮询 worker 生命周期由 `videoPollWorker` 组件完整持有——stop 自取消派生 loop context 后等待在途轮询，`serve` 在启动点以 `defer` 注册 stop，任何返回路径（含 Serve 错误）先于 defer 的 store 关闭解开 worker（`cmd` 源码契约 + `TestVideoWorkerLifecycle` 运行时契约双重钉死）。
 
-调用明细账本导出的归属：`internal/relay/ledger_export.go` 是调用明细导出与同范围用量报表的唯一归属模块，持有显式 `requestLedgerExportScope`（嵌入 `reportVisibility` 并复用同一可见范围谓词）、费用定稿规则 `feeStatus`、唯一的结算投影 `requestLedgerSettlementProjection`（导出与合计共同选取，避免二次 SQL 副本）、导出读模型、同范围合计读模型 `requestLedgerTotals`（逐行流式扫描，不把范围全量载入内存）、用量分组与合计的单一入口 `requestLedgerUsage`（同一事务快照内先后读取分组与合计），以及 CSV 列清单 `requestLedgerExportColumns`；`console_reports.go` 只把查询参数映射为 scope、检查 10,000 行上限、设置 `X-Export-Rows` 并序列化返回行与合计，`accounting.go` 只保留结算与受理规则。契约测试 `TestConsoleSummariesExportOwnershipContract` 禁止其他文件复制该规则、投影或合计分类，并钉死导出与合计共用同一结算投影。本能力仍在既有 `relay` 模块内，未新增包或跨模块依赖，`architecture.json` 不变。
+调用明细账本与模型用量的归属：`internal/relay/ledger_export.go` 是调用明细导出与同范围合计的唯一归属模块，持有显式 `requestLedgerExportScope`（嵌入 `reportVisibility` 并复用同一可见范围谓词）、费用定稿规则 `feeStatus`、唯一的结算投影 `requestLedgerSettlementProjection`（导出、合计与用量行流共同选取，避免二次 SQL 副本）、导出读模型、同范围合计读模型 `requestLedgerTotals`，以及逐请求流式扫描 seam `scanRequestLedger`（逐行处理，不把范围全量载入内存）；它只读账本表，不 join `models`，因此模型改名、换别名或删除都不能影响范围与金额。`internal/relay/usage_report.go` 是模型用量报表的唯一归属模块，只消费 `scanRequestLedger` 的行流，负责按稳定标识归组、排序、组与合计逐项对账以及未知/缺失组落定。`internal/relay/model_identity.go` 是稳定模型身份的唯一归属模块，持有别名解析规则 `modelIdentityForAlias`（Go 函数，受理快照与迁移回溯共用同一次类型化解析，不再拼接 SQL 片段）、受理时快照决策 `startRequest`、一次性历史回溯 `backfillModelIdentity` 与报表状态分类 `modelIdentityStates`/`modelIdentityViewFor`；`store.go` 只保留纯参数化请求 INSERT `insertRequestStart`，接收已解析的 `model_id`/显示名，语句本身不读取 `models`，因此持久化写入不依赖配置表结构。`console_reports.go` 只把查询参数映射为 scope、检查 10,000 行上限、设置 `X-Export-Rows` 并序列化返回行与合计，`accounting.go` 只保留结算与受理规则。契约测试 `TestConsoleSummariesExportOwnershipContract` 禁止其他文件复制这些规则、投影或分类，钉死账本与用量读取不 join 当前模型配置、请求身份写入只经身份 seam、迁移回溯复用同一别名规则。本能力仍在既有 `relay` 模块内，未新增包或跨模块依赖，`architecture.json` 不变。
 
 ### 7.1 调用明细导出响应契约
 
@@ -83,8 +83,11 @@ make console-test     tests/errorcodes → tsc --noEmit → vitest run
 - `totals.requests` 为范围内请求总数；`fee_micro_usd`、`cost_micro_usd`、`reserved_micro_usd` 汇总与导出同名金额列完全同口径（整数微美元，以十进制字符串返回，保证超过 2^53 仍精确）；`pending` 为待确认尝试数。
 - `totals.confirmed_requests`、`pending_requests`、`not_charged_requests` 来自与导出相同的 `feeStatus` 单次分类，三者之和等于 `requests`。`zero_fee_requests` 为 `not_charged` 加上已定稿且 `charge_entries.fee` 合计为 0 的请求，是跨状态子集，待确认请求不计为真实零费用。
 - `applied_time.from` / `applied_time.to` 回显去首尾空白后的实际起止，空串表示未设置；时间口径为 UTC、起止均包含（`julianday(r.time) >= / <=`）。非法时间整次读取返回 `400 invalid_time_filter`，存储失败返回 `503 storage_unavailable`，不返回部分响应。
-- `totals` 与 `page`、`page_size`、别名分组及页面内搜索无关；同一时间、租户与筛选下翻页前后合计不变。范围与角色沿用 `resolveReportVisibility`，合计不会宽于明细行或导出。
-- 传输归属：分组与合计由 `ledger_export.go` 的单一能力调用 `requestLedgerUsage` 在同一事务快照内读取（合计内部为 `requestLedgerTotals`），relay 适配器只序列化；前端 `web/src/features/usage.tsx` 只渲染服务端合计，金额用共享 `money()`（BigInt，6 位小数）展示。
+- `totals` 与 `page`、`page_size`、分组及页面内搜索无关；同一时间、租户与筛选下翻页前后合计不变。范围与角色沿用 `resolveReportVisibility`，合计不会宽于明细行或导出。
+- `items` 每个元素是一个**稳定模型标识**分组（`model_id`），不是别名分组：`model_id` 为受理时快照；`model_status` 为 `active|disabled|missing|unknown`（`missing` = 快照有标识但当前 `models` 行不存在；`unknown` = 快照无标识）；`display_name` 为当前显示名（`missing` 用最近一条请求时显示名，`unknown` 固定「模型身份未知」）；`names`/`aliases` 为请求时显示名与别名的去重历史；另含组级 `confirmed_input_tokens`、`confirmed_output_tokens`、`confirmed_requests`、`pending_requests`、`not_charged_requests`、`zero_fee_requests`。`alias` 保留为兼容字段（已知组为当前公共别名，缺失/未知组为最近请求时别名）。
+- 身份未知组始终存在并固定排最后，`unknown_identity` 复用 `totals` 的字段集合，即使表内 25 项分页不可见也能解释其金额；其计数与金额已计入 `totals`。
+- 组与 `totals` 由同一次逐请求扫描（`ledger_export.go` 的 `scanRequestLedger`）、同一 `feeStatus` 分类累计并逐项对账；不一致时返回 `503 storage_unavailable`，不发布部分分组。当前身份状态由 `model_identity.go` 每身份读取一次，账本与用量读取不 join `models`。`model` 筛选仍是请求时公共别名的精确等值。
+- 传输归属：分组与合计由 `usage_report.go` 的单一能力调用 `requestLedgerUsage` 在同一事务快照内、从同一批扫描行累计，relay 适配器只序列化；前端 `web/src/features/usage.tsx` 只渲染服务端分组与合计，金额用共享 `money()`（BigInt，6 位小数）展示，不做客户端求和。
 
 ## 8. 主题契约
 

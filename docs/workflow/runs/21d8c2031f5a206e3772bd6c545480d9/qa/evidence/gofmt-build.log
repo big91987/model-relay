@@ -1,0 +1,5 @@
+# QA independent gofmt/build
+# date: Wed Dec  2 16:41:43 UTC 2026
+# gofmt -l cmd internal tests (empty = clean)
+# go build ./...
+build ok

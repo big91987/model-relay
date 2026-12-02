@@ -134,7 +134,7 @@ func TestConsoleUIAdmitsControlledLoopbackUpstream(test *testing.T) {
 	if err != nil {
 		test.Fatalf("installation not reopenable after UI stop: %v", err)
 	}
-	if reopened.Schema != 6 {
+	if reopened.Schema != 7 {
 		reopened.Close()
 		test.Fatalf("schema %d after reopen", reopened.Schema)
 	}
@@ -193,15 +193,15 @@ func TestConsoleUsageSeededFixture(test *testing.T) {
 	usage := session.call("GET", "/admin/api/usage?tenant="+tenant, nil, 200)
 	totals, _ := usage["totals"].(map[string]any)
 	want := map[string]any{
-		"requests":             float64(26),
+		"requests":             float64(27),
 		"fee_micro_usd":        "9007199254762203",
 		"cost_micro_usd":       "2311",
 		"reserved_micro_usd":   "777",
 		"pending":              float64(1),
-		"confirmed_requests":   float64(23),
+		"confirmed_requests":   float64(24),
 		"pending_requests":     float64(1),
 		"not_charged_requests": float64(2),
-		"zero_fee_requests":    float64(3),
+		"zero_fee_requests":    float64(4),
 	}
 	for name, value := range want {
 		if totals[name] != value {
@@ -210,11 +210,15 @@ func TestConsoleUsageSeededFixture(test *testing.T) {
 	}
 	items, _ := usage["items"].([]any)
 	if len(items) != 26 {
-		test.Fatalf("seeded alias groups: got %d", len(items))
+		test.Fatalf("seeded stable identity groups: got %d", len(items))
+	}
+	unknown, _ := usage["unknown_identity"].(map[string]any)
+	if unknown["requests"] != float64(1) || unknown["not_charged_requests"] != float64(1) || unknown["fee_micro_usd"] != "0" {
+		test.Fatalf("seeded unknown identity summary: %v", unknown)
 	}
 	window := session.call("GET", "/admin/api/usage?tenant="+tenant+"&from=2026-09-01T00%3A00%3A00Z&to=2026-09-01T23%3A59%3A59Z", nil, 200)
 	windowTotals, _ := window["totals"].(map[string]any)
-	if windowTotals["requests"] != float64(25) || windowTotals["fee_micro_usd"] != "21210" || windowTotals["confirmed_requests"] != float64(22) {
+	if windowTotals["requests"] != float64(26) || windowTotals["fee_micro_usd"] != "21210" || windowTotals["confirmed_requests"] != float64(23) {
 		test.Fatalf("seeded inclusive window totals: %v", windowTotals)
 	}
 	applied, _ := window["applied_time"].(map[string]any)

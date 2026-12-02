@@ -205,6 +205,131 @@ describe('usage scope totals', () => {
     expect(screen.getByText('时间口径：UTC，起止均包含 · 起始 2026-09-01T00:00:00Z · 截止 未设置')).toBeTruthy();
   });
 
+  it('renders stable model identity rows, history and the unknown group', async () => {
+    const identity = (overrides: Record<string, any> = {}) => ({
+      alias: 'alias-active',
+      model_id: 'mdl_000000000000000000000001',
+      display_name: 'Shared Name',
+      model_status: 'active',
+      names: ['Shared Name'],
+      aliases: ['alias-active'],
+      requests: 1,
+      pending: 0,
+      reserved_micro_usd: '0',
+      fee_micro_usd: '5',
+      cost_micro_usd: '1',
+      confirmed_input_tokens: 1,
+      confirmed_output_tokens: 1,
+      confirmed_requests: 1,
+      pending_requests: 0,
+      not_charged_requests: 0,
+      zero_fee_requests: 0,
+      ...overrides,
+    });
+    usageByTenant['tenant-alpha'] = () =>
+      json({
+        items: [
+          identity({ names: ['Legacy Name', 'Shared Name'], aliases: ['alias-legacy', 'alias-active'] }),
+          identity({ model_id: 'mdl_000000000000000000000002', alias: 'alias-second' }),
+          identity({ display_name: 'Stopped Model', model_id: 'mdl_000000000000000000000003', model_status: 'disabled' }),
+          identity({ display_name: 'Gone Model', model_id: 'mdl_000000000000000000000004', model_status: 'missing', names: ['Gone Model'], aliases: ['alias-gone'] }),
+          identity({ alias: '', model_id: '', display_name: '模型身份未知', model_status: 'unknown', names: [], aliases: [], fee_micro_usd: '7', pending_requests: 1, confirmed_requests: 0 }),
+        ],
+        totals: totals({ requests: 5, fee_micro_usd: '27', cost_micro_usd: '5', confirmed_requests: 4, pending_requests: 1 }),
+        unknown_identity: {
+          requests: 1,
+          fee_micro_usd: '7',
+          cost_micro_usd: '1',
+          reserved_micro_usd: '0',
+          pending: 0,
+          confirmed_requests: 0,
+          pending_requests: 1,
+          not_charged_requests: 0,
+          zero_fee_requests: 0,
+        },
+        applied_time: { from: '', to: '' },
+        currency: 'USD',
+        unknown_is_not_zero: true,
+      });
+    await openUsage();
+    await screen.findByText('共 5 条请求');
+    // Two distinct models may share a display name; the stable identity keeps
+    // them separately readable.
+    expect(screen.getAllByText('Shared Name').length).toBe(2);
+    expect(screen.getByText('mdl_000000000000000000000001')).toBeTruthy();
+    expect(screen.getByText('mdl_000000000000000000000002')).toBeTruthy();
+    expect(screen.getByText('历史名称：Legacy Name')).toBeTruthy();
+    expect(screen.getByText('已停用')).toBeTruthy();
+    expect(screen.getByText('记录缺失（已删除）')).toBeTruthy();
+    expect(screen.getAllByText('模型身份未知').length).toBeGreaterThan(0);
+    expect(screen.getByText('模型身份未知：1 条请求，已确认租户费 0.000007 USD（已计入上方合计）')).toBeTruthy();
+    expect(screen.getByText('（非最终，含待确认）')).toBeTruthy();
+  });
+
+  it('omits the unknown identity note when the scope has none', async () => {
+    usageByTenant['tenant-alpha'] = () =>
+      json({
+        items: [group('alias-alpha')],
+        totals: totals({ requests: 1, fee_micro_usd: '3', cost_micro_usd: '1', confirmed_requests: 1 }),
+        unknown_identity: { requests: 0, fee_micro_usd: '0', cost_micro_usd: '0', reserved_micro_usd: '0', pending: 0, confirmed_requests: 0, pending_requests: 0, not_charged_requests: 0, zero_fee_requests: 0 },
+        applied_time: { from: '', to: '' },
+        currency: 'USD',
+        unknown_is_not_zero: true,
+      });
+    await openUsage();
+    await screen.findByText('共 1 条请求');
+    expect(screen.queryByText(/模型身份未知：/)).toBeNull();
+  });
+
+  it('keeps the totals while paging and searching stable identity groups', async () => {
+    const identity = (index: number) => ({
+      alias: `alias-${String(index).padStart(2, '0')}`,
+      model_id: `mdl_${String(index).padStart(24, '0')}`,
+      display_name: `Model ${String(index).padStart(2, '0')}`,
+      model_status: 'active',
+      names: [`Legacy ${String(index).padStart(2, '0')}`, `Model ${String(index).padStart(2, '0')}`],
+      aliases: [`alias-${String(index).padStart(2, '0')}`],
+      requests: 1,
+      pending: 0,
+      reserved_micro_usd: '0',
+      fee_micro_usd: '3',
+      cost_micro_usd: '1',
+      confirmed_input_tokens: 1,
+      confirmed_output_tokens: 1,
+      confirmed_requests: 1,
+      pending_requests: 0,
+      not_charged_requests: 0,
+      zero_fee_requests: 0,
+    });
+    const items = Array.from({ length: 26 }, (_, index) => identity(index + 1));
+    usageByTenant['tenant-alpha'] = () =>
+      json({
+        items,
+        totals: totals({ requests: 26, fee_micro_usd: '78', cost_micro_usd: '26', confirmed_requests: 26 }),
+        unknown_identity: { requests: 0, fee_micro_usd: '0', cost_micro_usd: '0', reserved_micro_usd: '0', pending: 0, confirmed_requests: 0, pending_requests: 0, not_charged_requests: 0, zero_fee_requests: 0 },
+        applied_time: { from: '', to: '' },
+        currency: 'USD',
+        unknown_is_not_zero: true,
+      });
+    await openUsage();
+    await screen.findByText('共 26 条请求');
+    const before = summaryText();
+    fireEvent.click(screen.getByRole('button', { name: '下一组' }));
+    await screen.findByText('第2组 · 共26项');
+    expect(summaryText()).toBe(before);
+    // Search matches the request-time history name, not only the current one.
+    fireEvent.change(screen.getByLabelText('搜索当前列表'), { target: { value: 'Legacy 26' } });
+    await screen.findByText('Model 26');
+    expect(screen.queryByText('Model 01')).toBeNull();
+    expect(summaryText()).toBe(before);
+    fireEvent.change(screen.getByLabelText('搜索当前列表'), { target: { value: 'mdl_000000000000000000000005' } });
+    await screen.findByText('Model 05');
+    expect(summaryText()).toBe(before);
+    fireEvent.change(screen.getByLabelText('搜索当前列表'), { target: { value: '' } });
+    await screen.findByText(/共26项/);
+    expect(summaryText()).toBe(before);
+  });
+
   it('drops the previous totals when the tenant changes', async () => {
     await openUsage();
     await screen.findByText('共 1 条请求');
