@@ -51,8 +51,8 @@ type Location struct {
 | 命令 | 前置 | 成功结果 | 失败与清理 |
 |---|---|---|---|
 | `init` | 目标不存在；密钥不存在；默认布局数据目录为空 | 打印一次性管理员密码；数据库/密钥/锁 0600 | 只清理本次创建的临时文件、密钥、空数据目录与锁；不覆盖既有数据库或密钥 |
-| `serve` | 数据库为普通文件；密钥匹配；schema 6 | 监听 loopback，`/healthz` 报告实际 schema；schema 6 时启动服务端视频轮询 worker（启动点即以 defer 注册 stop；stop 自取消派生 context 后等待在途轮询，任何返回路径先于 store 关闭解开 worker） | 缺失/非普通文件/密钥不匹配/非 schema 6/锁冲突/监听失败均非零退出，安装保留；worker 收尾由 defer 兜住，不留轮询 goroutine |
-| `upgrade` | 数据库存在；`--output` 为新文件 | schema 1/2/3/4/5→6，返回 `migrated` 或 `already_current` | 先备份；单事务迁移（5→6 的 models 重建在事务外以连接级 pragma 关闭外键，提交后恢复）；失败回滚、源数据与备份保留 |
+| `serve` | 数据库为普通文件；密钥匹配；schema 7 | 监听 loopback，`/healthz` 报告实际 schema；schema 6 以上启动服务端视频轮询 worker（启动点即以 defer 注册 stop；stop 自取消派生 context 后等待在途轮询，任何返回路径先于 store 关闭解开 worker） | 缺失/非普通文件/密钥不匹配/非 schema 7/锁冲突/监听失败均非零退出，安装保留；worker 收尾由 defer 兜住，不留轮询 goroutine |
+| `upgrade` | 数据库存在；`--output` 为新文件 | schema 1/2/3/4/5/6→7，返回 `migrated` 或 `already_current` | 先备份；单事务迁移（6→7 与 5→6 的 models 重建在事务外以连接级 pragma 关闭外键，提交后恢复）；失败回滚、源数据与备份保留 |
 | `backup` | 数据库存在；`--output` 新文件 | checkpoint(TRUNCATE) 后生成含 manifest 与 sha256 的 tar，0600 | 锁冲突/输出已存在/checkpoint 未完成即失败，删除本次输出 |
 | `restore` | 归档有效；目标不存在（默认布局要求空目录）；密钥匹配归档 | 校验条目、大小、checksum、schema 与管理员后原子发布 | 校验失败不发布；清理临时目录；绝不覆盖既有目标 |
 | `reset-password` | `--password-stdin`；数据库存在；密钥匹配 | 事务内替换管理员密码盐/哈希 | 输入为空/超长/锁冲突/密钥不匹配即失败，不回显密码 |
@@ -61,7 +61,7 @@ type Location struct {
 
 ## 6. 初始化与恢复的原子发布
 
-- `init`：校验后取锁 → 0600 独占创建密钥 → 在同目录以 `journal_mode=DELETE` 创建 `<database>.init-<random>.tmp` 并写入完整 schema 6 → 提交后 `fsync` 数据库与目录 → `os.Link(temp, target)` 原子独占发布 → 删除临时文件。任一步失败回滚并清理本次产物。
+- `init`：校验后取锁 → 0600 独占创建密钥 → 在同目录以 `journal_mode=DELETE` 创建 `<database>.init-<random>.tmp` 并写入完整 schema 7 → 提交后 `fsync` 数据库与目录 → `os.Link(temp, target)` 原子独占发布 → 删除临时文件。任一步失败回滚并清理本次产物。
 - `restore`：校验归档结构与 checksum → 解压到目标父目录内临时目录 → 用目标密钥打开临时库校验 schema 与管理员 → 自定义布局用同目录硬链接发布，默认布局用目录重命名发布。不支持原子独占发布的文件系统明确失败，不降级为覆盖写。
 - 进程被杀后临时文件可能残留，但目标要么不存在、要么是完整安装；下次运行不会把残留临时文件当作安装。
 
@@ -71,11 +71,11 @@ type Location struct {
 解析坐标 → 取锁 → 打开并校验当前 schema/material
   → 已是最新：integrity_check 后返回 already_current（不写备份）
   → 需要迁移：要求 --output 新文件 → 先 backup（archive + manifest + sha256）
-  → 单事务逐级执行 schema 1→2→3→4→5→6 中缺失的级 → 校验 material/console/routing/integrity(+foreign_key_check)
+  → 单事务逐级执行 schema 1→2→3→4→5→6→7 中缺失的级 → 校验 material/console/routing/integrity(+foreign_key_check)
   → 提交；失败回滚并保留源数据库与备份
 ```
 
-`serve` 从不隐式升级；schema≠6 明确要求 `upgrade`。升级保留旧管理员、应用 Key、模型/路由（含 kind 能力域）、预算、日志、用量与账单。schema 6 引入 `video_tasks`/`video_images`（视频任务、厂商关联与产物字节 BLOB）并把 `models.kind` 域扩为 `chat|embeddings|video`（官方十二步表重建：新建同形表→复制→删旧→改名，重建期间外键关闭并在提交后恢复，逐表计数守恒断言）。
+`serve` 从不隐式升级；schema≠7 明确要求 `upgrade`。升级保留旧管理员、应用 Key、模型/路由（含 kind 能力域）、预算、日志、用量与账单。schema 6 引入 `video_tasks`/`video_images`（视频任务、厂商关联与产物字节 BLOB）并把 `models.kind` 域扩为 `chat|embeddings|video`（官方十二步表重建：新建同形表→复制→删旧→改名，重建期间外键关闭并在提交后恢复，逐表计数守恒断言）。schema 7 引入稳定模型身份：`models.model_id`（`mdl_` + 24 位小写十六进制，列默认表达式生成、`UNIQUE NOT NULL`、不复用）、`models.display_name`（空串表示等同当前公共别名）与 `requests.model_id`/`requests.model_display_name` 受理时快照；`models` 按同一十二步重建，子表计数守恒包含 `video_tasks`，随后一次性、幂等回溯仅别名精确命中现存模型的既有请求，其余保持未知；迁移前备份、单事务、失败保留源数据。
 
 ## 8. 重启守恒
 

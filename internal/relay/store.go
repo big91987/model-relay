@@ -214,13 +214,13 @@ func InitConsole(directory, keyFile string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return initSchemaAt(location, 6)
+	return initSchemaAt(location, 7)
 }
 
 // InitConsoleAt initializes an installation at an already resolved location.
 // Custom locations must point at a database file that does not exist yet.
 func InitConsoleAt(location Location) (string, error) {
-	return initSchemaAt(location, 6)
+	return initSchemaAt(location, 7)
 }
 
 func initSchemaAt(location Location, version int) (string, error) {
@@ -377,6 +377,14 @@ func initSchemaAt(location Location, version int) (string, error) {
 			return "", err
 		}
 	}
+	if version >= 7 {
+		if err = upgradeModelIdentity(transaction); err != nil {
+			transaction.Rollback()
+			db.Close()
+			cleanup()
+			return "", err
+		}
+	}
 	if err = routingExtension(transaction, true); err != nil {
 		transaction.Rollback()
 		db.Close()
@@ -515,7 +523,7 @@ func openLocation(location Location, allowLegacy bool) (*Store, error) {
 	}
 	var version int
 	var sentinel []byte
-	if err = db.QueryRow("SELECT version,sentinel FROM meta").Scan(&version, &sentinel); err != nil || (version != 1 && version != 2 && version != 3 && version != 4 && version != 5 && version != 6) {
+	if err = db.QueryRow("SELECT version,sentinel FROM meta").Scan(&version, &sentinel); err != nil || (version != 1 && version != 2 && version != 3 && version != 4 && version != 5 && version != 6 && version != 7) {
 		store.Close()
 		return nil, errors.New("unsupported or invalid database version")
 	}
@@ -657,11 +665,46 @@ type Record struct {
 	LatencyEvidence    []LatencyResult        `json:"latency_observations"`
 }
 
+// requestStartWriter is the write seam shared by the live database and the
+// schema 7 request-start transaction.
+type requestStartWriter interface {
+	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
+}
+
+// requestStartColumns is the request row prefix shared by every schema.
+const requestStartColumns = "id,time,key_id,alias,model,stream,revision,state,error_code,evidence_version,config_revision,model_revision"
+
+// insertRequestStart writes the pure request-start INSERT. It owns persistence
+// only: the stable identity snapshot already resolved by the identity module is
+// passed as parameters, so this statement never reads configuration state and a
+// change to the models schema cannot reach the request write boundary.
+func (store *Store) insertRequestStart(ctx context.Context, writer requestStartWriter, record Record, modelID, displayName string) error {
+	arguments := []any{record.ID, record.Time, record.KeyID, record.Alias, record.Model, record.Stream, record.Revision, record.ConfigRevision, record.ModelRevision}
+	query := "INSERT INTO requests(" + requestStartColumns + ") VALUES(?,?,?,?,?,?,?,'started','',2,?,?)"
+	if store.Schema >= 7 {
+		query = "INSERT INTO requests(" + requestStartColumns + ",model_id,model_display_name) VALUES(?,?,?,?,?,?,?,'started','',2,?,?,?,?)"
+		arguments = append(arguments, nullableText(modelID), nullableText(displayName))
+	}
+	_, err := writer.ExecContext(ctx, query, arguments...)
+	return err
+}
+
+// nullableText stores an unresolved identity as NULL, the published "could not
+// be determined" history, instead of an empty string that would look resolved.
+func nullableText(value string) any {
+	if value == "" {
+		return nil
+	}
+	return value
+}
+
 func (store *Store) Start(record Record) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
-	_, err := store.DB.ExecContext(ctx, "INSERT INTO requests(id,time,key_id,alias,model,stream,revision,state,error_code,evidence_version,config_revision,model_revision) VALUES(?,?,?,?,?,?,?,'started','',2,?,?)", record.ID, record.Time, record.KeyID, record.Alias, record.Model, record.Stream, record.Revision, record.ConfigRevision, record.ModelRevision)
-	return err
+	// The request-start seam in the identity module resolves the snapshot and
+	// delegates the pure INSERT here, so request attribution, migration backfill
+	// and reporting classification cannot diverge.
+	return store.startRequest(ctx, record)
 }
 func (store *Store) Finish(record Record) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)

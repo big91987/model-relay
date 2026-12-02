@@ -1329,7 +1329,7 @@ func TestModelKindSchemaFiveRoundTrip(test *testing.T) {
 	if err != nil {
 		test.Fatal("schema5 open", err)
 	}
-	if store.Schema != 6 {
+	if store.Schema != 7 {
 		test.Fatal("fresh installation schema", store.Schema)
 	}
 	server := New(store, Config{Authority: "127.0.0.1:5544"})
@@ -1401,7 +1401,7 @@ func TestModelKindSchemaFiveRoundTrip(test *testing.T) {
 		test.Fatal("restored open", err)
 	}
 	defer reopened.Close()
-	if reopened.Schema != 6 {
+	if reopened.Schema != 7 {
 		test.Fatal("restored schema", reopened.Schema)
 	}
 	model, err := reopened.routeModel("vector")
@@ -1433,7 +1433,7 @@ func TestModelKindUpgradeFromSchemaFour(test *testing.T) {
 	}
 	seeded.Close()
 	result, err := UpgradeConsoleAt(location, filepath.Join(root, "before.tar"))
-	if err != nil || result.Result != "migrated" || result.FromSchema != 4 || result.Schema != 6 {
+	if err != nil || result.Result != "migrated" || result.FromSchema != 4 || result.Schema != 7 {
 		test.Fatal("upgrade 4 to 5", result, err)
 	}
 	store, err := OpenAt(location)
@@ -1470,7 +1470,7 @@ func TestModelKindUpgradeFromSchemaFour(test *testing.T) {
 	}
 	reopened.Close()
 	repeat, err := UpgradeConsoleAt(location, filepath.Join(root, "repeat.tar"))
-	if err != nil || repeat.Result != "already_current" || repeat.Schema != 6 {
+	if err != nil || repeat.Result != "already_current" || repeat.Schema != 7 {
 		test.Fatal("idempotent upgrade", repeat, err)
 	}
 }

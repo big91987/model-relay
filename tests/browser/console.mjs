@@ -894,22 +894,50 @@ try {
     await page.waitForFunction(id=>new URLSearchParams(location.hash.split('?')[1]||'').get('tenant')===id,usageFixture.tenant);
     await pressNav('用量分析');
     const usageSummary=page.locator('[aria-label="筛选范围费用合计"]');
-    await usageSummary.getByText('共 26 条请求').waitFor();
+    await usageSummary.getByText('共 27 条请求').waitFor();
     const seededTotals=await usageSummary.textContent();
     assert.ok(seededTotals.includes('已确认租户费合计 9007199254.762203 USD'),'scope fee above 2^53 must stay exact');
     assert.ok(seededTotals.includes('已确认供应商成本合计 0.002311 USD'),'scope cost total');
     assert.ok(seededTotals.includes('保守预留（非实际费用）0.000777 USD'),'reserved is not a charged fee');
-    assert.ok(seededTotals.includes('已定稿 23 · 待确认/未知 1 · 未计费 2'),'three fee states are distinguishable');
-    assert.ok(seededTotals.includes('其中真实零费用 3 条'),'real zero excludes pending');
+    assert.ok(seededTotals.includes('已定稿 24 · 待确认/未知 1 · 未计费 2'),'three fee states are distinguishable');
+    assert.ok(seededTotals.includes('其中真实零费用 4 条'),'real zero excludes pending');
     await usageSummary.getByText('存在待确认记录：上述已确认合计不是最终总额。').waitFor();
+    // The explicit unknown identity group is explained outside the 25-row
+    // table paging, and its zero amount is already inside the scope total.
+    await usageSummary.getByText('模型身份未知：1 条请求，已确认租户费 0.000000 USD（已计入上方合计）').waitFor();
+    stage=`usage-model-identity-${width}`;
+    // Stable identities: a renamed/re-aliased model keeps one row and its
+    // history, two distinct models share a display name, and deleted,
+    // disabled and unknown identities stay separately explainable.
+    const historyRow=page.getByRole('row').filter({hasText:'显示模型 01'}).first();
+    await historyRow.waitFor();
+    assert.ok((await historyRow.textContent()).includes('历史名称：显示模型 01 旧名'),'request-time name history is shown');
+    assert.equal(await page.getByRole('row').filter({hasText:'显示模型 21'}).count(),2,'same display name stays two rows');
+    await page.getByRole('row').filter({hasText:'停用模型'}).waitFor();
+    assert.ok((await page.getByRole('row').filter({hasText:'停用模型'}).textContent()).includes('已停用'),'disabled identity status');
+    assert.ok((await page.getByRole('row').filter({hasText:'已删除模型'}).textContent()).includes('记录缺失（已删除）'),'deleted identity status');
+    const stableID=(await historyRow.locator('.technical-value').textContent())||'';
+    assert.ok(/^mdl_[0-9a-f]{24}$/.test(stableID),'stable model identity is shown in full');
     await page.screenshot({path:`test-results/after-usage-summary-${width}.png`,fullPage:true});
     stage=`usage-summary-paging-${width}`;
     await page.getByRole('button',{name:'下一组',exact:true}).click();
     await page.locator('#content').getByText('第2组 · 共26项').waitFor();
     assert.equal(await usageSummary.textContent(),seededTotals,'paging must not change the scope total');
+    // The list searches the whole row JSON, so the request-time alias reaches
+    // the group even though the visible identity column shows the display name.
     await page.getByLabel('搜索当前列表').fill('usage-alias-26');
-    await page.getByRole('row').filter({hasText:'usage-alias-26'}).waitFor();
+    const largeRow=page.getByRole('row').filter({hasText:'大额模型'});
+    await largeRow.waitFor();
+    assert.ok((await largeRow.textContent()).includes('mdl_'),'stable identity row keeps its stable id');
     assert.equal(await usageSummary.textContent(),seededTotals,'client search must not change the scope total');
+    // Search also matches the request-time history name and the stable id.
+    await page.getByLabel('搜索当前列表').fill('显示模型 01 旧名');
+    await page.getByRole('row').filter({hasText:'历史名称：显示模型 01 旧名'}).waitFor();
+    assert.equal(await usageSummary.textContent(),seededTotals,'history-name search must not change the scope total');
+    await page.getByLabel('搜索当前列表').fill(stableID);
+    await page.getByRole('row').filter({hasText:stableID}).waitFor();
+    assert.equal(await page.locator('#content tbody tr').count(),1,'stable id search filters visible rows only');
+    assert.equal(await usageSummary.textContent(),seededTotals,'stable id search must not change the scope total');
     await page.getByLabel('搜索当前列表').fill('');
     stage=`usage-summary-window-${width}`;
     const windowResponse=page.waitForResponse(response=>new URL(response.url()).pathname==='/admin/api/usage');
@@ -917,7 +945,7 @@ try {
     await page.getByLabel('截止UTC时间').fill('2026-09-01T23:59:59Z');
     await page.getByRole('button',{name:'筛选',exact:true}).click();
     assert.equal((await windowResponse).status(),200);
-    await usageSummary.getByText('共 25 条请求').waitFor();
+    await usageSummary.getByText('共 26 条请求').waitFor();
     const windowTotals=await usageSummary.textContent();
     assert.ok(windowTotals.includes('起始 2026-09-01T00:00:00Z · 截止 2026-09-01T23:59:59Z'),'applied UTC window is echoed');
     assert.ok(windowTotals.includes('已确认租户费合计 0.021210 USD'),'window total excludes the row after 23:59:59');
@@ -927,7 +955,7 @@ try {
     await page.getByLabel('截止UTC时间').fill('');
     await page.getByRole('button',{name:'筛选',exact:true}).click();
     assert.equal((await openResponse).status(),200);
-    await usageSummary.getByText('共 26 条请求').waitFor();
+    await usageSummary.getByText('共 27 条请求').waitFor();
     assert.ok((await usageSummary.textContent()).includes('截止 未设置'),'one open end is shown explicitly');
     stage=`usage-summary-recovery-${width}`;
     await page.getByLabel('起始UTC时间').fill('not-a-time');
@@ -940,7 +968,7 @@ try {
     await page.getByLabel('起始UTC时间').fill('2026-09-01T00:00:00Z');
     await page.getByRole('button',{name:'筛选',exact:true}).click();
     assert.equal((await recoverResponse).status(),200);
-    await usageSummary.getByText('共 26 条请求').waitFor();
+    await usageSummary.getByText('共 27 条请求').waitFor();
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'usage summary must not overflow');
     if(width===390)assert.ok(await usageSummary.isVisible(),'390px summary stays readable');
     diagnostics.usage_scope_totals=true;

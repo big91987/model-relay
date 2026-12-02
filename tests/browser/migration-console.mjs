@@ -23,7 +23,7 @@ try {
       assert.equal(health.status(), 200);
       const schema = (await health.json()).storage_schema;
       diagnostic.schema = Number.isSafeInteger(schema) ? schema : null;
-      assert.equal(diagnostic.schema, 6);
+      assert.equal(diagnostic.schema, 7);
       const page = await context.newPage();
       page.on('response', response => {
         const path = new URL(response.url()).pathname;
@@ -62,13 +62,13 @@ try {
       assert.equal(overview.status(), 200);
       assert.ok((await overview.json()).legacy_pending_requests > 0);
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
-      console.log(`PASS migrated schema6 native identity/keys/pending-history viewport=${width}`);
+      console.log(`PASS migrated schema7 native identity/keys/pending-history viewport=${width}`);
     } finally {
       await context.close();
     }
   }
   // New-object journey after the explicit production upgrade to the current
-  // schema (6). The legacy Key contract above still sees exactly the two
+  // schema (7). The legacy Key contract above still sees exactly the two
   // migrated Keys, so this runs once the per-width readback is complete. It
   // replaces the removed schema 2 native-UI check: the product console only
   // exists at the current console schema.

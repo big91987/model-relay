@@ -1,0 +1,31 @@
+# QA independent rerun: focused Go tests
+# command: go test -race -count=1 -v -timeout=300s -run '<identity|scope|failures|ownership>' ./internal/relay
+# date: Wed Dec  2 16:41:28 UTC 2026
+# candidate HEAD: 57cf53f1dda6421146aefa717009503946ae8f48
+
+=== RUN   TestConsoleSummariesUsageTotalsScope
+=== PAUSE TestConsoleSummariesUsageTotalsScope
+=== RUN   TestConsoleSummariesUsageTotalsFailures
+=== PAUSE TestConsoleSummariesUsageTotalsFailures
+=== RUN   TestConsoleSummariesExportOwnershipContract
+=== PAUSE TestConsoleSummariesExportOwnershipContract
+=== RUN   TestConsoleSummariesUsageModelIdentityReconciliation
+=== PAUSE TestConsoleSummariesUsageModelIdentityReconciliation
+=== RUN   TestConsoleSummariesUsageModelIdentitySnapshot
+=== PAUSE TestConsoleSummariesUsageModelIdentitySnapshot
+=== RUN   TestModelIdentityMigrationBackfill
+=== PAUSE TestModelIdentityMigrationBackfill
+=== CONT  TestModelIdentityMigrationBackfill
+=== CONT  TestConsoleSummariesExportOwnershipContract
+=== CONT  TestConsoleSummariesUsageModelIdentitySnapshot
+=== CONT  TestConsoleSummariesUsageModelIdentityReconciliation
+=== CONT  TestConsoleSummariesUsageTotalsFailures
+=== CONT  TestConsoleSummariesUsageTotalsScope
+--- PASS: TestConsoleSummariesExportOwnershipContract (0.04s)
+--- PASS: TestModelIdentityMigrationBackfill (1.40s)
+--- PASS: TestConsoleSummariesUsageModelIdentitySnapshot (2.66s)
+--- PASS: TestConsoleSummariesUsageModelIdentityReconciliation (2.66s)
+--- PASS: TestConsoleSummariesUsageTotalsFailures (5.20s)
+--- PASS: TestConsoleSummariesUsageTotalsScope (9.97s)
+PASS
+ok  	model-relay/internal/relay	11.540s

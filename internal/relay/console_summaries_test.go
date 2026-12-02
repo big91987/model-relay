@@ -1010,15 +1010,21 @@ func TestConsoleSummariesUsageTotalsFailures(test *testing.T) {
 	}
 }
 
-// TestConsoleSummariesExportOwnershipContract pins the single owning module of
-// the call-ledger export (architecture review: module_responsibilities).
-// ledger_export.go owns the fee finality rule, the typed export scope, its
-// predicate, the read model and the published projection; the HTTP adapter
-// (console_reports.go) only maps filters and serializes. A second copy in
-// accounting.go, the handler or any other file fails here.
+// TestConsoleSummariesExportOwnershipContract pins the owning modules of the
+// call-ledger read models and stable model identity (architecture review:
+// module_responsibilities, dependency_direction, business_rule_ownership and
+// state_ownership). ledger_export.go owns the fee finality rule, the typed
+// export scope, its predicate, the ledger read models and the published
+// projection; usage_report.go owns grouping, ordering, reconciliation and
+// unknown-group finalization; model_identity.go owns alias resolution, the
+// request-start snapshot decision, the historical backfill and identity status
+// classification, while store.go owns the pure parameterized request INSERT.
+// The HTTP adapter (console_reports.go) only maps filters and
+// serializes. A second copy, or a ledger read that joins current model
+// configuration, fails here.
 func TestConsoleSummariesExportOwnershipContract(test *testing.T) {
 	test.Parallel()
-	owners := map[string]bool{"ledger_export.go": true}
+	owners := map[string]bool{"ledger_export.go": true, "usage_report.go": true, "model_identity.go": true}
 	markers := []string{
 		"func feeStatus(",
 		"func requestFeeStatus(",
@@ -1028,11 +1034,19 @@ func TestConsoleSummariesExportOwnershipContract(test *testing.T) {
 		"func requestLedgerExport(transaction *sql.Tx",
 		"func requestLedgerTotals(transaction *sql.Tx",
 		"func requestLedgerUsage(transaction *sql.Tx",
+		"type requestLedgerUsageGroup struct",
+		"func (totals *requestLedgerTotalsResult) add(",
+		"modelStatusUnknown",
 		"requestLedgerSettlementProjection",
 		"var requestLedgerExportColumns =",
 		"feeStatusConfirmed",
 		"feeStatusPending",
 		"feeStatusNotCharged",
+		"func modelIdentityForAlias(",
+		"func modelIdentityStates(",
+		"func modelIdentityViewFor(",
+		"func backfillModelIdentity(",
+		"func (store *Store) startRequest(",
 	}
 	entries, err := os.ReadDir(".")
 	if err != nil {
@@ -1049,7 +1063,7 @@ func TestConsoleSummariesExportOwnershipContract(test *testing.T) {
 		}
 		for _, marker := range markers {
 			if strings.Contains(string(source), marker) {
-				test.Fatal("call-ledger export responsibility outside its owning module", name, marker)
+				test.Fatal("call-ledger or model-identity responsibility outside its owning module", name, marker)
 			}
 		}
 	}
@@ -1082,5 +1096,66 @@ func TestConsoleSummariesExportOwnershipContract(test *testing.T) {
 	}
 	if strings.Count(ownerText, "requestLedgerSettlementProjection") < 3 {
 		test.Fatal("export and totals must share one settlement projection instead of inline SQL copies")
+	}
+	// The ledger capability and the usage report must read ledger rows only.
+	// Current model configuration is resolved by model_identity.go, once per
+	// identity, so a rename or deletion cannot reach scope or amounts.
+	for _, name := range []string{"ledger_export.go", "usage_report.go"} {
+		source, readErr := os.ReadFile(name)
+		if readErr != nil {
+			test.Fatal("read ledger owner", name, readErr)
+		}
+		if strings.Contains(string(source), "FROM models") || strings.Contains(string(source), "JOIN models") {
+			test.Fatal("ledger and usage reads must not join current model configuration", name)
+		}
+	}
+	// Request start delegates the identity decision to model_identity.go and
+	// keeps only the pure INSERT in the persistence owner. The INSERT must carry
+	// the resolved snapshot as parameters: embedding a models lookup in the
+	// statement would couple request storage to the configuration schema.
+	store, err := os.ReadFile("store.go")
+	if err != nil {
+		test.Fatal("read store", err)
+	}
+	storeText := string(store)
+	if !strings.Contains(storeText, "store.startRequest(ctx, record)") {
+		test.Fatal("Store.Start must delegate the identity snapshot decision to model_identity.go")
+	}
+	if !strings.Contains(storeText, "func (store *Store) insertRequestStart(") || !strings.Contains(storeText, "INSERT INTO requests") {
+		test.Fatal("the persistence owner must hold the request-start INSERT")
+	}
+	insertStart := strings.Index(storeText, "func (store *Store) insertRequestStart(")
+	if insertStart < 0 {
+		test.Fatal("request-start INSERT seam not found")
+	}
+	insertEnd := strings.Index(storeText[insertStart:], "\nfunc ")
+	if insertEnd < 0 {
+		test.Fatal("request-start INSERT seam end not found")
+	}
+	insertBody := storeText[insertStart : insertStart+insertEnd]
+	if strings.Contains(insertBody, "models") {
+		test.Fatal("the request-start INSERT must not read configuration state")
+	}
+	identity, err := os.ReadFile("model_identity.go")
+	if err != nil {
+		test.Fatal("read identity owner", err)
+	}
+	identityText := string(identity)
+	for _, marker := range []string{"func modelIdentityForAlias(", "func (store *Store) startRequest(", "func backfillModelIdentity(", "func modelIdentityStates(", "func modelIdentityViewFor("} {
+		if !strings.Contains(identityText, marker) {
+			test.Fatal("model identity must stay in one owning module", marker)
+		}
+	}
+	// The alias rule is Go resolution reused by both call sites, not SQL text
+	// concatenated into two different statements.
+	if !strings.Contains(identityText, "QueryRowContext") || strings.Contains(identityText, "aliasExpr") || strings.Contains(identityText, "modelIdentityForAlias(\"?\")") {
+		test.Fatal("alias resolution must be one typed Go rule, not shared SQL text")
+	}
+	schema, err := os.ReadFile("model_identity_schema.go")
+	if err != nil {
+		test.Fatal("read identity migration", err)
+	}
+	if !strings.Contains(string(schema), "backfillModelIdentity(transaction)") {
+		test.Fatal("the migration must reuse the identity module's backfill rule")
 	}
 }

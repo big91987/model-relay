@@ -149,8 +149,12 @@ func (server *Server) consoleReports(writer http.ResponseWriter, request *http.R
 			return
 		}
 		reply(writer, 200, map[string]any{
-			"items":               report.Items,
-			"totals":              report.Totals.response(),
+			"items":  report.Items,
+			"totals": report.Totals.response(),
+			// The unknown identity group is always reported, even at zero, so
+			// the page can explain requests whose model could not be
+			// determined independently of the 25-row table paging.
+			"unknown_identity":    report.Unknown.response(),
 			"applied_time":        map[string]any{"from": fromFilter, "to": toFilter},
 			"currency":            "USD",
 			"unknown_is_not_zero": true,
