@@ -26,6 +26,7 @@ const changeRulesPath = "tests/change-rules.json"
 
 const coreGroupID = "core"
 const fullQuickGroupID = "full-quick"
+const relayGroupID = "go-relay"
 
 type changeRulesFile struct {
 	Version  int                    `json:"version"`
@@ -386,6 +387,10 @@ func changeGroupRank(id string) int {
 		// The quick gate replaces core and builds the console assets used by
 		// retained Go test groups. Run it in the same preparation position.
 		return 0
+	case id == relayGroupID:
+		// The broad Relay suite needs the console build but is independent of
+		// the other checks. Run it last so a failed candidate can return early.
+		return 5
 	case strings.HasPrefix(id, "go-"):
 		return 1
 	case strings.HasPrefix(id, "node-"):
@@ -499,6 +504,14 @@ func selectChangeGroups(rules *changeRulesFile, files []changedFile) changeSelec
 			})
 		}
 	}
+	// The full Relay package covers every explicitly filtered Relay group.
+	if _, fullRelay := groups[relayGroupID]; fullRelay {
+		for id := range groups {
+			if strings.HasPrefix(id, relayGroupID+"-") {
+				delete(groups, id)
+			}
+		}
+	}
 	for _, group := range groups {
 		selection.Groups = append(selection.Groups, *group)
 	}
@@ -532,7 +545,8 @@ func selectChangeGroups(rules *changeRulesFile, files []changedFile) changeSelec
 // mode: capped groups are bounded by their own visible budgets and uncapped
 // groups run to completion, so a long uncapped group never leaves later
 // groups with a cancelled context. Explicit cancellation (SIGINT/SIGTERM /
-// platform stop) is the only early terminator. Blocked selections still
+// platform stop) ends a command early. Once other checks have failed, the
+// Relay group is skipped on the already-failed candidate. Blocked selections still
 // publish a receipt with the reason.
 func runChangeVerification(ctx context.Context, baseFlag string) (result error) {
 	source, err := os.Getwd()
@@ -701,6 +715,10 @@ func runChangeVerification(ctx context.Context, baseFlag string) (result error) 
 	}
 	var failures []string
 	for _, group := range change.Selection.Groups {
+		if group.ID == relayGroupID && len(failures) > 0 {
+			fmt.Fprintln(redaction, "COMMAND_SKIPPED stage="+group.ID+" reason=earlier-selected-check-failed")
+			continue
+		}
 		for _, args := range group.Commands {
 			command := exec.Command(args[0], args[1:]...)
 			command.Dir, command.Env = temporary, environment

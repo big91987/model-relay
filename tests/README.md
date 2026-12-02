@@ -10,8 +10,12 @@ Harness 建任务分支时记录起点，并通过 `HARNESS_BASE_COMMIT` 交给�
 flowchart TD
     A["Harness 建任务分支并记下起点"] --> B["比较起点和当前代码，列出改动文件"]
     B --> C["按项目规则选测试<br/>有规则之外的改动时，额外跑整套快测"]
-    C --> D["在隔离目录执行并记录结果"]
-    D --> E["按验收条件核对回执<br/>独立 QA 补验关键操作和覆盖缺口"]
+    C --> D["在隔离目录运行其他选中的检查"]
+    D --> F{"其他检查均通过"}
+    F -->|是| G["运行已选中的 Relay 包回归"]
+    F -->|否| H["返回失败并保留回执"]
+    G -->|通过| E["按验收条件核对回执<br/>独立 QA 补验关键操作和覆盖缺口"]
+    G -->|失败| H
 ```
 
 用例由项目的 [选测规则](change-rules.json) 管理。规则按目录或模块维护：
@@ -21,10 +25,16 @@ flowchart TD
 | `web/src/styles/app.css` | 跑 390px 的真实控制台浏览器旅程。 |
 | `web/src/features/models.tsx` | 跑 React 组件测试和 390px 的真实控制台旅程。 |
 | `web/src/shared/ui.tsx` | 跑 React 组件测试和三视口控制台旅程。 |
-| `internal/relay/backup.go` | 跑 Relay 包测试。 |
+| `internal/relay/backup.go` | 跑备份、恢复、归档和相关迁移用例。 |
+| `internal/relay/console_reports.go` | 跑请求列表、详情、权限、导出和关联账本用例，并复验控制台。 |
+| `internal/relay/model_import_test.go` | 跑上游模型读取和导入用例。 |
 | `internal/relay/server.go` | 跑 Relay 包测试和三视口控制台旅程。 |
 
 各组去重，格式检查、`go vet` 和构建保留。规则之外的改动会触发整套快测，仍保留快测未覆盖的已命中检查，例如 Relay 包回归和浏览器工具的 Go 测试。整套快测先构建控制台，后续 Go 测试引用本次构建生成的前端产物。回执会列出规则之外的文件和实际执行的测试组。Git 无法比较起点或没有检测到改动时，程序给出失败原因。纯文档改动只跑基础检查，回执注明产品用例数为 0。
+
+Change 模式先运行已选中的其他检查，再运行耗时较长的 Relay 包回归。其他检查失败时，当前回归保持失败，日志会写明本轮未启动 Relay 包。修正后的候选需要让所有选中的检查通过才进入下一阶段。
+
+Relay 模块组使用 `make verify-relay-module MODULE=<模块>`，在同一 Go 包里只运行对应的用例。新增模块用例沿用对应的 Test 名称前缀。没有用例执行成功时该组失败。共享的分页、查询转换和权限边界仍运行整包；当整包已选中时会覆盖模块组。
 
 组命令默认带固定预算（`budget_ms`）；`"uncapped": true`（且 `budget_ms` 为 0）表示不设固定总时长上限。`go-relay` 组为 uncapped：Relay race 全量回归按实际时长跑完，不在固定上限处切断正常运行。它只受显式取消（Ctrl-C、平台停止）约束；定位能力由两层保留证据承担——组命令带 `-v` 输出用例级进度（`=== RUN`/`--- PASS`/`--- FAIL`），超过 30 秒的组命令由选测器每 30 秒写入一条 `PROGRESS`（`elapsed_ms`/`quiet_ms`），取消或失败时可在 `verify.log` 定位到最后开始的用例并保留完整日志。go-relay 组命令显式 `-timeout=0`：Go 测试二进制默认 10 分钟包级超时（`go help testflag`）在高负载窗口会再次切断正常运行，该组去除包级超时，真实挂住时由显式取消终止。
 

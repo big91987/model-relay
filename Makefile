@@ -73,6 +73,22 @@ quick-go-test:
 	go test -race -count=1 -v ./internal/relay -run '^($(QUICK_RELAY_TESTS))$$'
 	go test -race -count=1 ./tests/verify
 
+RELAY_TESTS_backup := ^Test(Backup|HTTPRestartAndBackup|InstallationRecovery|ConsoleClockRecovery|ExplicitUpgradeConservation|LockIsBoundToTheDatabaseFile)
+RELAY_TESTS_model-import := ^TestUpstreamModel(sRead|Import)
+RELAY_TESTS_reports := ^Test(Console(RequestIDQuery|Summaries|Governance|PeopleScope|ActualHTTPQuotaBillingAndSSE|MigrationConservation|ResourceDimensions)|RoutingSelectionAndEvidence|LatencyRealHTTPMeasurementAgeAndLateConfiguration|Metering(Windows|Terminal)|Embeddings(Ledger|KeyIsolation|FailureAccounting))
+
+.PHONY: verify-relay-module
+verify-relay-module:
+	@pattern='$(RELAY_TESTS_$(MODULE))'; \
+	test -n "$$pattern" || { echo "Unknown Relay test module"; exit 2; }; \
+	log=$$(mktemp) || exit 2; \
+	trap 'rm -f "$$log"' EXIT; \
+	result=0; \
+	go test -race -count=1 -v -timeout=0 ./internal/relay -parallel=4 -run "$$pattern" >"$$log" 2>&1 || result=$$?; \
+	cat "$$log"; \
+	test "$$result" -eq 0 || exit "$$result"; \
+	grep -q '^--- PASS: Test' "$$log" || { echo "No Relay tests passed for the selected module"; exit 1; }
+
 vet: console-build
 	go vet ./...
 

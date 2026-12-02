@@ -51,9 +51,20 @@ func TestChangeSelectionFixtures(test *testing.T) {
 			{Path: "web/src/shared/ui.tsx", Status: "M"},
 		}, "ok", []string{"core", "node-react-components", "browser-console-quick"}, 2},
 		{"react_docs", []changedFile{{Path: "tests/README.md", Status: "A"}}, "ok", []string{"core"}, 0},
-		{"relay_go_local", []changedFile{{Path: "internal/relay/backup.go", Status: "M"}}, "ok", []string{"core", "go-relay"}, 1},
-		{"relay_go_shared", []changedFile{{Path: "internal/relay/server.go", Status: "M"}}, "ok", []string{"core", "go-relay", "browser-console-quick"}, 2},
-		{"relay_go_shared_glob", []changedFile{{Path: "internal/relay/console_api.go", Status: "M"}}, "ok", []string{"core", "go-relay", "browser-console-quick"}, 2},
+		{"relay_backup", []changedFile{{Path: "internal/relay/backup.go", Status: "M"}}, "ok", []string{"core", "go-relay-backup"}, 1},
+		{"relay_import_tests", []changedFile{{Path: "internal/relay/model_import_test.go", Status: "M"}}, "ok", []string{"core", "go-relay-model-import"}, 1},
+		{"relay_reports", []changedFile{
+			{Path: "internal/relay/console_reports.go", Status: "M"},
+			{Path: "internal/relay/console_request_id_query_test.go", Status: "A"},
+		}, "ok", []string{"core", "go-relay-reports", "browser-console-quick"}, 2},
+		{"relay_unclassified_source", []changedFile{{Path: "internal/relay/new_module.go", Status: "A"}}, "ok", []string{"core", "browser-console-quick", "go-relay"}, 2},
+		{"relay_shared_covers_module", []changedFile{
+			{Path: "internal/relay/console_collection.go", Status: "M"},
+			{Path: "internal/relay/console_reports.go", Status: "M"},
+			{Path: "internal/relay/model_import_test.go", Status: "M"},
+		}, "ok", []string{"core", "browser-console-quick", "go-relay"}, 2},
+		{"relay_go_shared", []changedFile{{Path: "internal/relay/server.go", Status: "M"}}, "ok", []string{"core", "browser-console-quick", "go-relay"}, 2},
+		{"relay_go_shared_glob", []changedFile{{Path: "internal/relay/console_api.go", Status: "M"}}, "ok", []string{"core", "browser-console-quick", "go-relay"}, 2},
 		{"relay_go_test_stays_local", []changedFile{{Path: "internal/relay/console_test.go", Status: "M"}}, "ok", []string{"core", "go-relay"}, 1},
 		{"docs_only", []changedFile{{Path: "docs/roadmap.md", Status: "M"}}, "ok", []string{"core"}, 0},
 		{"toolchain_widens", []changedFile{{Path: "Makefile", Status: "M"}}, "ok", []string{"full-quick"}, 1},
@@ -71,7 +82,7 @@ func TestChangeSelectionFixtures(test *testing.T) {
 			{Path: "internal/relay/console_api.go", Status: "M"},
 			{Path: "tests/browser/console.go", Status: "M"},
 			{Path: "third_party/new.bin", Status: "A"},
-		}, "widened", []string{"full-quick", "go-relay", "go-tests-browser"}, 3},
+		}, "widened", []string{"full-quick", "go-tests-browser", "go-relay"}, 3},
 	} {
 		test.Run(fixture.name, func(test *testing.T) {
 			selection := selectChangeGroups(rules, fixture.files)
@@ -134,7 +145,7 @@ func TestProjectRulesKeepRelayUncappedWithProgress(test *testing.T) {
 
 func TestUncappedRelaySelectionCarriesThrough(test *testing.T) {
 	rules := loadProjectChangeRules(test)
-	selection := selectChangeGroups(rules, []changedFile{{Path: "internal/relay/backup.go", Status: "M"}})
+	selection := selectChangeGroups(rules, []changedFile{{Path: "internal/relay/configuration.go", Status: "M"}})
 	if ids := selectionGroupIDs(selection); !reflect.DeepEqual(ids, []string{"core", "go-relay"}) {
 		test.Fatalf("groups=%v", ids)
 	}
@@ -250,6 +261,58 @@ func changeFlowLog(test *testing.T, repo string) string {
 		test.Fatal(err)
 	}
 	return string(logData)
+}
+
+func TestChangeRunsRelayAfterIndependentChecks(test *testing.T) {
+	for _, scenario := range []struct {
+		name          string
+		browserScript string
+		wantFailure   bool
+	}{
+		{"browser failure stops before relay", "echo browser-marker; exit 9", true},
+		{"passing browser still requires relay", "echo browser-marker", false},
+	} {
+		test.Run(scenario.name, func(test *testing.T) {
+			repo := changeFlowFixture(test, "echo relay-marker")
+			rules, _, err := loadChangeRules(repo)
+			if err != nil {
+				test.Fatal(err)
+			}
+			rules.Groups["go-relay"] = rules.Groups["go-a-long"]
+			delete(rules.Groups, "go-a-long")
+			browser := rules.Groups["go-b-after"]
+			browser.Commands = [][]string{{"/bin/sh", "-c", scenario.browserScript}}
+			rules.Groups["browser-console-quick"] = browser
+			delete(rules.Groups, "go-b-after")
+			rules.Rules[0].Groups = []string{"go-relay", "browser-console-quick"}
+			rules.Fallback.Groups = []string{"browser-console-quick"}
+			data, err := json.Marshal(rules)
+			if err != nil {
+				test.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(repo, changeRulesPath), data, 0600); err != nil {
+				test.Fatal(err)
+			}
+			test.Chdir(repo)
+			if err := runChangeVerification(context.Background(), "HEAD"); (err != nil) != scenario.wantFailure {
+				test.Fatalf("gate error = %v, want failure %t", err, scenario.wantFailure)
+			}
+			state := readChangeReceipt(test, repo)
+			logData := changeFlowLog(test, repo)
+			browserStart := strings.Index(logData, "COMMAND_START stage=browser-console-quick:")
+			relayStart := strings.Index(logData, "COMMAND_START stage=go-relay:")
+			if browserStart < 0 {
+				test.Fatal("browser check did not execute")
+			}
+			if scenario.wantFailure {
+				if state.GateExit == 0 || relayStart >= 0 || !strings.Contains(logData, "COMMAND_SKIPPED stage=go-relay") {
+					test.Fatal("failed browser should leave a failed gate and an explicit skipped Relay group")
+				}
+			} else if state.GateExit != 0 || relayStart < browserStart {
+				test.Fatal("passing browser should be followed by the Relay group before a green gate")
+			}
+		})
+	}
 }
 
 // TestChangeUncappedLongGroupThenCappedGroups is the short equivalent of the
@@ -736,9 +799,9 @@ func TestChangeEndToEnd(test *testing.T) {
 			name:         "relay_go_local",
 			path:         "internal/relay/backup.go",
 			append:       "\n// verify-change selftest fixture\n",
-			groups:       []string{"core", "go-relay"},
-			forbidden:    []string{"node --test", "verification-deps", "tests/browser -quick", "verify-quick-gates"},
-			requiredCmds: []string{"core: make format-check", "core: make vet", "core: make build", "go-relay: go test -race -count=1 -v -timeout=0 ./internal/relay -parallel=4"},
+			groups:       []string{"core", "go-relay-backup"},
+			forbidden:    []string{"go-relay:", "node --test", "verification-deps", "tests/browser -quick", "verify-quick-gates"},
+			requiredCmds: []string{"core: make format-check", "core: make vet", "core: make build", "go-relay-backup: make verify-relay-module MODULE=backup"},
 		},
 	} {
 		test.Run(fixture.name, func(test *testing.T) {
