@@ -69,6 +69,27 @@ func meteringInstallation(test *testing.T, actual bool) *meteringFixture {
 				}
 			}
 			mode := value.mode.Load()
+			// Mode 10 makes the first-priority candidate fail before any
+			// response is committed so the failover budget case can observe a
+			// pre-commit switch; the remaining candidates answer normally.
+			if mode == 10 && strings.Contains(request.URL.Path, "/first/") {
+				writer.Header().Set("Content-Type", "application/json")
+				writer.WriteHeader(503)
+				fmt.Fprint(writer, `{"error":{"code":"controlled_unavailable"}}`)
+				return
+			}
+			// Modes 8 and 9 commit one valid SSE chunk and then terminate the
+			// stream without [DONE]: mode 8 closes the body (EOF), mode 9 sends
+			// a further malformed data event. Both must stop as interrupted.
+			if mode == 8 || mode == 9 {
+				writer.Header().Set("Content-Type", "text/event-stream")
+				fmt.Fprint(writer, terminalChunk)
+				writer.(http.Flusher).Flush()
+				if mode == 9 {
+					fmt.Fprint(writer, "data: {\"error\":{\"code\":\"controlled_interruption\"}}\n\n")
+				}
+				return
+			}
 			usage := `"usage":{"prompt_tokens":3,"completion_tokens":4,"total_tokens":7}`
 			if mode == 1 || mode == 3 {
 				usage = ""
@@ -538,8 +559,14 @@ func meteringBoundViolation(test *testing.T, actual bool) {
 		test.Fatal("controlled provider violation receipt", status)
 	}
 	meteringAssert(test, fixture.governedFixture, "reported_bound_violation", ResourceUsage{Calls: 1, RPM: 1, TPM: 104, Fee: 104})
+	// The violation removed the execution-scoped bound. A request carrying its
+	// own max_tokens must still be refused before dispatch: client parameters
+	// are not a trusted bound (AC-1.3, retained behavior).
 	meteringReject(test, fixture.governedFixture, meteringBody(false), 503, "trusted_bound_required")
-	test.Logf("METERING_BOUND violated_output=101 configured_output=100 next_request_dispatch_delta=0 real_http=%t", actual)
+	untrusted := meteringBody(false)
+	untrusted["max_tokens"] = 100
+	meteringReject(test, fixture.governedFixture, untrusted, 503, "trusted_bound_required")
+	test.Logf("METERING_BOUND violated_output=101 configured_output=100 next_request_dispatch_delta=0 client_max_tokens_not_trusted=true real_http=%t", actual)
 }
 
 func TestMeteringUndispatchedInProcess(test *testing.T) {
@@ -772,4 +799,632 @@ func meteringMonthWindow(test *testing.T, actual bool) {
 			test.Logf("METERING_MONTH scope=%s re-armed_after_month_rollover real_http=%t", scope, actual)
 		})
 	}
+}
+
+// meteringReceipt is the chat/embeddings contender result used by the budget
+// competition cases. It carries the body so SSE settlement can be checked from
+// the same call.
+type meteringReceipt struct {
+	status  int
+	id      string
+	payload []byte
+	err     error
+}
+
+// meteringContend issues one gateway request with the given path, body and
+// secret. It is safe to call from a goroutine and mirrors resourceGenerate but
+// keeps the response body for the stream cases.
+func meteringContend(fixture *governedFixture, path string, body any, secret string) meteringReceipt {
+	var data []byte
+	if raw, ok := body.(json.RawMessage); ok {
+		data = raw
+	} else {
+		data, _ = json.Marshal(body)
+	}
+	request, err := http.NewRequest("POST", fixture.origin+path, bytes.NewReader(data))
+	if err != nil {
+		return meteringReceipt{err: err}
+	}
+	request.Header.Set("Content-Type", "application/json")
+	request.Header.Set("Authorization", "Bearer "+secret)
+	var response *http.Response
+	if fixture.server.Config.Authority == "127.0.0.1:5544" {
+		writer := httptest.NewRecorder()
+		fixture.server.ServeHTTP(writer, request)
+		response = writer.Result()
+	} else {
+		response, err = http.DefaultClient.Do(request)
+		if err != nil {
+			return meteringReceipt{err: err}
+		}
+	}
+	defer response.Body.Close()
+	payload, readErr := io.ReadAll(response.Body)
+	return meteringReceipt{status: response.StatusCode, id: response.Header.Get("X-Request-ID"), payload: payload, err: readErr}
+}
+
+func meteringFinish(test *testing.T, finished <-chan meteringReceipt, status int) meteringReceipt {
+	test.Helper()
+	select {
+	case receipt := <-finished:
+		if receipt.err != nil || receipt.status != status {
+			test.Fatal("metering contender receipt mismatch", receipt.status, status, receipt.err)
+		}
+		return receipt
+	case <-time.After(5 * time.Second):
+		test.Fatal("metering contender did not finish")
+		return meteringReceipt{}
+	}
+}
+
+// meteringRemaining reads the authoritative remaining budget of one scope.
+func meteringRemaining(test *testing.T, fixture *governedFixture, path string) string {
+	test.Helper()
+	status, report := fixture.admin.call("GET", path+"/limits", nil, "")
+	remaining, ok := report["budget_remaining_micro_usd"].(string)
+	if status != 200 || !ok {
+		test.Fatalf("budget remaining unavailable status=%d value=%v", status, report["budget_remaining_micro_usd"])
+	}
+	return remaining
+}
+
+// meteringContextChat issues a cancellable ordinary chat request. The caller
+// owns the context so a client cancel races the in-flight dispatch.
+func meteringContextChat(ctx context.Context, fixture *governedFixture, body map[string]any) meteringReceipt {
+	data, _ := json.Marshal(body)
+	request, err := http.NewRequestWithContext(ctx, "POST", fixture.origin+"/v1/chat/completions", bytes.NewReader(data))
+	if err != nil {
+		return meteringReceipt{err: err}
+	}
+	request.Header.Set("Content-Type", "application/json")
+	request.Header.Set("Authorization", "Bearer "+fixture.key)
+	if fixture.server.Config.Authority == "127.0.0.1:5544" {
+		writer := httptest.NewRecorder()
+		fixture.server.ServeHTTP(writer, request)
+		return meteringReceipt{status: writer.Code, id: writer.Header().Get("X-Request-ID")}
+	}
+	response, err := http.DefaultClient.Do(request)
+	if err != nil {
+		return meteringReceipt{err: err}
+	}
+	defer response.Body.Close()
+	_, _ = io.Copy(io.Discard, response.Body)
+	return meteringReceipt{status: response.StatusCode, id: response.Header.Get("X-Request-ID")}
+}
+
+func meteringAwaitDetail(test *testing.T, fixture *governedFixture, id, state string, pending float64) map[string]any {
+	test.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		status, detail := fixture.admin.call("GET", "workspace/requests/"+id, nil, "")
+		if status == 200 && detail["state"] == state && detail["pending"] == pending {
+			return detail
+		}
+		if time.Now().After(deadline) {
+			test.Fatalf("request %s did not reach state=%s pending=%v (status=%d state=%v pending=%v)", id, state, pending, status, detail["state"], detail["pending"])
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+func meteringGiveKeyBudget(test *testing.T, fixture *governedFixture, budget int64) {
+	test.Helper()
+	_, key := meteringPaths(fixture)
+	// A key created through the console starts with a default limits row at
+	// revision 1 (unlike a tenant, whose row is created lazily).
+	if status, _ := fixture.admin.call("PUT", key+"/limits", ResourceLimits{Revision: 1, Hard: true, Budget: ptrInt64(budget), TPM: ptrInt64(10000)}, ""); status != 200 {
+		test.Fatal("key budget configuration", status)
+	}
+}
+
+func TestMeteringBudgetInFlightInProcess(test *testing.T) {
+	test.Parallel()
+	meteringBudgetInFlight(test, false)
+}
+func TestMeteringBudgetInFlightActualHTTP(test *testing.T) {
+	test.Parallel()
+	meteringBudgetInFlight(test, true)
+}
+
+// meteringBudgetInFlight closes D2: a finite hard budget counts both settled
+// fees and in-flight reservation, so a second call is refused before dispatch
+// and a later call is admitted again after settlement (AC-1.1, AC-1.2).
+func meteringBudgetInFlight(test *testing.T, actual bool) {
+	test.Run("key_scope", func(test *testing.T) {
+		fixture := meteringInstallation(test, actual)
+		_, key := meteringPaths(fixture.governedFixture)
+		meteringGiveKeyBudget(test, fixture.governedFixture, 207)
+		fixture.block, fixture.entered = make(chan struct{}), make(chan struct{}, 1)
+		defer releaseResources(fixture.governedFixture)
+		finished := make(chan meteringReceipt, 1)
+		go func() {
+			finished <- meteringContend(fixture.governedFixture, "/v1/chat/completions", meteringBody(false), fixture.key)
+		}()
+		resourceWait(test, fixture.entered)
+		if usage := resourceUsage(test, fixture.governedFixture, key); usage != (ResourceUsage{Calls: 1, RPM: 1, TPM: 200, Concurrency: 1, Reserved: 200}) {
+			test.Fatal("in-flight key reservation", usage)
+		}
+		if remaining := meteringRemaining(test, fixture.governedFixture, key); remaining != "7" {
+			test.Fatal("in-flight key budget remaining", remaining)
+		}
+		beforeHits := fixture.hits.Load()
+		rejected := meteringContend(fixture.governedFixture, "/v1/chat/completions", meteringBody(false), fixture.key)
+		if rejected.status != 429 || rejected.id == "" || fixture.hits.Load() != beforeHits {
+			test.Fatal("budget competitor dispatched or wrong status", rejected.status)
+		}
+		rejectEvidence(test, fixture.governedFixture, rejected.id, "key_budget_exceeded")
+		releaseResources(fixture.governedFixture)
+		winner := meteringFinish(test, finished, 200)
+		if winner.id == "" {
+			test.Fatal("winner identity")
+		}
+		detail := requestDetail(test, fixture.governedFixture, winner.id)
+		if len(detail["attempts"].([]any)) != 1 || len(detail["charge_entries"].([]any)) != 1 {
+			test.Fatal("winner ledger", len(detail["attempts"].([]any)), len(detail["charge_entries"].([]any)))
+		}
+		if usage := resourceUsage(test, fixture.governedFixture, key); usage != (ResourceUsage{Calls: 1, RPM: 1, TPM: 7, Fee: 7}) {
+			test.Fatal("settled key reservation", usage)
+		}
+		if remaining := meteringRemaining(test, fixture.governedFixture, key); remaining != "200" {
+			test.Fatal("settled key budget remaining", remaining)
+		}
+		if status, _ := fixture.generate(meteringBody(false), ""); status != 200 {
+			test.Fatal("budget boundary re-admission", status)
+		}
+		if usage := resourceUsage(test, fixture.governedFixture, key); usage != (ResourceUsage{Calls: 2, RPM: 2, TPM: 14, Fee: 14}) {
+			test.Fatal("post-settlement usage", usage)
+		}
+		if remaining := meteringRemaining(test, fixture.governedFixture, key); remaining != "193" {
+			test.Fatal("post-settlement budget remaining", remaining)
+		}
+		test.Logf("METERING_BUDGET_INFLIGHT scope=key reserved=200 remaining_in_flight=7 denied=key_budget_exceeded reanimated=true real_http=%t", actual)
+	})
+	test.Run("tenant_scope", func(test *testing.T) {
+		fixture := meteringInstallation(test, actual)
+		tenant, _ := meteringPaths(fixture.governedFixture)
+		if status, _ := fixture.admin.call("PUT", tenant+"/limits", ResourceLimits{Revision: 1, Hard: true, Budget: ptrInt64(207), TPM: ptrInt64(10000)}, ""); status != 200 {
+			test.Fatal("tenant budget configuration", status)
+		}
+		status, second := fixture.admin.call("POST", tenant+"/keys", KeyInput{Name: "in-flight sibling", Application: "controlled tests", Enabled: true, Models: []string{"governed"}}, "in-flight-sibling")
+		if status != 201 {
+			test.Fatal("sibling key", status)
+		}
+		sibling := second["key"].(string)
+		fixture.block, fixture.entered = make(chan struct{}), make(chan struct{}, 1)
+		defer releaseResources(fixture.governedFixture)
+		finished := make(chan meteringReceipt, 1)
+		go func() {
+			finished <- meteringContend(fixture.governedFixture, "/v1/chat/completions", meteringBody(false), fixture.key)
+		}()
+		resourceWait(test, fixture.entered)
+		if usage := resourceUsage(test, fixture.governedFixture, tenant); usage != (ResourceUsage{Calls: 1, RPM: 1, TPM: 200, Concurrency: 1, Reserved: 200}) {
+			test.Fatal("in-flight tenant reservation", usage)
+		}
+		if remaining := meteringRemaining(test, fixture.governedFixture, tenant); remaining != "7" {
+			test.Fatal("in-flight tenant budget remaining", remaining)
+		}
+		beforeHits := fixture.hits.Load()
+		rejected := meteringContend(fixture.governedFixture, "/v1/chat/completions", meteringBody(false), sibling)
+		if rejected.status != 429 || rejected.id == "" || fixture.hits.Load() != beforeHits {
+			test.Fatal("tenant budget competitor dispatched or wrong status", rejected.status)
+		}
+		rejectEvidence(test, fixture.governedFixture, rejected.id, "tenant_budget_exceeded")
+		releaseResources(fixture.governedFixture)
+		meteringFinish(test, finished, 200)
+		if usage := resourceUsage(test, fixture.governedFixture, tenant); usage != (ResourceUsage{Calls: 1, RPM: 1, TPM: 7, Fee: 7}) {
+			test.Fatal("tenant settled reservation", usage)
+		}
+		if remaining := meteringRemaining(test, fixture.governedFixture, tenant); remaining != "200" {
+			test.Fatal("tenant settled budget remaining", remaining)
+		}
+		if admitted := meteringContend(fixture.governedFixture, "/v1/chat/completions", meteringBody(false), sibling); admitted.status != 200 {
+			test.Fatal("tenant budget boundary re-admission", admitted.status)
+		}
+		if usage := resourceUsage(test, fixture.governedFixture, tenant); usage != (ResourceUsage{Calls: 2, RPM: 2, TPM: 14, Fee: 14}) {
+			test.Fatal("tenant post-settlement usage", usage)
+		}
+		test.Logf("METERING_BUDGET_INFLIGHT scope=tenant key_unbounded=true reserved=200 remaining_in_flight=7 denied=tenant_budget_exceeded real_http=%t", actual)
+	})
+}
+
+func TestMeteringBudgetChatCompetitionInProcess(test *testing.T) {
+	test.Parallel()
+	meteringBudgetChatCompetition(test, false)
+}
+func TestMeteringBudgetChatCompetitionActualHTTP(test *testing.T) {
+	test.Parallel()
+	meteringBudgetChatCompetition(test, true)
+}
+
+// meteringBudgetChatCompetition closes D1 for chat: five simultaneous calls
+// share a budget that fits exactly one reservation, so one enters the upstream
+// and four are refused before dispatch (AC-2.1, AC-2.2).
+func meteringBudgetChatCompetition(test *testing.T, actual bool) {
+	for _, stream := range []bool{false, true} {
+		name := "ordinary"
+		if stream {
+			name = "stream"
+		}
+		test.Run(name, func(test *testing.T) {
+			fixture := meteringInstallation(test, actual)
+			_, key := meteringPaths(fixture.governedFixture)
+			meteringGiveKeyBudget(test, fixture.governedFixture, 200)
+			fixture.block, fixture.entered = make(chan struct{}), make(chan struct{}, 1)
+			defer releaseResources(fixture.governedFixture)
+			gate, finished := make(chan struct{}), make(chan meteringReceipt, 5)
+			for range 5 {
+				go func() {
+					<-gate
+					finished <- meteringContend(fixture.governedFixture, "/v1/chat/completions", meteringBody(stream), fixture.key)
+				}()
+			}
+			close(gate)
+			resourceWait(test, fixture.entered)
+			rejected := map[string]bool{}
+			for range 4 {
+				receipt := meteringFinish(test, finished, 429)
+				if receipt.id == "" || rejected[receipt.id] {
+					test.Fatal("distinct budget rejection IDs")
+				}
+				rejected[receipt.id] = true
+				rejectEvidence(test, fixture.governedFixture, receipt.id, "key_budget_exceeded")
+			}
+			if usage := resourceUsage(test, fixture.governedFixture, key); usage != (ResourceUsage{Calls: 1, RPM: 1, TPM: 200, Concurrency: 1, Reserved: 200}) {
+				test.Fatal("atomic budget reservation", usage)
+			}
+			if fixture.hits.Load() != 1 {
+				test.Fatal("rejections reached upstream", fixture.hits.Load())
+			}
+			releaseResources(fixture.governedFixture)
+			winner := meteringFinish(test, finished, 200)
+			if winner.id == "" || rejected[winner.id] {
+				test.Fatal("winner identity")
+			}
+			if fixture.hits.Load() != 1 {
+				test.Fatal("winner replayed upstream", fixture.hits.Load())
+			}
+			detail := requestDetail(test, fixture.governedFixture, winner.id)
+			if detail["state"] != "success" || len(detail["attempts"].([]any)) != 1 || len(detail["charge_entries"].([]any)) != 1 {
+				test.Fatal("winner terminal ledger", detail["state"], len(detail["attempts"].([]any)), len(detail["charge_entries"].([]any)))
+			}
+			if stream {
+				if !bytes.Contains(winner.payload, []byte("data: ")) || !bytes.Contains(winner.payload, []byte("[DONE]")) {
+					test.Fatal("stream winner body", string(winner.payload))
+				}
+			}
+			if usage := resourceUsage(test, fixture.governedFixture, key); usage != (ResourceUsage{Calls: 1, RPM: 1, TPM: 7, Fee: 7}) {
+				test.Fatal("competition settlement", usage)
+			}
+			if remaining := meteringRemaining(test, fixture.governedFixture, key); remaining != "193" {
+				test.Fatal("competition remaining", remaining)
+			}
+			test.Logf("METERING_BUDGET_COMPETITION kind=%s contenders=5 accepted=1 denied=4 dispatch=1 settled_fee=7 real_http=%t", name, actual)
+		})
+	}
+}
+
+func TestMeteringBudgetKeyIsolationInProcess(test *testing.T) {
+	test.Parallel()
+	meteringBudgetKeyIsolation(test, false)
+}
+func TestMeteringBudgetKeyIsolationActualHTTP(test *testing.T) {
+	test.Parallel()
+	meteringBudgetKeyIsolation(test, true)
+}
+
+// meteringBudgetKeyIsolation closes D3: a rejected sibling does not consume
+// another key's quota, and an unbounded key keeps dispatching concurrently
+// with the blocked bounded key (AC-2.5).
+func meteringBudgetKeyIsolation(test *testing.T, actual bool) {
+	fixture := meteringInstallation(test, actual)
+	tenant, key := meteringPaths(fixture.governedFixture)
+	if status, _ := fixture.admin.call("PUT", tenant+"/limits", ResourceLimits{Revision: 1, Hard: true, Concurrency: ptrInt64(3), TPM: ptrInt64(10000)}, ""); status != 200 {
+		test.Fatal("tenant concurrency ceiling", status)
+	}
+	meteringGiveKeyBudget(test, fixture.governedFixture, 207)
+	status, second := fixture.admin.call("POST", tenant+"/keys", KeyInput{Name: "unbounded sibling", Application: "controlled tests", Enabled: true, Models: []string{"governed"}}, "unbounded-sibling")
+	if status != 201 {
+		test.Fatal("unbounded sibling key", status)
+	}
+	sibling, siblingID := second["key"].(string), second["id"].(string)
+	fixture.block, fixture.entered = make(chan struct{}), make(chan struct{}, 8)
+	defer releaseResources(fixture.governedFixture)
+	finished := make(chan meteringReceipt, 8)
+	remaining := 3
+	defer func() {
+		releaseResources(fixture.governedFixture)
+		deadline := time.NewTimer(5 * time.Second)
+		defer deadline.Stop()
+		for remaining > 0 {
+			select {
+			case <-finished:
+				remaining--
+			case <-deadline.C:
+				test.Error("isolation workers did not drain")
+				return
+			}
+		}
+	}()
+	go func() {
+		finished <- meteringContend(fixture.governedFixture, "/v1/chat/completions", meteringBody(false), fixture.key)
+	}()
+	resourceWait(test, fixture.entered)
+	denied := meteringContend(fixture.governedFixture, "/v1/chat/completions", meteringBody(false), fixture.key)
+	if denied.status != 429 || denied.id == "" {
+		test.Fatal("bounded key second call", denied.status)
+	}
+	rejectEvidence(test, fixture.governedFixture, denied.id, "key_budget_exceeded")
+	go func() {
+		finished <- meteringContend(fixture.governedFixture, "/v1/chat/completions", meteringBody(false), sibling)
+	}()
+	resourceWait(test, fixture.entered)
+	go func() {
+		finished <- meteringContend(fixture.governedFixture, "/v1/chat/completions", meteringBody(false), sibling)
+	}()
+	resourceWait(test, fixture.entered)
+	pool := resourceUsage(test, fixture.governedFixture, tenant)
+	if pool != (ResourceUsage{Calls: 3, RPM: 3, TPM: 600, Concurrency: 3, Reserved: 600}) || fixture.hits.Load() != 3 {
+		test.Fatal("cross key in-flight pool", pool, fixture.hits.Load())
+	}
+	if bounded := resourceUsage(test, fixture.governedFixture, key); bounded != (ResourceUsage{Calls: 1, RPM: 1, TPM: 200, Concurrency: 1, Reserved: 200}) {
+		test.Fatal("bounded key usage", bounded)
+	}
+	if unbounded := resourceUsage(test, fixture.governedFixture, tenant+"/keys/"+siblingID); unbounded != (ResourceUsage{Calls: 2, RPM: 2, TPM: 400, Concurrency: 2, Reserved: 400}) {
+		test.Fatal("unbounded sibling usage", unbounded)
+	}
+	releaseResources(fixture.governedFixture)
+	for range 3 {
+		receipt := meteringFinish(test, finished, 200)
+		remaining--
+		if receipt.id == "" {
+			test.Fatal("isolation admitted identity")
+		}
+	}
+	if usage := resourceUsage(test, fixture.governedFixture, tenant); usage != (ResourceUsage{Calls: 3, RPM: 3, TPM: 21, Fee: 21}) {
+		test.Fatal("isolation settlement", usage)
+	}
+	if usage := resourceUsage(test, fixture.governedFixture, key); usage != (ResourceUsage{Calls: 1, RPM: 1, TPM: 7, Fee: 7}) {
+		test.Fatal("bounded key settlement", usage)
+	}
+	if usage := resourceUsage(test, fixture.governedFixture, tenant+"/keys/"+siblingID); usage != (ResourceUsage{Calls: 2, RPM: 2, TPM: 14, Fee: 14}) {
+		test.Fatal("unbounded sibling settlement", usage)
+	}
+	test.Logf("METERING_BUDGET_KEY_ISOLATION bounded_in_flight=1 sibling_in_flight=2 rejected_consumed=0 real_http=%t", actual)
+}
+
+func TestMeteringBudgetTerminalInProcess(test *testing.T) {
+	test.Parallel()
+	meteringBudgetTerminal(test, false)
+}
+func TestMeteringBudgetTerminalActualHTTP(test *testing.T) {
+	test.Parallel()
+	meteringBudgetTerminal(test, true)
+}
+
+// meteringBudgetTerminal closes D6 for chat: known cancellation and every
+// unknown stream terminal keep the reservation until reconciliation, release
+// the concurrency slot, never replay the upstream and are charged once
+// (AC-3.1, AC-3.2, AC-3.5).
+func meteringBudgetTerminal(test *testing.T, actual bool) {
+	test.Run("ordinary_cancel", func(test *testing.T) {
+		fixture := meteringInstallation(test, actual)
+		_, key := meteringPaths(fixture.governedFixture)
+		meteringGiveKeyBudget(test, fixture.governedFixture, 207)
+		fixture.mode.Store(7)
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		finished := make(chan meteringReceipt, 1)
+		go func() {
+			finished <- meteringContextChat(ctx, fixture.governedFixture, meteringBody(false))
+		}()
+		select {
+		case <-fixture.observed:
+		case <-time.After(5 * time.Second):
+			test.Fatal("ordinary cancel dispatch missing")
+		}
+		if usage := resourceUsage(test, fixture.governedFixture, key); usage != (ResourceUsage{Calls: 1, RPM: 1, TPM: 200, Concurrency: 1, Reserved: 200}) {
+			test.Fatal("in-flight cancel reservation", usage)
+		}
+		cancel()
+		resourceWait(test, fixture.canceled)
+		var receipt meteringReceipt
+		select {
+		case receipt = <-finished:
+		case <-time.After(5 * time.Second):
+			test.Fatal("cancel worker did not finish")
+		}
+		id := receipt.id
+		if id == "" {
+			id = lastGovernedRecord(test, fixture.governedFixture).ID
+		}
+		detail := meteringAwaitDetail(test, fixture.governedFixture, id, "canceled", 1)
+		if detail["error_code"] != "client_canceled" || len(detail["attempts"].([]any)) != 1 {
+			test.Fatal("cancel diagnostic", detail["error_code"], len(detail["attempts"].([]any)))
+		}
+		if fixture.hits.Load() != 1 {
+			test.Fatal("cancel replayed upstream", fixture.hits.Load())
+		}
+		if usage := resourceUsage(test, fixture.governedFixture, key); usage != (ResourceUsage{Calls: 1, RPM: 1, TPM: 200, Reserved: 200, Pending: 1}) {
+			test.Fatal("canceled reservation hold", usage)
+		}
+		if remaining := meteringRemaining(test, fixture.governedFixture, key); remaining != "7" {
+			test.Fatal("canceled budget remaining", remaining)
+		}
+		beforeHits := fixture.hits.Load()
+		if rejected := meteringContend(fixture.governedFixture, "/v1/chat/completions", meteringBody(false), fixture.key); rejected.status != 429 || fixture.hits.Load() != beforeHits {
+			test.Fatal("canceled hold must reject competitor", rejected.status)
+		} else {
+			rejectEvidence(test, fixture.governedFixture, rejected.id, "key_budget_exceeded")
+		}
+		reconciliation := map[string]any{"input_tokens": 3, "output_tokens": 4, "reason": "controlled receipt", "evidence": "controlled test only, not supplier evidence", "expected_revision": 1}
+		path := "workspace/requests/" + id + "/reconciliations/1"
+		for range 2 {
+			if status, _ := fixture.admin.call("POST", path, reconciliation, "cancel-reconcile"); status != 200 {
+				test.Fatal("cancel reconciliation/replay", status)
+			}
+		}
+		if usage := resourceUsage(test, fixture.governedFixture, key); usage != (ResourceUsage{Calls: 1, RPM: 1, TPM: 7, Fee: 7}) {
+			test.Fatal("cancel reconciliation settlement", usage)
+		}
+		if remaining := meteringRemaining(test, fixture.governedFixture, key); remaining != "200" {
+			test.Fatal("cancel reconciliation remaining", remaining)
+		}
+		fixture.mode.Store(0)
+		if status, _ := fixture.generate(meteringBody(false), ""); status != 200 {
+			test.Fatal("post-cancel re-admission", status)
+		}
+		if usage := resourceUsage(test, fixture.governedFixture, key); usage != (ResourceUsage{Calls: 2, RPM: 2, TPM: 14, Fee: 14}) {
+			test.Fatal("post-cancel settled usage", usage)
+		}
+		test.Logf("METERING_BUDGET_TERMINAL kind=ordinary_cancel state=canceled reserved_until_reconcile=200 replays=1 real_http=%t", actual)
+	})
+	for _, scenario := range []struct {
+		name   string
+		mode   int64
+		stream bool
+		status int
+		state  string
+		code   string
+	}{
+		{"stream_timeout", 7, true, 504, "timeout", "request_timeout"},
+		{"stream_eof_after_first_byte", 8, true, 200, "stream_interrupted", "upstream_protocol_error"},
+		{"stream_error_after_first_byte", 9, true, 200, "stream_interrupted", "upstream_protocol_error"},
+	} {
+		test.Run(scenario.name, func(test *testing.T) {
+			fixture := meteringInstallation(test, actual)
+			_, key := meteringPaths(fixture.governedFixture)
+			meteringGiveKeyBudget(test, fixture.governedFixture, 207)
+			fixture.mode.Store(scenario.mode)
+			if scenario.mode == 7 {
+				fixture.server.Config.TotalTimeout = 2 * time.Second
+			}
+			status, id := fixture.generate(meteringBody(scenario.stream), "")
+			if status != scenario.status || id == "" || fixture.hits.Load() != 1 {
+				test.Fatal("stream terminal receipt", status, scenario.status, fixture.hits.Load())
+			}
+			if scenario.mode == 7 {
+				resourceWait(test, fixture.canceled)
+			}
+			detail := requestDetail(test, fixture.governedFixture, id)
+			if detail["state"] != scenario.state || detail["error_code"] != scenario.code || len(detail["attempts"].([]any)) != 1 {
+				test.Fatal("stream terminal evidence", detail["state"], detail["error_code"], len(detail["attempts"].([]any)))
+			}
+			if usage := resourceUsage(test, fixture.governedFixture, key); usage != (ResourceUsage{Calls: 1, RPM: 1, TPM: 200, Reserved: 200, Pending: 1}) {
+				test.Fatal("stream unknown reservation", usage)
+			}
+			if remaining := meteringRemaining(test, fixture.governedFixture, key); remaining != "7" {
+				test.Fatal("stream terminal budget remaining", remaining)
+			}
+			beforeHits := fixture.hits.Load()
+			if rejected := meteringContend(fixture.governedFixture, "/v1/chat/completions", meteringBody(false), fixture.key); rejected.status != 429 || fixture.hits.Load() != beforeHits {
+				test.Fatal("stream terminal hold must reject competitor", rejected.status)
+			} else {
+				rejectEvidence(test, fixture.governedFixture, rejected.id, "key_budget_exceeded")
+			}
+			reconciliation := map[string]any{"input_tokens": 3, "output_tokens": 4, "reason": "controlled receipt", "evidence": "controlled test only, not supplier evidence", "expected_revision": 1}
+			path := "workspace/requests/" + id + "/reconciliations/1"
+			for range 2 {
+				if status, _ := fixture.admin.call("POST", path, reconciliation, "stream-terminal-reconcile"); status != 200 {
+					test.Fatal("stream terminal reconciliation/replay", status)
+				}
+			}
+			if usage := resourceUsage(test, fixture.governedFixture, key); usage != (ResourceUsage{Calls: 1, RPM: 1, TPM: 7, Fee: 7}) {
+				test.Fatal("stream terminal reconciliation settlement", usage)
+			}
+			if remaining := meteringRemaining(test, fixture.governedFixture, key); remaining != "200" {
+				test.Fatal("stream terminal reconciliation remaining", remaining)
+			}
+			fixture.mode.Store(0)
+			if status, _ := fixture.generate(meteringBody(scenario.stream), ""); status != 200 {
+				test.Fatal("stream terminal re-admission", status)
+			}
+			if usage := resourceUsage(test, fixture.governedFixture, key); usage != (ResourceUsage{Calls: 2, RPM: 2, TPM: 14, Fee: 14}) {
+				test.Fatal("stream terminal settled usage", usage)
+			}
+			test.Logf("METERING_BUDGET_TERMINAL kind=%s status=%d state=%s code=%s attempts=1 concurrency_released=true real_http=%t", scenario.name, scenario.status, scenario.state, scenario.code, actual)
+		})
+	}
+}
+
+func TestMeteringBudgetFailoverInProcess(test *testing.T) {
+	test.Parallel()
+	meteringBudgetFailover(test, false)
+}
+func TestMeteringBudgetFailoverActualHTTP(test *testing.T) {
+	test.Parallel()
+	meteringBudgetFailover(test, true)
+}
+
+// meteringBudgetFailover closes D5: a pre-commit candidate failure keeps its
+// own unknown reservation while the next candidate succeeds, every attempt is
+// charged at most once and reconciliation restores the admission boundary
+// (AC-3.4).
+func meteringBudgetFailover(test *testing.T, actual bool) {
+	fixture := meteringInstallation(test, actual)
+	_, key := meteringPaths(fixture.governedFixture)
+	status, model := fixture.admin.call("GET", "models/governed", nil, "")
+	if status != 200 {
+		test.Fatal("model readback", status)
+	}
+	candidates := []map[string]any{
+		{"upstream_id": 1, "remote_model": "controlled", "enabled": true, "priority": 3, "weight": 1},
+		{"upstream_id": 2, "remote_model": "controlled", "enabled": true, "priority": 2, "weight": 1},
+	}
+	if status, _ := fixture.admin.call("PATCH", "models/governed", map[string]any{"expected_revision": model["revision"], "enabled": true, "candidates": candidates}, ""); status != 200 {
+		test.Fatal("two candidate configuration", status)
+	}
+	meteringGiveKeyBudget(test, fixture.governedFixture, 414)
+	fixture.mode.Store(10)
+	status, id := fixture.generate(meteringBody(false), "")
+	if status != 200 || id == "" || fixture.hits.Load() != 2 {
+		test.Fatal("failover receipt", status, fixture.hits.Load())
+	}
+	detail := requestDetail(test, fixture.governedFixture, id)
+	if detail["state"] != "success" || len(detail["attempts"].([]any)) != 2 {
+		test.Fatal("failover attempts", detail["state"], len(detail["attempts"].([]any)))
+	}
+	attempts := detail["attempts"].([]any)
+	if attempts[0].(map[string]any)["state"] != "upstream_failed" || attempts[0].(map[string]any)["error_code"] != "upstream_http_error" {
+		test.Fatal("first attempt terminal", attempts[0])
+	}
+	entries := detail["charge_entries"].([]any)
+	if len(entries) != 2 || entries[0].(map[string]any)["fee"] != "0" || entries[1].(map[string]any)["fee"] != "7" {
+		test.Fatal("per attempt ledger once", entries)
+	}
+	if usage := resourceUsage(test, fixture.governedFixture, key); usage != (ResourceUsage{Calls: 1, RPM: 1, TPM: 207, Reserved: 200, Pending: 1, Fee: 7}) {
+		test.Fatal("failover unknown carry", usage)
+	}
+	if remaining := meteringRemaining(test, fixture.governedFixture, key); remaining != "207" {
+		test.Fatal("failover budget remaining", remaining)
+	}
+	reconciliation := map[string]any{"input_tokens": 3, "output_tokens": 4, "reason": "controlled receipt", "evidence": "controlled test only, not supplier evidence", "expected_revision": 1}
+	path := "workspace/requests/" + id + "/reconciliations/1"
+	for range 2 {
+		if status, _ := fixture.admin.call("POST", path, reconciliation, "failover-reconcile"); status != 200 {
+			test.Fatal("failover reconciliation/replay", status)
+		}
+	}
+	detail = requestDetail(test, fixture.governedFixture, id)
+	if detail["pending"] != float64(0) || detail["fee_reserved"] != "0" {
+		test.Fatal("failover reconciliation release", detail["pending"], detail["fee_reserved"])
+	}
+	if len(detail["charge_entries"].([]any)) != 3 {
+		test.Fatal("failover reconciliation append", len(detail["charge_entries"].([]any)))
+	}
+	if usage := resourceUsage(test, fixture.governedFixture, key); usage != (ResourceUsage{Calls: 1, RPM: 1, TPM: 14, Fee: 14}) {
+		test.Fatal("failover reconciled usage", usage)
+	}
+	if remaining := meteringRemaining(test, fixture.governedFixture, key); remaining != "400" {
+		test.Fatal("failover reconciled remaining", remaining)
+	}
+	// The first candidate may still be cooling down after its 503, so the
+	// re-admission only needs to prove it actually dispatched again.
+	beforeHits := fixture.hits.Load()
+	if status, _ := fixture.generate(meteringBody(false), ""); status != 200 {
+		test.Fatal("failover boundary re-admission", status)
+	}
+	if fixture.hits.Load() <= beforeHits {
+		test.Fatal("failover re-admission did not dispatch", fixture.hits.Load(), beforeHits)
+	}
+	test.Logf("METERING_BUDGET_FAILOVER attempts=2 first_unknown_hold=200 second_fee=7 reconciled_fee=14 remaining=400 real_http=%t", actual)
 }

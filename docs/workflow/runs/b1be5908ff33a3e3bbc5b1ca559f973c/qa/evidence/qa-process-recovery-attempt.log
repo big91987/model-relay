@@ -1,0 +1,12 @@
+=== RUN   TestConsoleRealProcessCrashRecovery
+    console_process_test.go:187: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+--- FAIL: TestConsoleRealProcessCrashRecovery (0.15s)
+=== RUN   TestConsoleRealProcessEmbeddingsRecovery
+    console_process_test.go:343: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+--- FAIL: TestConsoleRealProcessEmbeddingsRecovery (0.13s)
+=== RUN   TestConsoleRealProcessMixedRecovery
+    console_process_test.go:496: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+--- FAIL: TestConsoleRealProcessMixedRecovery (0.13s)
+FAIL
+FAIL	model-relay/internal/relay	0.907s
+FAIL
