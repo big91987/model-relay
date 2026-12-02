@@ -2,6 +2,20 @@ import assert from 'node:assert/strict';
 import {writeFile} from 'node:fs/promises';
 import {createHash} from 'node:crypto';
 
+// The controlled fake upstream's dispatch counter. Kept in one place so the
+// "denied requests never reach upstream" assertion cannot drift when the
+// origin/credential/path contract changes. Never a supplier integration.
+export async function upstreamDispatches(page) {
+  const response=await page.request.get(new URL(process.env.RELAY_CONSOLE_UPSTREAM).origin+'/test/facts',{headers:{Authorization:'Bearer controlled-console-upstream'}});
+  assert.equal(response.status(),200);
+  const facts=await response.json();
+  // A missing counter would make `before === after` hold vacuously. Require the
+  // controlled upstream to expose a real integer before any zero-dispatch claim.
+  assert.equal(typeof facts?.dispatches,'number','controlled upstream facts must expose a numeric dispatch count');
+  assert.ok(Number.isInteger(facts.dispatches)&&facts.dispatches>=0,'controlled dispatch count must be a non-negative integer');
+  return facts.dispatches;
+}
+
 export async function consoleFaults(page,{origin,tenant,width,issued,requestID,nav,step=()=>{}}) {
   const facts={suite:'console-faults',width,provider:'controlled_http_not_supplier',cases:[],observations:[]};
   const phase=value=>{facts.phase=value;step(value);};
@@ -14,10 +28,7 @@ export async function consoleFaults(page,{origin,tenant,width,issued,requestID,n
   };
   const snapshot=await read('workspace/requests/'+requestID);
   const keysPath=`tenants/${tenant}/keys`;
-  const upstreamFacts=async()=>{
-    const response=await page.request.get(new URL(process.env.RELAY_CONSOLE_UPSTREAM).origin+'/test/facts',{headers:{Authorization:'Bearer controlled-console-upstream'}});
-    assert.equal(response.status(),200);return (await response.json()).dispatches;
-  };
+  const upstreamFacts=()=>upstreamDispatches(page);
   async function unknownWrite(kind) {
     phase(kind+'-open');
     await nav('API Keys');

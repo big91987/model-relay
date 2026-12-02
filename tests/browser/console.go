@@ -258,7 +258,7 @@ func consoleJourneyAtWidth(width int) error {
 				select {
 				case <-request.Context().Done():
 					return
-				case <-time.After(5 * time.Second):
+				case <-time.After(15 * time.Second):
 					return
 				}
 			}

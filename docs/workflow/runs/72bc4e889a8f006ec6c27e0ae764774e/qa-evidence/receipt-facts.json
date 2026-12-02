@@ -1,0 +1,94 @@
+{
+  "run": "72bc4e889a8f006ec6c27e0ae764774e",
+  "node": "qa",
+  "execution": 41,
+  "revised_in_execution": 44,
+  "revision_scope": "gate wording only; candidate, source snapshot, execution-41 behavior evidence and AC conclusions unchanged",
+  "date": "2026-12-03",
+  "candidate": "34740518c748c03a1c14db83ae4f8ceadb878732",
+  "base": "58f6dcb111345f1d5043fd651f534fd7bed126ae",
+  "branch": "workflow/72bc4e889a8f006ec6c27e0ae764774e",
+  "source_working_tree_sha256": "cf312627bb6c19a754bcd888f2e9193546c5f5f125bd1e43337dcf981fc20836",
+  "working_tree_matches_candidate": true,
+  "production_go_changed": false,
+  "gate_scope": {
+    "fixed_regression": "registered incremental make verify-change (command_revision=51)",
+    "architecture": "registered incremental archcheck (command_revision=50), model called with complete 1/1 batches",
+    "ocr_pair_clearance": "not_run for candidate 34740518; historical OCR receipt belongs to 607c9174 and does not clear this candidate",
+    "complete_make_verify": "not_run on this candidate"
+  },
+  "fixed_regression": {
+    "receipt": "test-results/verification/20261202T210645Z-1581349299",
+    "command": "make verify-change",
+    "command_revision": 51,
+    "base": "58f6dcb111345f1d5043fd651f534fd7bed126ae",
+    "source_unchanged": true,
+    "gate_exit": 0,
+    "groups_exit_zero": ["core", "go-tests-browser", "go-tests-verify", "node-frontend", "node-react-components", "browser-console-quick", "go-relay"],
+    "key_concurrency_lifecycle_subtests_passed": 8,
+    "key_concurrency_process_recovery_passed": true,
+    "go_relay_race": "ok model-relay/internal/relay 537.164s",
+    "data_races": 0,
+    "browser_widths_passed": [1280, 1440, 390]
+  },
+  "incremental_architecture_review": {
+    "receipt": "harness-output/review.json",
+    "command_revision": 50,
+    "candidate": "34740518c748c03a1c14db83ae4f8ceadb878732",
+    "base": "58f6dcb111345f1d5043fd651f534fd7bed126ae",
+    "review_mode": "incremental",
+    "changed_paths": 6,
+    "exit_code": 0,
+    "tool_exit_codes": {
+      "archcheck": 0
+    },
+    "model_called": true,
+    "model_batches": {
+      "planned": 1,
+      "completed": 1
+    },
+    "architecture_model_status": "no_findings",
+    "baseline_findings": 0,
+    "regressions": 0,
+    "advisories": 0,
+    "unresolved": 0,
+    "source_unchanged": true
+  },
+  "ocr_pair_clearance": {
+    "status": "not_run",
+    "applies_to_candidate": "34740518c748c03a1c14db83ae4f8ceadb878732",
+    "historical_receipt": "harness-output/review-pair.json",
+    "historical_candidate": "607c917458c839e2f0f0af09672c39edc2443a2d",
+    "historical_step": 35,
+    "historical_exit_code": 20,
+    "note": "Historical candidate review receipt only; it is not clearance evidence for the current candidate."
+  },
+  "architecture": {
+    "status": "conformant",
+    "snapshot": "916c906c7bf45e2e3dbba4b7a17ef821f24e6b2e76026feb07ab44afbb3ba910",
+    "independent_rerun": true
+  },
+  "qa_independent_checks": {
+    "node_browser_unit": "70 passed / 0 failed",
+    "console_test": "23 files / 149 tests passed",
+    "gofmt": "clean",
+    "go_vet": "exit 0",
+    "go_build": "ok",
+    "go_test_tests_verify": "ok 40.069s",
+    "go_mod_verify": "all modules verified",
+    "evidence": "working_tree_sha256 cf312627",
+    "relay_real_http": "blocked by sandbox EPERM (host receipt covers)"
+  },
+  "defects": [],
+  "observations_non_blocking": [
+    "P3 test coverage: React suite lacks a dedicated SSE unknown-code case (ordinary unknown code is covered; stream behavior verified via known/concurrency interrupt cases and code path).",
+    "P3 pre-existing: web/src/shared/errors.ts plain-object dictionary returns Object.prototype members for keys like constructor (unchanged from base; concurrency claim is exact-match gated)."
+  ],
+  "unverified": [
+    "real provider concurrency: Not Run (no credentials)",
+    "vector / embeddings: Not Run / 待集成 (route absent)",
+    "same-candidate OCR dual-tool clearance: Not Run (historical 607c9174 OCR receipt is not applicable)",
+    "complete make verify on this exact candidate: Not Run (host-only; registered verify-change passed)"
+  ],
+  "verdict": "Go (acceptance passed) with documented non-blocking items"
+}

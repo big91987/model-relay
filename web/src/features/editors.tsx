@@ -254,7 +254,7 @@ export async function keyEditor(c: ConsoleContextValue, key?: any): Promise<void
 }
 
 export function limitsEditor(c: ConsoleContextValue, path: string, current: any): void {
-  const labels = ['本周期次数', '每分钟请求 RPM', '每分钟收费Token TPM', '本地并发', '费用预算（微美元）'];
+  const labels = ['本周期次数', '每分钟请求 RPM', '每分钟收费Token TPM', '在途请求上限', '费用预算（微美元）'];
   c.edit({
     title: '调整独立限额',
     fields: [
@@ -264,7 +264,9 @@ export function limitsEditor(c: ConsoleContextValue, path: string, current: any)
         type: 'number',
         min: 0,
         value: current[name] ?? '',
-        help: '留空无限；0为禁止；调整不会清零已用量。',
+        help: name === 'concurrency'
+          ? '留空为不限；0 表示拒绝所有新请求；正整数为同时受理上限。调整只影响后续受理，不清零已用量。'
+          : '留空无限；0为禁止；调整不会清零已用量。',
       })),
       { name: 'hard', label: '硬费用预算（需要供应商可信收费Token上界）', type: 'checkbox', value: current.hard },
     ],
