@@ -51,7 +51,18 @@ func TestChangeSelectionFixtures(test *testing.T) {
 			{Path: "web/src/shared/ui.tsx", Status: "M"},
 		}, "ok", []string{"core", "node-react-components", "browser-console-quick"}, 2},
 		{"react_docs", []changedFile{{Path: "tests/README.md", Status: "A"}}, "ok", []string{"core"}, 0},
-		{"relay_go_local", []changedFile{{Path: "internal/relay/backup.go", Status: "M"}}, "ok", []string{"core", "go-relay"}, 1},
+		{"relay_backup", []changedFile{{Path: "internal/relay/backup.go", Status: "M"}}, "ok", []string{"core", "go-relay-backup"}, 1},
+		{"relay_import_tests", []changedFile{{Path: "internal/relay/model_import_test.go", Status: "M"}}, "ok", []string{"core", "go-relay-model-import"}, 1},
+		{"relay_reports", []changedFile{
+			{Path: "internal/relay/console_reports.go", Status: "M"},
+			{Path: "internal/relay/console_request_id_query_test.go", Status: "A"},
+		}, "ok", []string{"core", "go-relay-reports", "browser-console-quick"}, 2},
+		{"relay_unclassified_source", []changedFile{{Path: "internal/relay/new_module.go", Status: "A"}}, "ok", []string{"core", "browser-console-quick", "go-relay"}, 2},
+		{"relay_shared_covers_module", []changedFile{
+			{Path: "internal/relay/console_collection.go", Status: "M"},
+			{Path: "internal/relay/console_reports.go", Status: "M"},
+			{Path: "internal/relay/model_import_test.go", Status: "M"},
+		}, "ok", []string{"core", "browser-console-quick", "go-relay"}, 2},
 		{"relay_go_shared", []changedFile{{Path: "internal/relay/server.go", Status: "M"}}, "ok", []string{"core", "browser-console-quick", "go-relay"}, 2},
 		{"relay_go_shared_glob", []changedFile{{Path: "internal/relay/console_api.go", Status: "M"}}, "ok", []string{"core", "browser-console-quick", "go-relay"}, 2},
 		{"relay_go_test_stays_local", []changedFile{{Path: "internal/relay/console_test.go", Status: "M"}}, "ok", []string{"core", "go-relay"}, 1},
@@ -134,7 +145,7 @@ func TestProjectRulesKeepRelayUncappedWithProgress(test *testing.T) {
 
 func TestUncappedRelaySelectionCarriesThrough(test *testing.T) {
 	rules := loadProjectChangeRules(test)
-	selection := selectChangeGroups(rules, []changedFile{{Path: "internal/relay/backup.go", Status: "M"}})
+	selection := selectChangeGroups(rules, []changedFile{{Path: "internal/relay/configuration.go", Status: "M"}})
 	if ids := selectionGroupIDs(selection); !reflect.DeepEqual(ids, []string{"core", "go-relay"}) {
 		test.Fatalf("groups=%v", ids)
 	}
@@ -788,9 +799,9 @@ func TestChangeEndToEnd(test *testing.T) {
 			name:         "relay_go_local",
 			path:         "internal/relay/backup.go",
 			append:       "\n// verify-change selftest fixture\n",
-			groups:       []string{"core", "go-relay"},
-			forbidden:    []string{"node --test", "verification-deps", "tests/browser -quick", "verify-quick-gates"},
-			requiredCmds: []string{"core: make format-check", "core: make vet", "core: make build", "go-relay: go test -race -count=1 -v -timeout=0 ./internal/relay -parallel=4"},
+			groups:       []string{"core", "go-relay-backup"},
+			forbidden:    []string{"go-relay:", "node --test", "verification-deps", "tests/browser -quick", "verify-quick-gates"},
+			requiredCmds: []string{"core: make format-check", "core: make vet", "core: make build", "go-relay-backup: make verify-relay-module MODULE=backup"},
 		},
 	} {
 		test.Run(fixture.name, func(test *testing.T) {

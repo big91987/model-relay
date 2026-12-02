@@ -16,6 +16,21 @@
       "uncapped": true,
       "budget_ms": 0
     },
+    "go-relay-backup": {
+      "commands": [["make", "verify-relay-module", "MODULE=backup"]],
+      "uncapped": true,
+      "budget_ms": 0
+    },
+    "go-relay-model-import": {
+      "commands": [["make", "verify-relay-module", "MODULE=model-import"]],
+      "uncapped": true,
+      "budget_ms": 0
+    },
+    "go-relay-reports": {
+      "commands": [["make", "verify-relay-module", "MODULE=reports"]],
+      "uncapped": true,
+      "budget_ms": 0
+    },
     "go-tests-verify": {
       "commands": [
         ["go", "test", "-race", "-count=1", "./tests/verify"]
@@ -112,36 +127,41 @@
     },
     {
       "id": "relay-go-shared",
-      "match": [
-        "internal/relay/server.go",
-        "internal/relay/console*.go",
-        "internal/relay/proxy.go",
-        "internal/relay/routed_proxy.go",
-        "internal/relay/routing*.go",
-        "internal/relay/protocol.go",
-        "internal/relay/store.go",
-        "internal/relay/security.go",
-        "internal/relay/identity.go",
-        "internal/relay/billing.go",
-        "internal/relay/accounting.go",
-        "internal/relay/legacy_accounting.go",
-        "internal/relay/web.go",
-        "internal/relay/video*.go"
-      ],
+      "match": ["internal/relay/*.go"],
       "exclude": [
-        "internal/relay/*_test.go"
+        "internal/relay/*_test.go",
+        "internal/relay/admin_response.go",
+        "internal/relay/configuration.go",
+        "internal/relay/upgrade.go",
+        "internal/relay/backup.go",
+        "internal/relay/console_reports.go"
       ],
-      "groups": [
-        "go-relay",
-        "browser-console-quick"
+      "groups": ["go-relay", "browser-console-quick"],
+      "note": "Shared or unclassified Relay Go code runs the complete Relay suite and console journey"
+    },
+    {
+      "id": "relay-backup",
+      "match": ["internal/relay/backup.go"],
+      "groups": ["go-relay-backup"]
+    },
+    {
+      "id": "relay-model-import-tests",
+      "match": ["internal/relay/model_import_test.go"],
+      "groups": ["go-relay-model-import"]
+    },
+    {
+      "id": "relay-reports",
+      "match": [
+        "internal/relay/console_reports.go",
+        "internal/relay/console_request_id_query_test.go",
+        "internal/relay/console_summaries_test.go"
       ],
-      "note": "Go files on the serving path of the real-service console journey also run that journey; video*.go registers the console video task module boundary"
+      "groups": ["go-relay-reports", "browser-console-quick"]
     },
     {
       "id": "relay-go-local",
       "match": [
         "internal/relay/admin_response.go",
-        "internal/relay/backup.go",
         "internal/relay/configuration.go",
         "internal/relay/upgrade.go"
       ],
@@ -154,6 +174,11 @@
       "id": "relay-go-tests",
       "match": [
         "internal/relay/*_test.go"
+      ],
+      "exclude": [
+        "internal/relay/model_import_test.go",
+        "internal/relay/console_request_id_query_test.go",
+        "internal/relay/console_summaries_test.go"
       ],
       "groups": [
         "go-relay"

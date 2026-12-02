@@ -504,6 +504,14 @@ func selectChangeGroups(rules *changeRulesFile, files []changedFile) changeSelec
 			})
 		}
 	}
+	// The full Relay package covers every explicitly filtered Relay group.
+	if _, fullRelay := groups[relayGroupID]; fullRelay {
+		for id := range groups {
+			if strings.HasPrefix(id, relayGroupID+"-") {
+				delete(groups, id)
+			}
+		}
+	}
 	for _, group := range groups {
 		selection.Groups = append(selection.Groups, *group)
 	}
