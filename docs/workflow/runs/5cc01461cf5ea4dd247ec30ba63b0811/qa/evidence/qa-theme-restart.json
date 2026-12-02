@@ -1,0 +1,113 @@
+{
+  "suite": "qa-theme-persistence-restart",
+  "generated_utc": "2026-12-02T01:16:26.900Z",
+  "transport": "Playwright route interception over the real built console assets (internal/relay/web/dist); no TCP listener was available in the QA sandbox (bind EPERM)",
+  "origin": "http://127.0.0.1:5544",
+  "entry_asset": "index-v0EQkKA6.js",
+  "launch_args": [
+    "--single-process",
+    "--no-zygote",
+    "--no-sandbox",
+    "--disable-crashpad",
+    "--disable-breakpad"
+  ],
+  "initial_profile": {
+    "profile_id": "bd518ebb03a69d00",
+    "profile_exists": true,
+    "local_storage_leveldb": false,
+    "inventory": {
+      "files": 0,
+      "bytes": 0
+    }
+  },
+  "cycles": [
+    {
+      "cycle": 1,
+      "purpose": "explicit dark then close browser process",
+      "pid": 19556,
+      "browser": "HeadlessChrome/147.0.7727.15",
+      "state_before_close": {
+        "theme": "dark",
+        "mode": "dark",
+        "colorScheme": "dark",
+        "storage": "dark"
+      },
+      "api_requests": 1,
+      "screenshot": "docs/workflow/runs/5cc01461cf5ea4dd247ec30ba63b0811/qa/evidence/qa-restart-before-dark.png",
+      "profile_after_close": {
+        "profile_id": "bd518ebb03a69d00",
+        "profile_exists": true,
+        "local_storage_leveldb": true,
+        "inventory": {
+          "files": 51,
+          "bytes": 1797683
+        }
+      },
+      "pid_alive_after_close": "no"
+    },
+    {
+      "cycle": 2,
+      "purpose": "same profile, new Chromium process, dark must persist",
+      "pid": 19654,
+      "browser": "HeadlessChrome/147.0.7727.15",
+      "profile_before_launch": {
+        "profile_id": "bd518ebb03a69d00",
+        "profile_exists": true,
+        "local_storage_leveldb": true,
+        "inventory": {
+          "files": 50,
+          "bytes": 1777168
+        }
+      },
+      "first_frame_after_restart": {
+        "theme": "dark",
+        "mode": "dark",
+        "colorScheme": "dark",
+        "root_children": 0
+      },
+      "state_after_restart": {
+        "theme": "dark",
+        "mode": "dark",
+        "colorScheme": "dark",
+        "storage": "dark"
+      },
+      "screenshot": "docs/workflow/runs/5cc01461cf5ea4dd247ec30ba63b0811/qa/evidence/qa-restart-after-dark.png",
+      "api_requests": 1
+    },
+    {
+      "cycle": 3,
+      "purpose": "explicit light then close browser process",
+      "pid": 19654,
+      "browser": "HeadlessChrome/147.0.7727.15",
+      "state_before_close": {
+        "theme": "light",
+        "mode": "light",
+        "colorScheme": "light",
+        "storage": "light"
+      },
+      "pid_alive_after_close": "no"
+    },
+    {
+      "cycle": 4,
+      "purpose": "same profile, second Chromium process, light must persist",
+      "pid": 19669,
+      "browser": "HeadlessChrome/147.0.7727.15",
+      "state_after_restart": {
+        "theme": "light",
+        "mode": "light",
+        "colorScheme": "light",
+        "storage": "light"
+      },
+      "screenshot": "docs/workflow/runs/5cc01461cf5ea4dd247ec30ba63b0811/qa/evidence/qa-restart-after-light.png"
+    }
+  ],
+  "checks": {
+    "three_mode_default_system": true,
+    "explicit_dark_survives_process_restart": true,
+    "explicit_light_survives_process_restart": true,
+    "pre_paint_root_after_restart": true,
+    "profile_reused_across_launches": true,
+    "browser_pids_distinct": true
+  },
+  "result": "passed"
+}

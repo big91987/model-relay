@@ -1,6 +1,6 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import App from '../src/app/App';
+import { renderApp } from './app-harness';
 
 // A developer sees only the Key limits assigned to them. The tenant-wide limit
 // report (and therefore tenant billing facts) must not be requested or shown.
@@ -63,7 +63,7 @@ afterEach(() => {
 
 describe('developer limits scope', () => {
   it('shows assigned Key limits without requesting tenant limits', async () => {
-    render(<App />);
+    renderApp();
 
     await screen.findByText('Assigned key · 独立Key限额');
     expect(screen.getByText('仅显示分配应用的Key限额与使用量；租户账单和整租户用量不可见。')).toBeInTheDocument();

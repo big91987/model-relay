@@ -1,0 +1,94 @@
+{
+  "suite": "console-theme-surfaces",
+  "width": 390,
+  "result": "passed",
+  "provider": "controlled_http_not_supplier",
+  "surfaces": {
+    "table": {
+      "samples": [
+        {
+          "name": "page_text",
+          "selector": "#page-description",
+          "foreground": "rgb(166, 179, 198)",
+          "background": "rgb(15, 20, 28)",
+          "ratio": 8.69
+        },
+        {
+          "name": "table_head",
+          "selector": "#content th",
+          "foreground": "rgb(174, 186, 204)",
+          "background": "rgb(27, 34, 48)",
+          "ratio": 8.11
+        },
+        {
+          "name": "table_cell",
+          "selector": "#content td",
+          "foreground": "rgb(219, 227, 239)",
+          "background": "rgb(23, 29, 39)",
+          "ratio": 13.09
+        }
+      ],
+      "surface": {
+        "background": "rgb(23, 29, 39)",
+        "border": "rgb(42, 52, 68)",
+        "root_color_scheme": "dark"
+      }
+    },
+    "dialog": {
+      "samples": [
+        {
+          "name": "dialog_title",
+          "selector": "#editor-title",
+          "foreground": "rgb(219, 227, 239)",
+          "background": "rgb(23, 29, 39)",
+          "ratio": 13.09
+        },
+        {
+          "name": "dialog_label",
+          "selector": "#editor label",
+          "foreground": "rgb(219, 227, 239)",
+          "background": "rgb(23, 29, 39)",
+          "ratio": 13.09
+        }
+      ],
+      "surface": {
+        "background": "rgb(23, 29, 39)",
+        "color": "rgb(219, 227, 239)",
+        "backdrop": "rgba(0, 0, 0, 0.6)",
+        "root_color_scheme": "dark"
+      },
+      "focus": {
+        "outline": "solid",
+        "color": "rgb(156, 192, 255)"
+      }
+    },
+    "error": {
+      "samples": [
+        {
+          "name": "error_block",
+          "selector": "#call-output .error",
+          "foreground": "rgb(255, 180, 174)",
+          "background": "rgb(58, 31, 31)",
+          "ratio": 8.88
+        },
+        {
+          "name": "code_block",
+          "selector": "#call-output pre",
+          "foreground": "rgb(219, 227, 239)",
+          "background": "rgb(17, 23, 34)",
+          "ratio": 13.89
+        }
+      ]
+    },
+    "video": {
+      "detail": {
+        "background": "rgb(23, 29, 39)",
+        "color": "rgb(219, 227, 239)"
+      },
+      "player": {
+        "colorScheme": "dark",
+        "background": "rgba(0, 0, 0, 0)"
+      }
+    }
+  }
+}

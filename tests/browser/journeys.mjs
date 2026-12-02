@@ -38,7 +38,7 @@ async function control(path='facts',seconds) {
   return response.json();
 }
 async function newPage() {
-  const context=await browser.newContext({viewport:{width,height:900},acceptDownloads:true});
+  const context=await browser.newContext({viewport:{width,height:900},acceptDownloads:true,colorScheme:'light'});
   const page=await context.newPage();
   contexts.push(context);pages.push(page);activePage=page;
   await page.clock.setFixedTime(new Date(now));

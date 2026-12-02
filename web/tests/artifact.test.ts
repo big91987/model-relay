@@ -29,10 +29,30 @@ describe('built console artifact', () => {
   });
 
   it('never persists secrets through browser storage', async () => {
+    const themeFile = join(root, 'web/src/shared/theme.ts');
     for (const file of await walk(join(root, 'web/src'))) {
       const content = await readFile(file, 'utf8');
+      if (file === themeFile) {
+        // The theme contract is the single authorised storage user: it may
+        // keep only the mode enum under one key, never session secrets.
+        expect(content).toContain("'model-relay.theme'");
+        expect(content).not.toMatch(/sessionStorage|indexedDB|document\.cookie/);
+        continue;
+      }
       expect(content).not.toMatch(/localStorage|sessionStorage|indexedDB/);
     }
+  });
+
+  it('applies the saved theme before the module entry', async () => {
+    const index = await readFile(join(root, 'internal/relay/web/dist/index.html'), 'utf8');
+    const theme = index.indexOf('/admin/assets/theme-init.js');
+    const module = index.indexOf('type="module"');
+    expect(theme).toBeGreaterThan(-1);
+    expect(module).toBeGreaterThan(-1);
+    expect(theme).toBeLessThan(module);
+    const script = await readFile(join(root, 'internal/relay/web/dist/assets/theme-init.js'), 'utf8');
+    expect(script).toContain('model-relay.theme');
+    expect(script).toContain('prefers-color-scheme');
   });
 
   it('keeps the error dictionary in Simplified Chinese', async () => {

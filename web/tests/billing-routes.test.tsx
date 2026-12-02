@@ -1,6 +1,6 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import App from '../src/app/App';
+import { renderApp } from './app-harness';
 
 // Regression for the billing page route shapes. The server registers bill
 // lists and closing under the tenant (`tenants/{tenant}/bills`) but addresses
@@ -81,7 +81,7 @@ describe('billing bill route shapes', () => {
     Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, value: () => {} });
     const anchorClick = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
 
-    render(<App />);
+    renderApp();
 
     // List is tenant-scoped.
     await waitFor(() => expect(calls.some(call => call.url.startsWith(`/admin/api/tenants/${tenant.id}/bills?`))).toBe(true));
