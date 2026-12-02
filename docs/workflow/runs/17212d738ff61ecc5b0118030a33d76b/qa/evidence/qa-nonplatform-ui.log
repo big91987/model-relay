@@ -1,0 +1,16 @@
+# QA independent component test — AC-7 entry visibility on the real ModelsPage
+# run 17212d738ff61ecc5b0118030a33d76b node qa execution 21
+# transient test file web/tests/qa-nonplatform.tmp.test.tsx, removed after this run
+# date: 2026-12-02T03:05:50Z
+
+$ ./node_modules/.bin/vitest run --config web/vite.config.ts web/tests/qa-nonplatform.tmp.test.tsx
+
+ RUN  v5.1.2 <workspace>/web
+
+
+ Test Files  1 passed (1)
+      Tests  2 passed (2)
+   Start at  11:05:53
+   Duration  1.28s (environment 59%, tests 16%, transform 14%, setup 8%, import 3%)
+
+exit=0

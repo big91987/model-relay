@@ -12,6 +12,7 @@ export const errorCodes: Record<string, string> = {
   "invalid_name": "名称无效（需为 1–128 字符且不含换行）",
   "name_conflict": "名称已被占用",
   "alias_conflict": "名称已被占用",
+  "already_imported": "该模型已通过现有别名导入",
   "invalid_role": "角色无效",
   "invalid_grants": "模型授权无效",
   "invalid_model": "模型无效",

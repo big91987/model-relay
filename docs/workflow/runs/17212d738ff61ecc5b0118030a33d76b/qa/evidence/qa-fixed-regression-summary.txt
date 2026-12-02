@@ -1,0 +1,47 @@
+QA 复核：固定增量回归与架构审查同版回执
+Run 17212d738ff61ecc5b0118030a33d76b
+测试节点执行 19 / 命令修订 49 / 真实宿主监听
+候选内容：working_tree_sha256 d26c62624654ad0e2e30b49519e79b554445fa9c1be21d0c44c1513ffc97e599
+HEAD/base：64521eca144d3cadd4f9c0d07d1d09e81009ed6a
+QA 在独立会话用 tests/evidence 重算同一摘要，结果一致；源文件未变。
+原始日志：1,024,075 字节，log.truncated=false。以下为原回执关键行摘录（未改动结论）。
+
+CHANGE_SELECTION（自动选组）
+- core（always selected: toolchain integrity）：make format-check / make vet / make build
+- go-relay（rule relay-go-local via internal/relay/configuration.go +1）：go test -race -count=1 -v -timeout=0 ./internal/relay -parallel=4（uncapped）
+- go-tests-browser（rule browser-harness-go via tests/browser/console.go）
+- node-frontend（rule browser-harness-mjs via tests/browser/console.mjs）
+- node-react-components（rule react-features via web/src/features/model-import.tsx +3）
+- browser-console-quick（rule browser-harness-go / mjs，真实监听）
+- outside_rules: []
+
+GATE_START timeout_ms=0 started_utc=2026-12-02T02:45:38.733828Z groups=6 uncapped=1 commands=change-selection
+COMMAND_END stage=core: make format-check exit=0 cancelled=false execute_ms=95 group_check_ms=0
+COMMAND_END stage=core: make vet exit=0 cancelled=false execute_ms=19396 group_check_ms=0
+COMMAND_END stage=core: make build exit=0 cancelled=false execute_ms=21417 group_check_ms=0
+COMMAND_END stage=go-relay: go test -race -count=1 -v -timeout=0 ./internal/relay -parallel=4 exit=0 cancelled=false execute_ms=530716 group_check_ms=0
+  PASS
+  ok  model-relay/internal/relay  502.839s
+COMMAND_END stage=go-tests-browser: go test -race -count=1 ./tests/browser exit=0 cancelled=false execute_ms=18028 group_check_ms=0
+  ok  model-relay/tests/browser  15.622s
+COMMAND_END stage=node-frontend: node --test tests/browser/*.test.mjs exit=0 cancelled=false execute_ms=268 group_check_ms=0
+  tests 70 / pass 70 / fail 0
+COMMAND_END stage=node-react-components: make console-test exit=0 cancelled=false execute_ms=4985 group_check_ms=0
+  Test Files 19 passed (19) / Tests 91 passed (91)；含 tests/model-import.test.tsx 6 tests
+COMMAND_END stage=browser-console-quick: go run ./tests/browser -quick exit=0 cancelled=false execute_ms=97971 group_check_ms=0
+  BROWSER_CONSOLE width=1280 result=passed provider=controlled_http_not_supplier
+  BROWSER_CONSOLE width=1440 result=passed provider=controlled_http_not_supplier
+  BROWSER_CONSOLE width=390 result=passed provider=controlled_http_not_supplier
+GATE_END exit=0 cancelled=false failed_commands=0 finished_utc=2026-12-02T02:57:25.935372Z
+source-evidence: files=243 go=go1.27.4 head=64521eca... working_tree_sha256=d26c6262...
+CLEAN_END gate_exit=0 source_unchanged=true NODE_PATH=unset
+
+架构审查：code_review 执行 20 / 命令修订 47
+{"candidate":"20569dd6352d2fdb0395f7a2e942231b44f119d1","base":"64521eca144d3cadd4f9c0d07d1d09e81009ed6a",
+ "source_inventory_sha256":"150bb9d21e9644a6de831e95919539d08a17d510db592d6198bdabf1c2a90687",
+ "source_unchanged":true,"tool_exit_codes":{"archcheck":0},"architecture_model_status":"no_findings",
+ "review_mode":"incremental","changed_paths":4,"model_called":true,"baseline_findings":0,
+ "regressions":0,"advisories":0,"unresolved":0,"model_batches":{"planned":1,"completed":1},"errors":[],"exit_code":0}
+QA 核对：审查快照 20569dd 的已跟踪文件与当前工作树无差异，未跟踪的 3 个新源码/测试文件
+（model_import_test.go、model-import.tsx、model-import.test.tsx）内容逐字节一致；执行 15 的
+business_rule_ownership 返工在最终候选上 regressions=0，基线发现=0，无未决项。

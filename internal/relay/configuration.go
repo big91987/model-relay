@@ -8,6 +8,7 @@ import (
 	"io"
 	"mime"
 	"net/http"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -138,8 +139,21 @@ func (server *Server) upstreams(writer http.ResponseWriter, request *http.Reques
 		return
 	}
 	id := int64(0)
+	suffix := ""
 	if path != "" {
-		raw := strings.TrimPrefix(strings.TrimSuffix(path, "/check"), "/")
+		// Known action suffixes are peeled off before the ID is parsed, so the
+		// numeric parse of unknown suffixes keeps returning 404 and
+		// /import-models can never be swallowed by the shorter /models match.
+		for _, known := range []string{"check", "models", "import-models"} {
+			if strings.HasSuffix(path, "/"+known) {
+				suffix = known
+				break
+			}
+		}
+		raw := strings.TrimPrefix(path, "/")
+		if suffix != "" {
+			raw = strings.TrimSuffix(strings.TrimSuffix(raw, suffix), "/")
+		}
 		var err error
 		id, err = strconv.ParseInt(raw, 10, 64)
 		if err != nil || id < 1 {
@@ -147,8 +161,15 @@ func (server *Server) upstreams(writer http.ResponseWriter, request *http.Reques
 			return
 		}
 	}
-	if strings.HasSuffix(path, "/check") {
+	switch suffix {
+	case "check":
 		server.checkUpstream(writer, request, id)
+		return
+	case "models":
+		server.upstreamModels(writer, request, id)
+		return
+	case "import-models":
+		server.importUpstreamModels(writer, request, id)
 		return
 	}
 	if request.Method == http.MethodGet && id > 0 {
@@ -608,6 +629,62 @@ func (server *Server) routeModels(writer http.ResponseWriter, request *http.Requ
 	reply(writer, status, value)
 }
 
+// probeResult carries one outbound /models probe outcome. code is empty only
+// when the response is a protocol-valid OpenAI-compatible listing, in which
+// case ids holds the raw model IDs exactly as the upstream sent them.
+type probeResult struct {
+	status *int
+	code   string
+	ids    []string
+}
+
+// probeModels is the shared outbound probe behind both the service check and
+// the model-list read: unseal the service credential, request {URL}/models,
+// cap the body at 1 MiB and validate the same protocol shape as the check.
+// It performs no writes, takes no locks and never surfaces credentials.
+func (server *Server) probeModels(ctx context.Context, upstream Upstream, id int64) probeResult {
+	result := probeResult{code: "upstream_connection_failed"}
+	token, err := unseal(server.Store.Key, upstream.Encrypted, upstreamAAD(id, upstream.URL))
+	if err == nil {
+		outgoing, err := http.NewRequestWithContext(ctx, http.MethodGet, upstream.URL+"/models", nil)
+		if err == nil {
+			outgoing.Header.Set("Authorization", "Bearer "+token)
+			response, err := server.client.Do(outgoing)
+			if err == nil {
+				result.status = &response.StatusCode
+				result.code = "upstream_http_error"
+				if response.StatusCode >= 200 && response.StatusCode < 300 {
+					data, readErr := io.ReadAll(io.LimitReader(response.Body, (1<<20)+1))
+					var listing struct {
+						Object string `json:"object"`
+						Data   []struct {
+							ID string `json:"id"`
+						} `json:"data"`
+					}
+					mediaType, _, typeErr := mime.ParseMediaType(response.Header.Get("Content-Type"))
+					valid := typeErr == nil && mediaType == "application/json" && readErr == nil && len(data) <= 1<<20 && json.Unmarshal(data, &listing) == nil && listing.Object == "list" && listing.Data != nil
+					for _, model := range listing.Data {
+						valid = valid && strings.TrimSpace(model.ID) != ""
+					}
+					if valid {
+						result.code = ""
+						result.ids = make([]string, 0, len(listing.Data))
+						for _, model := range listing.Data {
+							result.ids = append(result.ids, model.ID)
+						}
+					} else {
+						result.code = "upstream_protocol_error"
+					}
+				} else if response.StatusCode == 401 || response.StatusCode == 403 {
+					result.code = "upstream_rejected"
+				}
+				response.Body.Close()
+			}
+		}
+	}
+	return result
+}
+
 func (server *Server) checkUpstream(writer http.ResponseWriter, request *http.Request, id int64) {
 	if request.Method != http.MethodPost {
 		failure(writer, 405, "method_not_allowed", "")
@@ -660,42 +737,11 @@ func (server *Server) checkUpstream(writer http.ResponseWriter, request *http.Re
 	defer cancel()
 	check.State = "failed"
 	check.Code = "upstream_connection_failed"
-	token, err := unseal(server.Store.Key, value.Encrypted, upstreamAAD(id, value.URL))
-	if err == nil {
-		outgoing, err := http.NewRequestWithContext(ctx, http.MethodGet, value.URL+"/models", nil)
-		if err == nil {
-			outgoing.Header.Set("Authorization", "Bearer "+token)
-			response, err := server.client.Do(outgoing)
-			if err == nil {
-				check.Status = &response.StatusCode
-				if response.StatusCode >= 200 && response.StatusCode < 300 {
-					data, readErr := io.ReadAll(io.LimitReader(response.Body, (1<<20)+1))
-					var listing struct {
-						Object string `json:"object"`
-						Data   []struct {
-							ID string `json:"id"`
-						} `json:"data"`
-					}
-					mediaType, _, typeErr := mime.ParseMediaType(response.Header.Get("Content-Type"))
-					valid := typeErr == nil && mediaType == "application/json" && readErr == nil && len(data) <= 1<<20 && json.Unmarshal(data, &listing) == nil && listing.Object == "list" && listing.Data != nil
-					for _, model := range listing.Data {
-						valid = valid && strings.TrimSpace(model.ID) != ""
-					}
-					if valid {
-						check.State = "success"
-						check.Code = ""
-					} else {
-						check.Code = "upstream_protocol_error"
-					}
-				} else if response.StatusCode == 401 || response.StatusCode == 403 {
-					check.State = "failed"
-					check.Code = "upstream_rejected"
-				} else {
-					check.Code = "upstream_http_error"
-				}
-				response.Body.Close()
-			}
-		}
+	probe := server.probeModels(ctx, value, id)
+	check.Status = probe.status
+	check.Code = probe.code
+	if probe.code == "" {
+		check.State = "success"
 	}
 	if request.Context().Err() != nil {
 		check.State = "canceled"
@@ -721,4 +767,224 @@ func (server *Server) checkUpstream(writer http.ResponseWriter, request *http.Re
 	server.mu.RUnlock()
 	check.Applicable = err == nil && execution == check.ExecutionRevision
 	reply(writer, 200, check)
+}
+
+// upstreamModels answers POST /admin/api/upstreams/{id}/models: it reads the
+// remote model list with the service's private credential. The listing is
+// transient (nothing is stored, no upstream_checks row), shares the check's
+// checking[id] reentry guard, and reports five distinguishable outbound
+// failure codes. Any failure leaves every table untouched.
+func (server *Server) upstreamModels(writer http.ResponseWriter, request *http.Request, id int64) {
+	if request.Method != http.MethodPost {
+		failure(writer, 405, "method_not_allowed", "")
+		return
+	}
+	var input struct {
+		Expected *int64 `json:"expected_execution_revision"`
+	}
+	if jsonInput(writer, request, &input) != nil || input.Expected == nil {
+		failure(writer, 400, "invalid_request", "")
+		return
+	}
+	server.mu.Lock()
+	value, err := server.Store.upstreamByID(id)
+	if err != nil || value.ExecutionRevision != *input.Expected || server.checking[id] || !value.Enabled || !value.CredentialConfigured {
+		checking := server.checking[id]
+		server.mu.Unlock()
+		switch {
+		case err == sql.ErrNoRows:
+			failure(writer, 404, "not_found", "")
+		case err != nil:
+			failure(writer, 503, "storage_unavailable", "")
+		case value.ExecutionRevision != *input.Expected:
+			failure(writer, 409, "configuration_conflict", "")
+		case checking:
+			failure(writer, 409, "check_in_progress", "")
+		default:
+			failure(writer, 400, "upstream_unavailable", "")
+		}
+		return
+	}
+	started := time.Now()
+	server.checking[id] = true
+	server.mu.Unlock()
+	defer func() { server.mu.Lock(); delete(server.checking, id); server.mu.Unlock() }()
+	ctx, cancel := context.WithTimeout(request.Context(), 10*time.Second)
+	defer cancel()
+	probe := server.probeModels(ctx, value, id)
+	code := probe.code
+	if request.Context().Err() != nil {
+		// The caller is gone; the classification only has to stay safe.
+		code = "upstream_connection_failed"
+	} else if ctx.Err() != nil {
+		code = "upstream_timeout"
+	}
+	switch code {
+	case "":
+	case "upstream_timeout":
+		failure(writer, 504, code, "")
+		return
+	case "upstream_rejected", "upstream_protocol_error", "upstream_http_error":
+		failure(writer, 502, code, "")
+		return
+	default:
+		failure(writer, 502, "upstream_connection_failed", "")
+		return
+	}
+	seen := map[string]bool{}
+	ids := []string{}
+	for _, name := range probe.ids {
+		if seen[name] {
+			continue
+		}
+		seen[name] = true
+		ids = append(ids, name)
+	}
+	sort.Strings(ids)
+	reply(writer, 200, map[string]any{"upstream_id": id, "execution_revision": value.ExecutionRevision, "fetched_at": time.Now().UTC().Format(time.RFC3339Nano), "duration_ms": time.Since(started).Milliseconds(), "data": ids})
+}
+
+// importOneModel performs one item's independent transaction: validate, skip
+// on an existing (upstream, remote) route candidate, refuse on an alias
+// conflict, otherwise insert model + weighted policy + single candidate with
+// the same defaults as the manual editor. It returns the result entry and the
+// item outcome ("imported", "skipped" or "failed"); a failing item rolls back
+// alone and never touches already-imported items.
+func (server *Server) importOneModel(currentSession session, id int64, remote, alias, kind string) (map[string]any, string) {
+	entry := map[string]any{"remote_model": remote, "alias": alias, "kind": kind, "status": "failed", "code": "invalid_model"}
+	if !validAlias(alias) {
+		return entry, "failed"
+	}
+	entry["code"] = "invalid_route_candidate"
+	if !validName(remote) {
+		return entry, "failed"
+	}
+	var existing string
+	err := server.Store.DB.QueryRow("SELECT m.alias FROM route_candidates c JOIN models m ON m.alias=c.alias WHERE c.upstream_id=? AND c.remote_model=?", id, remote).Scan(&existing)
+	if err == nil {
+		entry["status"] = "skipped"
+		entry["code"] = "already_imported"
+		entry["existing_alias"] = existing
+		return entry, "skipped"
+	}
+	if err != sql.ErrNoRows {
+		entry["code"] = "storage_unavailable"
+		return entry, "failed"
+	}
+	entry["code"] = "alias_conflict"
+	if _, err := server.Store.routeModel(alias); err == nil {
+		return entry, "failed"
+	} else if err != sql.ErrNoRows {
+		entry["code"] = "storage_unavailable"
+		return entry, "failed"
+	}
+	transaction, err := server.Store.DB.Begin()
+	if err != nil {
+		entry["code"] = "storage_unavailable"
+		return entry, "failed"
+	}
+	rollback := func(code string) (map[string]any, string) {
+		transaction.Rollback()
+		entry["code"] = code
+		return entry, "failed"
+	}
+	// A unique violation here can only be the alias (the candidate key is
+	// checked above and callers hold server.mu); the design presents it as an
+	// alias conflict instead of a storage failure.
+	//
+	// The chosen capability is written explicitly. Schema levels that do not
+	// know the column (or the video domain) were rejected before any write, so
+	// the chat-only legacy INSERT can never silently turn a non-chat import
+	// into a chat model.
+	if server.Store.Schema >= 5 {
+		_, err = transaction.Exec("INSERT INTO models(alias,enabled,revision,kind) VALUES(?,true,1,?)", alias, kind)
+	} else {
+		_, err = transaction.Exec("INSERT INTO models(alias,enabled,revision) VALUES(?,true,1)", alias)
+	}
+	if err != nil {
+		return rollback("alias_conflict")
+	}
+	if _, err := transaction.Exec("INSERT INTO model_route_policies VALUES(?,?) ON CONFLICT(alias) DO UPDATE SET strategy=excluded.strategy", alias, "weighted"); err != nil {
+		return rollback("storage_unavailable")
+	}
+	if _, err := transaction.Exec("INSERT INTO route_candidates VALUES(?,?,?,?,?,?,?)", alias, id, remote, true, 0, 1, 1); err != nil {
+		return rollback("storage_unavailable")
+	}
+	if server.Store.Schema >= 3 && auditIdentity(transaction, currentSession.UserID, "", "model.write", alias) != nil {
+		return rollback("storage_unavailable")
+	}
+	if configChanged(transaction) != nil || transaction.Commit() != nil {
+		entry["code"] = "storage_unavailable"
+		return entry, "failed"
+	}
+	entry["status"] = "imported"
+	entry["code"] = ""
+	return entry, "imported"
+}
+
+// importUpstreamModels answers POST /admin/api/upstreams/{id}/import-models.
+// The service only needs to exist (matching the manual model editor's
+// candidate check); each item commits in its own transaction under the same
+// server.mu mutex as every other configuration write, and the batch response
+// reports a per-item result instead of a fabricated success. No grant table
+// is ever written: imported models stay invisible to tenants and keys until
+// they are explicitly authorized through the existing entries.
+func (server *Server) importUpstreamModels(writer http.ResponseWriter, request *http.Request, id int64) {
+	if request.Method != http.MethodPost {
+		failure(writer, 405, "method_not_allowed", "")
+		return
+	}
+	var input struct {
+		Kind  *string `json:"kind"`
+		Items *[]struct {
+			RemoteModel string `json:"remote_model"`
+			Alias       string `json:"alias"`
+		} `json:"items"`
+	}
+	if jsonInput(writer, request, &input) != nil || input.Items == nil || len(*input.Items) == 0 || len(*input.Items) > 100 {
+		failure(writer, 400, "invalid_request", "")
+		return
+	}
+	// The capability is chosen for the whole batch and defaults to chat, the
+	// same default as the manual editor. Validation matches routeModels: an
+	// unknown value, embeddings below schema 5 or video below schema 6 rejects
+	// the entire batch before any transaction or shared-state write.
+	kind := endpointChat
+	if input.Kind != nil {
+		kind = *input.Kind
+	}
+	if kind != endpointChat && kind != endpointEmbeddings && kind != endpointVideo {
+		failure(writer, 400, "invalid_model_kind", "")
+		return
+	}
+	if (kind != endpointChat && server.Store.Schema < 5) || (kind == endpointVideo && server.Store.Schema < videoKindSchema) {
+		failure(writer, 400, "invalid_model_kind", "")
+		return
+	}
+	server.mu.Lock()
+	defer server.mu.Unlock()
+	if _, err := server.Store.upstreamByID(id); err != nil {
+		if err == sql.ErrNoRows {
+			failure(writer, 404, "not_found", "")
+		} else {
+			failure(writer, 503, "storage_unavailable", "")
+		}
+		return
+	}
+	currentSession, _ := server.getSession(request)
+	results := make([]map[string]any, 0, len(*input.Items))
+	imported, skipped := 0, 0
+	for _, item := range *input.Items {
+		entry, outcome := server.importOneModel(currentSession, id, item.RemoteModel, item.Alias, kind)
+		results = append(results, entry)
+		if outcome == "imported" {
+			imported++
+		} else if outcome == "skipped" {
+			skipped++
+		}
+	}
+	if imported > 0 {
+		server.configurationChanged()
+	}
+	reply(writer, 200, map[string]any{"upstream_id": id, "kind": kind, "results": results, "imported": imported, "skipped": skipped, "failed": len(*input.Items) - imported - skipped})
 }

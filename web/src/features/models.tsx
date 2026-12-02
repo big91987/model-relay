@@ -5,6 +5,18 @@ import { usePageAction } from '../shared/usePageAction';
 import { usePageData } from '../shared/usePageData';
 import { Actions, AsyncBody, col, DataTable, FactTree } from '../shared/ui';
 import { boundEditor, editorAction, grantEditor, modelEditor, priceEditor } from './editors';
+import { ModelImportPanel } from './model-import';
+
+// protocol names the capability a model actually speaks. It follows the stored
+// kind so an imported embeddings/video model is never shown as Chat
+// Completions; unknown values stay diagnosable instead of being mapped to chat.
+export function protocol(value: any): string {
+  const kind = value?.kind ?? 'chat';
+  if (kind === 'chat') return 'Chat Completions · 普通 / SSE（以服务核验和调用证据为准）';
+  if (kind === 'embeddings') return 'Embeddings 文本向量（以服务核验和调用证据为准）';
+  if (kind === 'video') return '视频生成（管理 API 提交，网关对话/向量端点拒绝）';
+  return `能力类型（${String(kind)}）（以服务核验和调用证据为准）`;
+}
 
 function sources(model: any): string {
   const items = model.summary?.sources ?? [];
@@ -23,6 +35,7 @@ function latency(model: any): string {
 
 export function ModelsPage() {
   const c = useConsole();
+  const [importing, setImporting] = useState(false);
   usePageAction(c.user.platform ? '接入模型' : null, () => editorAction(c, () => modelEditor(c)));
   const state = usePageData(async () => {
     const catalog = await c.collection(c.scoped(c.user.platform ? 'catalog?include_ungranted=true' : 'catalog'));
@@ -40,13 +53,23 @@ export function ModelsPage() {
     return { values: summarized, favorites, favoritesFailed };
   });
   return (
-    <AsyncBody state={state}>
-      {({ values, favorites, favoritesFailed }) => <ModelsTable values={values} favorites={favorites} favoritesFailed={favoritesFailed} />}
-    </AsyncBody>
+    <>
+      <AsyncBody state={state}>
+        {({ values, favorites, favoritesFailed }) => (
+          <ModelsTable
+            values={values}
+            favorites={favorites}
+            favoritesFailed={favoritesFailed}
+            onImport={c.user.platform ? () => setImporting(true) : undefined}
+          />
+        )}
+      </AsyncBody>
+      {importing ? <ModelImportPanel onClose={() => setImporting(false)} onImported={() => state.retry()} /> : null}
+    </>
   );
 }
 
-function ModelsTable({ values, favorites, favoritesFailed }: { values: any[]; favorites: string[]; favoritesFailed: boolean }) {
+function ModelsTable({ values, favorites, favoritesFailed, onImport }: { values: any[]; favorites: string[]; favoritesFailed: boolean; onImport?: () => void }) {
   const c = useConsole();
   const [favorited, setFavorited] = useState<Set<string>>(new Set(favorites));
   const [favoritesOnly, setFavoritesOnly] = useState(false);
@@ -95,6 +118,11 @@ function ModelsTable({ values, favorites, favoritesFailed }: { values: any[]; fa
         <button type="button" aria-pressed={favoritesOnly} onClick={() => setFavoritesOnly(value => !value)}>
           {favoritesOnly ? '仅看收藏：开' : '仅看收藏'}
         </button>
+        {onImport ? (
+          <button type="button" onClick={onImport}>
+            从服务导入
+          </button>
+        ) : null}
       </div>
       {favoritesFailed ? <p className="favorites-unavailable">收藏读取失败，收藏功能暂不可用；模型列表不受影响。</p> : null}
       {favoritesOnly && visible.length === 0 ? (
@@ -113,7 +141,7 @@ function ModelsTable({ values, favorites, favoritesFailed }: { values: any[]; fa
             col('公共模型', 'alias'),
             { label: '来源 / 类型', render: row => sources(row) },
             { label: '路由策略', render: row => enumLabel('routing_strategy', row.routing_strategy ?? 'weighted') },
-            { label: '协议能力', render: () => 'Chat Completions · 普通 / SSE（以服务核验和调用证据为准）' },
+            { label: '协议能力', render: row => protocol(row) },
             col('状态', 'enabled', value => (value ? '启用' : '停用')),
             { label: '当前租户价格（USD）', render: row => prices(row) },
             { label: '调用延迟', render: row => latency(row) },
