@@ -379,6 +379,7 @@ def forward(
     peer_path = legacy_config if is_claude else claude_config
     state = entry_state(config)
     peer_state = None
+    retired_through_issue = None
     if peer_path:
         try:
             peer = json.loads(Path(peer_path).read_text())
@@ -386,16 +387,36 @@ def forward(
             raise ValueError(
                 "Cannot read the private peer entry configuration"
             ) from error
-        if (
-            peer["repository"] != repo
-            or (peer.get("issue_label") == "harness-claude") == is_claude
-        ):
+        if not isinstance(peer, dict) or peer.get("repository") != repo:
             raise ValueError(
                 "Peer entry configuration does not match this repository and route"
             )
-        peer_state = entry_state(peer)
-        if peer_state == state:
-            raise ValueError("Each entry needs its own private receipt directory")
+        if "retired_through_issue" in peer:
+            retired_through_issue = peer["retired_through_issue"]
+            if (
+                not is_claude
+                or set(peer) != {"repository", "retired_through_issue"}
+                or type(retired_through_issue) is not int
+                or retired_through_issue <= 0
+            ):
+                raise ValueError("Invalid retired legacy entry configuration")
+            legacy = github_call(
+                f"repos/{repo}/actions/workflows/agent-platform-entry.yml"
+            )
+            if (
+                not isinstance(legacy, dict)
+                or legacy.get("state") != "disabled_manually"
+                or legacy.get("path") != ".github/workflows/agent-platform-entry.yml"
+            ):
+                raise ValueError("The legacy entry is still active or could not be verified")
+        else:
+            if (peer.get("issue_label") == "harness-claude") == is_claude:
+                raise ValueError(
+                    "Peer entry configuration does not match this repository and route"
+                )
+            peer_state = entry_state(peer)
+            if peer_state == state:
+                raise ValueError("Each entry needs its own private receipt directory")
     key = f"github:{repo}:issue:{issue['id']}"
     # Always lock legacy first, including its historical per-Issue lock.
     # Keep both locks until the frozen request and its acceptance are recorded.
@@ -425,6 +446,15 @@ def forward(
             and current.get("workflow_id") != config["workflow_id"]
         ):
             raise ValueError("Existing Issue Run belongs to a different workflow")
+        if (
+            retired_through_issue is not None
+            and number <= retired_through_issue
+            and not current
+        ):
+            raise ValueError(
+                "This Issue predates the cutover and has no Run on this entry. "
+                "Continue from its original Run if it was accepted before the legacy entry was retired."
+            )
         if current and not claim.exists():
             save(claim, owner_entry)
         if comment_id:
@@ -541,6 +571,8 @@ def main():
     parser.add_argument("--claude-config")
     args = parser.parse_args()
     config = json.loads(args.config.read_text())
+    if "retired_through_issue" in config:
+        raise ValueError("The legacy entry is retired")
     event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())
     entry = event_input(config, os.environ, event)
     if entry is None:
