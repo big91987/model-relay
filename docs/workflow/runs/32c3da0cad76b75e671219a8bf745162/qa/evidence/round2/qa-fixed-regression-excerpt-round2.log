@@ -1,0 +1,59 @@
+# 固定回归回执摘录（tests 执行 16）
+# 完整回执: test-results/verification/20261202T191437Z-3208378588/{state.json,verify.log}
+
+COMMAND_START stage=change-head started_utc=2026-12-02T19:14:37.83787Z budget_ms=119999
+COMMAND_END stage=change-head exit=0 cancelled=false execute_ms=12 group_check_ms=0
+COMMAND_START stage=change-diff started_utc=2026-12-02T19:14:37.850078Z budget_ms=119999
+COMMAND_END stage=change-diff exit=0 cancelled=false execute_ms=21 group_check_ms=0
+COMMAND_START stage=change-untracked started_utc=2026-12-02T19:14:37.871514Z budget_ms=119999
+COMMAND_END stage=change-untracked exit=0 cancelled=false execute_ms=26 group_check_ms=0
+CHANGE_SELECTION {"status":"widened","groups":[{"id":"full-quick","reason":"rule 规则之外的改动 via workflow-output/32c3da0cad76b75e671219a8bf745162/command-12.log","commands":[["make","verify-quick-gates"]],"needs_node_deps":true,"budget_ms":1500000},{"id":"go-relay","reason":"rule relay-go-shared via internal/relay/accounting.go (+8 more trigger paths)","commands":[["go","test","-race","-count=1","-v","-timeout=0","./internal/relay","-parallel=4"]],"uncapped":true,"budget_ms":0}],"outside_rules":["workflow-output/32c3da0cad76b75e671219a8bf745162/command-12.log"],"widenings":[{"to":"full-quick","reason":"有规则之外的改动，运行整套快测：workflow-output/32c3da0cad76b75e671219a8bf745162/command-12.log"},{"to":"full-quick","reason":"full quick gate already runs: node-frontend, node-react-components, browser-console-quick"}],"test_group_count":2}
+COMMAND_START stage=source-inventory started_utc=2026-12-02T19:14:37.902807Z budget_ms=119999
+COMMAND_END stage=source-inventory exit=0 cancelled=false execute_ms=24 group_check_ms=0
+COMMAND_START stage=git-directory started_utc=2026-12-02T19:14:44.921844Z budget_ms=119999
+COMMAND_END stage=git-directory exit=0 cancelled=false execute_ms=12 group_check_ms=0
+COMMAND_START stage=source-evidence started_utc=2026-12-02T19:14:44.934482Z budget_ms=119999
+COMMAND_END stage=source-evidence exit=0 cancelled=false execute_ms=2897 group_check_ms=0
+COMMAND_START stage=source-evidence started_utc=2026-12-02T19:14:47.832583Z budget_ms=119999
+COMMAND_END stage=source-evidence exit=0 cancelled=false execute_ms=97 group_check_ms=0
+COMMAND_START stage=prerequisite-go started_utc=2026-12-02T19:14:47.930091Z budget_ms=119999
+COMMAND_END stage=prerequisite-go exit=0 cancelled=false execute_ms=6 group_check_ms=0
+COMMAND_START stage=prerequisite-node started_utc=2026-12-02T19:14:47.936481Z budget_ms=119999
+COMMAND_END stage=prerequisite-node exit=0 cancelled=false execute_ms=43 group_check_ms=0
+COMMAND_START stage=prerequisite-npm started_utc=2026-12-02T19:14:47.979751Z budget_ms=119999
+COMMAND_END stage=prerequisite-npm exit=0 cancelled=false execute_ms=91 group_check_ms=0
+GATE_START timeout_ms=0 started_utc=2026-12-02T19:14:48.071468Z groups=2 uncapped=1 commands=change-selection
+COMMAND_START stage=verification-deps started_utc=2026-12-02T19:14:48.071553Z budget_ms=599999
+COMMAND_END stage=verification-deps exit=0 cancelled=false execute_ms=7816 group_check_ms=0
+COMMAND_START stage=full-quick: make verify-quick-gates started_utc=2026-12-02T19:14:55.888625Z budget_ms=1499999
+PASS
+ok  	model-relay/internal/relay	18.389s
+ok  	model-relay/tests/verify	42.909s
+COMMAND_END stage=full-quick: make verify-quick-gates exit=0 cancelled=false execute_ms=222899 group_check_ms=0
+COMMAND_START stage=go-relay: go test -race -count=1 -v -timeout=0 ./internal/relay -parallel=4 started_utc=2026-12-02T19:18:38.792444Z budget_ms=0 uncapped=true
+PASS
+ok  	model-relay/internal/relay	508.362s
+COMMAND_END stage=go-relay: go test -race -count=1 -v -timeout=0 ./internal/relay -parallel=4 exit=0 cancelled=false execute_ms=509278 group_check_ms=0
+GATE_END exit=0 cancelled=false failed_commands=0 finished_utc=2026-12-02T19:27:08.059121Z
+COMMAND_START stage=source-evidence started_utc=2026-12-02T19:27:08.059159Z budget_ms=119999
+COMMAND_END stage=source-evidence exit=0 cancelled=false execute_ms=1111 group_check_ms=0
+COMMAND_START stage=source-evidence started_utc=2026-12-02T19:27:09.170467Z budget_ms=119999
+COMMAND_END stage=source-evidence exit=0 cancelled=false execute_ms=147 group_check_ms=0
+COMMAND_START stage=dependency-probe started_utc=2026-12-02T19:27:09.317587Z budget_ms=119999
+COMMAND_END stage=dependency-probe exit=0 cancelled=false execute_ms=471 group_check_ms=0
+CLEAN_END gate_exit=0 source_unchanged=true NODE_PATH=unset
+
+=== RUN   TestPlaygroundSelectedKeyActualHTTP
+=== RUN   TestPlaygroundSelectedKeyInProcess
+--- PASS: TestConsoleIdentityAndKeys (4.96s)
+--- PASS: TestConsoleKeyCollectionContract (2.45s)
+--- PASS: TestPlaygroundSelectedKeyInProcess (12.83s)
+--- PASS: TestMeteringUndispatchedInProcess (2.67s)
+--- PASS: TestPlaygroundSelectedKeyActualHTTP (13.80s)
+
+ Test Files  22 passed (22)
+BROWSER_CONSOLE width=1280 result=passed provider=controlled_http_not_supplier
+BROWSER_CONSOLE width=1440 result=passed provider=controlled_http_not_supplier
+BROWSER_CONSOLE width=390 result=passed provider=controlled_http_not_supplier
+       Tests  134 passed (134)
+  Test Files  22 passed (22)

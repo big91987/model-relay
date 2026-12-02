@@ -1,0 +1,23 @@
+{
+  "suite": "console-playground-selected-key",
+  "width": 1280,
+  "result": "passed",
+  "provider": "controlled_http_not_supplier",
+  "key_ids": {
+    "a": "rwzpEA5CN9zvGJnAYZIF-g",
+    "b": "tAChxVUZgwCGqne5v74cAQ"
+  },
+  "request_ids": {
+    "selected": "4YPaS6rRNT-9xcbW6IgmwA"
+  },
+  "usage": {
+    "prompt_tokens": 3,
+    "completion_tokens": 4,
+    "total_tokens": 7
+  },
+  "forged_model_status": 403,
+  "cross_tenant_status": 401,
+  "revoked_status": 401,
+  "recovered": true,
+  "no_secret_in_url_or_storage": true
+}

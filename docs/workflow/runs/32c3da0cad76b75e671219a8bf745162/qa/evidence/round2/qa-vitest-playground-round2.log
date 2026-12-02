@@ -1,0 +1,52 @@
+
+ RUN  v5.1.2 /Users/zhaojiuzhou/work/agent_platform-workflows/.data/local-cc-8797/workspaces/github-issue-6750925646/web
+
+ ✓ tests/playground.test.tsx > Playground 模型目录 > 只提供目录中启用的 chat 模型 20ms
+ ✓ tests/playground.test.tsx > Playground 模型目录 > 交接别名不在 chat 过滤列表时置空并提示，不静默替换 7ms
+ ✓ tests/playground.test.tsx > Playground 模型目录 > 目录读取失败显示错误与重试，不降级为自由文本 32ms
+ ✓ tests/playground.test.tsx > Playground 多轮上下文与参数 > 组装系统提示词、完成轮与新用户消息，仅携带已填参数 29ms
+ ✓ tests/playground.test.tsx > Playground 多轮上下文与参数 > 非法温度与长度在本地拒绝，不发起网关调用 11ms
+stderr | tests/playground.test.tsx > Playground 会话内 Key 生命周期 > 不写入浏览器存储，卸载后状态清空
+An update to PlaygroundPage inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+
+ ✓ tests/playground.test.tsx > Playground 多轮上下文与参数 > 清空对话只重置轮次，保留 Key、模型与参数 14ms
+ ✓ tests/playground.test.tsx > Playground 失败呈现与恢复 > 无效 Key 用 Playground 本地文案，不冒充控制台会话失效 10ms
+ ✓ tests/playground.test.tsx > Playground 失败呈现与恢复 > 限流轮显示词典原因与纠正提示 10ms
+ ✓ tests/playground.test.tsx > Playground 失败呈现与恢复 > 流中错误帧标记失败并可重发，重发上下文不含未完成轮 12ms
+ ✓ tests/playground.test.tsx > Playground 失败呈现与恢复 > 流未收到结束标记时按中断呈现并提示费用待确认 10ms
+ ✓ tests/playground.test.tsx > Playground 失败呈现与恢复 > 停止保留部分输出、标注费用待确认，并不进入后续上下文 17ms
+ ✓ tests/playground.test.tsx > Playground 失败呈现与恢复 > 非流式响应缺用量时如实标注未知 9ms
+ ✓ tests/playground.test.tsx > Playground 会话内 Key 生命周期 > 不写入浏览器存储，卸载后状态清空 9ms
+ ✓ tests/playground.test.tsx > Playground 导出 Markdown > 按页面可见顺序导出完成轮，角色、轮次与文件名稳定 20ms
+ ✓ tests/playground.test.tsx > Playground 导出 Markdown > 中文、emoji、代码块与原有 Markdown 内容逐字保留 11ms
+ ✓ tests/playground.test.tsx > Playground 导出 Markdown > 流式进行中导出已到片段并标注生成中，之后导出得到完成正文且旧快照不变 16ms
+ ✓ tests/playground.test.tsx > Playground 导出 Markdown > 停止的回复导出已到片段并标注已停止 14ms
+ ✓ tests/playground.test.tsx > Playground 导出 Markdown > 失败的回复导出已到片段并标注页面失败原因 9ms
+ ✓ tests/playground.test.tsx > Playground 导出 Markdown > 待首帧的生成中轮不写出调用占位或伪造正文 11ms
+ ✓ tests/playground.test.tsx > Playground 导出 Markdown > 只导出可见对话，Key、系统提示词、模型、请求 ID 与用量不进入文件 13ms
+ ✓ tests/playground.test.tsx > Playground 导出 Markdown > 空会话提示可理解的原因且不创建下载 2ms
+ ✓ tests/playground.test.tsx > Playground 导出 Markdown > 受控下载失败给出提示，保留会话并可重试、继续对话 14ms
+ ✓ tests/playground.test.tsx > Playground 选择已有 Key > 默认手工输入；选择来源只列出当前租户可用 Key 并标注无模型项 7ms
+ ✓ tests/playground.test.tsx > Playground 选择已有 Key > 可用性与可调用模型只取服务端派生字段，不在页面重算生命周期或授权 9ms
+ ✓ tests/playground.test.tsx > Playground 选择已有 Key > 模型下拉服从所选 Key 的授权，切换 Key 时清空无权模型 11ms
+ ✓ tests/playground.test.tsx > Playground 选择已有 Key > 选择路径只发送 Key ID、CSRF 与会话 Cookie，流式与用量复用同一路径 15ms
+ ✓ tests/playground.test.tsx > Playground 选择已有 Key > 选中后 Key 失效显示本地文案，重新读取并换 Key 重发可恢复 31ms
+ ✓ tests/playground.test.tsx > Playground 选择已有 Key > 无请求 ID 的 401 按管理会话失效呈现，不误报 Key 失效 15ms
+ ✓ tests/playground.test.tsx > Playground 选择已有 Key > 读取 Key 列表失败时显式报错并保持在选择来源，重新读取后恢复 10ms
+ ✓ tests/playground.test.tsx > Playground 选择已有 Key > 没有可用 Key 时不提供部分选择，发送给出提示且不发起网关请求 10ms
+ ✓ tests/playground.test.tsx > Playground 选择已有 Key > 财务角色只保留手工路径；平台未选租户时提示先选租户且不读取 Key 8ms
+
+ Test Files  1 passed (1)
+      Tests  31 passed (31)
+   Start at  03:31:44
+   Duration  915ms (tests 51%, environment 38%, setup 9%, transform 1%, import 1%)
+

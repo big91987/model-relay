@@ -1,0 +1,37 @@
+# 同版回执核对（独立 QA，执行 14）
+
+## 固定回归：节点 tests 执行 12（命令版本 50，exit_code=0）
+回执目录：test-results/verification/20261202T185505Z-1035040873/
+- candidate: head=7c0e0b970f1860367d393465df2ce32c395446df, worktree_diff_sha256=bb9e38306846d3f9654c2fe9a2fc8b7346feb589047b87635639bde9dae3022e
+- base: 7c0e0b970f1860367d393465df2ce32c395446df
+- source_unchanged=true, candidate_unchanged=true, GATE_END exit=0 failed_commands=0
+- groups（实际执行，均 exit=0）：
+  core: make format-check / make vet / make build
+  node-frontend: node --test tests/browser/*.test.mjs
+  node-react-components: make console-test -> 22 files / 132 tests passed
+  browser-console-quick: go run ./tests/browser -quick -> 1280/1440/390 全部 BROWSER_CONSOLE passed
+  go-relay: go test -race -count=1 -v -timeout=0 ./internal/relay -parallel=4 -> ok, 509.277s
+- 回执日志中实际出现并通过的本项用例：
+  TestPlaygroundSelectedKeyInProcess PASS (12.86s)
+  TestPlaygroundSelectedKeyActualHTTP PASS (12.88s)（宿主真实监听）
+  TestConsoleKeyCollectionContract PASS
+  TestConsoleIdentityAndKeys PASS
+  TestMeteringUndispatchedInProcess PASS
+- 备注：本项改动命中 browser-console-quick，而非预计的 browser-console-one-width；以回执为准，三视口均实际执行。
+- 保留日志：workflow-output/32c3da0cad76b75e671219a8bf745162/command-12.log（1,060,088 bytes，未截断）
+
+## 架构审查：节点 code_review 执行 13（命令版本 48，exit_code=0）
+回执：harness-output/review.json
+- candidate=44f1b5b0b8ce816d0ced5aa6740b8091f4931424, base=7c0e0b9...
+- source_unchanged=true, source_inventory_sha256=6654d632432dca88ba907e19159653896b850448f68c9e4f4006999a68fe6b3a
+- model_called=true, model_batches=1/1, architecture_model_status=no_findings
+- baseline_findings=0, regressions=0, advisories=0, unresolved=0, tool_exit_codes.archcheck=0
+- 处置报告：harness-output/architecture-disposition.json
+  candidate_snapshot=d96eae3d713b3a26db54a853391a368846a7c338c2f1850d79ca1c43a1b1981b
+  changed_paths=10, findings=[], static_regressions=0, 模型批次 complete
+- 结论：研发执行 11 修复的三项 code_review findings（usable/chat_models 服务端派生、唯一授权谓词、身份复核由 seam 持有）在本候选上 regressions=0，基线无遗留 finding。
+
+## 研发交接版本一致性
+- 研发执行 11 → 固定回归执行 12 → 架构审查执行 13 之间工作树无产品代码改动：
+  本节点开始时 git status 与 prepare 基线一致；QA 仅在 docs/workflow/runs/.../qa 与 test-results（Git 忽略）下写入证据。
+- 视觉证据与候选场景相符：before 仅手工 Key 表单；after 增加调用来源单选、已有 Key 下拉（名称/应用/hint/可用 chat 模型数）、按 Key 授权的模型下拉与来源说明；390/1280 同租户同主题。

@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PlaygroundPage } from '../src/features/playground';
+import { ApiClient } from '../src/shared/api';
 import { ConsoleContext, type ConsoleContextValue } from '../src/shared/context';
 
 // 离线复现多轮流式 Playground 的页面行为：目录过滤、上下文组装、本地校验、
@@ -12,16 +13,47 @@ const catalog = [
   { alias: 'off-c', enabled: false, kind: 'chat' },
 ];
 
-function consoleStub({ handoff = null, list = catalog }: { handoff?: { key?: string; model?: string } | null; list?: any[] } = {}) {
+function consoleStub({
+  handoff = null,
+  list = catalog,
+  role = 'administrator',
+  tenant = '',
+  keys = [] as any[],
+  tenantCatalog = catalog,
+}: {
+  handoff?: { key?: string; model?: string } | null;
+  list?: any[];
+  role?: string;
+  tenant?: string;
+  keys?: any[];
+  tenantCatalog?: any[];
+} = {}) {
   const storageWrites: string[] = [];
   const value = {
     consumeHandoff: vi.fn(() => handoff),
-    collection: vi.fn(async () => list),
+    collection: vi.fn(async (path: string) => {
+      if (path.endsWith('/keys')) return keys;
+      if (path === 'tenant-scope/catalog') return tenantCatalog;
+      return list;
+    }),
     scoped: (path: string) => `tenant-scope/${path}`,
-    api: { track: vi.fn(), untrack: vi.fn(), request: vi.fn() },
+    tenantPath: (resource: string) => `tenants/${tenant}/${resource}`,
+    // The real shared transport owns the fetch call, so the page assertions see
+    // exactly what production sends (same-origin credentials included) and the
+    // test proves features never call fetch themselves.
+    api: new ApiClient({
+      epoch: () => 0,
+      user: () => 'user-1',
+      csrf: () => 'csrf-token',
+      onUnauthorized: vi.fn(),
+      onForbidden: vi.fn(),
+    }),
     notice: vi.fn(),
+    csrf: 'csrf-token',
     user: { id: 'user-1', account: 'admin', platform: true },
-    tenant: '',
+    role: () => role,
+    tenant,
+    tenants: tenant ? [{ id: tenant, name: 'Tenant', active: true }] : [],
   } as unknown as ConsoleContextValue;
   return { value, storageWrites };
 }
@@ -670,5 +702,261 @@ describe('Playground 导出 Markdown', () => {
     // 失败后仍可继续会话。
     await sendNonStreaming(handlers, 'second question', 'second answer', 'req-2');
     expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('Playground 选择已有 Key', () => {
+  const tenantModels = [
+    { alias: 'chat-a', enabled: true, kind: 'chat' },
+    { alias: 'chat-b', enabled: true, kind: 'chat' },
+    { alias: 'embed-b', enabled: true, kind: 'embeddings' },
+  ];
+  // `usable` and `chat_models` are the server-derived facts; the lifecycle and
+  // grant fields remain in the payload for the Keys page but the Playground
+  // must not consume them.
+  const selectedKeys = [
+    { id: 'key-a', name: 'Alpha', application: 'app', hint: 'mr_alpha', enabled: true, revoked: false, expires_at: null, models: ['chat-a'], usable: true, chat_models: ['chat-a'] },
+    { id: 'key-b', name: 'Beta', application: 'app', hint: 'mr_beta', enabled: true, revoked: false, expires_at: null, models: ['chat-a', 'chat-b', 'embed-b'], usable: true, chat_models: ['chat-a', 'chat-b'] },
+    { id: 'key-empty', name: 'Empty', application: 'app', hint: 'mr_empty', enabled: true, revoked: false, expires_at: null, models: ['embed-b'], usable: true, chat_models: [] },
+    { id: 'key-revoked', name: 'Revoked', application: 'app', hint: 'mr_revoked', enabled: true, revoked: true, expires_at: null, models: ['chat-a'], usable: false, chat_models: ['chat-a'] },
+    { id: 'key-disabled', name: 'Disabled', application: 'app', hint: 'mr_disabled', enabled: false, revoked: false, expires_at: null, models: ['chat-a'], usable: false, chat_models: ['chat-a'] },
+    { id: 'key-expired', name: 'Expired', application: 'app', hint: 'mr_expired', enabled: true, revoked: false, expires_at: '2020-01-01T00:00:00Z', models: ['chat-a'], usable: false, chat_models: ['chat-a'] },
+  ];
+
+  async function chooseExisting() {
+    fireEvent.click(screen.getByRole('radio', { name: '选择已有 Key' }));
+    await waitFor(() => expect((screen.getByLabelText('已有 Key') as HTMLSelectElement).disabled).toBe(false));
+  }
+
+  it('默认手工输入；选择来源只列出当前租户可用 Key 并标注无模型项', async () => {
+    const stub = consoleStub({ tenant: 'tenant-1', keys: selectedKeys, tenantCatalog: tenantModels });
+    await readyPlayground(stub);
+    expect((screen.getByRole('radio', { name: '手工输入 Key' }) as HTMLInputElement).checked).toBe(true);
+    expect(screen.getByText('本次调用来源：手工输入的应用 API Key')).toBeTruthy();
+    await chooseExisting();
+    await waitFor(() => expect(screen.getByLabelText('已有 Key').textContent).toContain('Alpha'));
+    const select = screen.getByLabelText('已有 Key') as HTMLSelectElement;
+    const values = [...select.querySelectorAll('option')].map(option => option.value);
+    expect(values).toContain('key-a');
+    expect(values).toContain('key-b');
+    expect(values).toContain('key-empty');
+    expect(values).not.toContain('key-revoked');
+    expect(values).not.toContain('key-disabled');
+    expect(values).not.toContain('key-expired');
+    const empty = select.querySelector('option[value="key-empty"]') as HTMLOptionElement;
+    expect(empty.disabled).toBe(true);
+    expect(empty.textContent).toContain('无可用 chat 模型');
+  });
+
+  it('可用性与可调用模型只取服务端派生字段，不在页面重算生命周期或授权', async () => {
+    const serverDerived = [
+      // 生命周期字段看起来不可用，但服务端判定可用：页面必须按服务端结论展示。
+      { id: 'key-server-usable', name: 'Server Usable', application: 'app', hint: 'mr_su', enabled: false, revoked: true, expires_at: '2020-01-01T00:00:00Z', models: ['chat-a'], usable: true, chat_models: ['chat-b'] },
+      // 生命周期字段看起来可用，但服务端判定不可用：页面必须隐藏。
+      { id: 'key-server-unusable', name: 'Server Unusable', application: 'app', hint: 'mr_sn', enabled: true, revoked: false, expires_at: null, models: ['chat-a'], usable: false, chat_models: ['chat-a'] },
+      // key.models 与模型目录都不决定授权：页面只认 chat_models。
+      { id: 'key-server-nochat', name: 'Server No Chat', application: 'app', hint: 'mr_nc', models: ['chat-a'], usable: true, chat_models: [] },
+    ];
+    const stub = consoleStub({ tenant: 'tenant-1', keys: serverDerived, tenantCatalog: tenantModels });
+    await readyPlayground(stub);
+    await chooseExisting();
+    await waitFor(() => expect(screen.getByLabelText('已有 Key').textContent).toContain('Server Usable'));
+    const select = screen.getByLabelText('已有 Key') as HTMLSelectElement;
+    const values = [...select.querySelectorAll('option')].map(option => option.value);
+    expect(values).toContain('key-server-usable');
+    expect(values).not.toContain('key-server-unusable');
+    const noChat = select.querySelector('option[value="key-server-nochat"]') as HTMLOptionElement;
+    expect(noChat.disabled).toBe(true);
+    expect(noChat.textContent).toContain('无可用 chat 模型');
+    fireEvent.change(select, { target: { value: 'key-server-usable' } });
+    await waitFor(() => expect(screen.getByLabelText('公共模型名').textContent).toContain('chat-b'));
+    const modelSelect = screen.getByLabelText('公共模型名') as HTMLSelectElement;
+    expect(modelSelect.querySelector('option[value="chat-a"]')).toBeNull();
+  });
+
+  it('模型下拉服从所选 Key 的授权，切换 Key 时清空无权模型', async () => {
+    const stub = consoleStub({ tenant: 'tenant-1', keys: selectedKeys, tenantCatalog: tenantModels });
+    await readyPlayground(stub);
+    await chooseExisting();
+    fireEvent.change(screen.getByLabelText('已有 Key'), { target: { value: 'key-b' } });
+    await waitFor(() => expect(screen.getByLabelText('公共模型名').textContent).toContain('chat-b'));
+    expect((screen.getByLabelText('公共模型名') as HTMLSelectElement).querySelector('option[value="embed-b"]')).toBeNull();
+    fireEvent.change(screen.getByLabelText('公共模型名'), { target: { value: 'chat-b' } });
+    expect((screen.getByLabelText('公共模型名') as HTMLSelectElement).value).toBe('chat-b');
+    fireEvent.change(screen.getByLabelText('已有 Key'), { target: { value: 'key-a' } });
+    await waitFor(() => expect((screen.getByLabelText('公共模型名') as HTMLSelectElement).value).toBe(''));
+    expect((screen.getByLabelText('公共模型名') as HTMLSelectElement).querySelector('option[value="chat-b"]')).toBeNull();
+  });
+
+  it('选择路径只发送 Key ID、CSRF 与会话 Cookie，流式与用量复用同一路径', async () => {
+    const handlers: Handler[] = [];
+    const fetchMock = stubFetch(handlers);
+    const stub = consoleStub({ tenant: 'tenant-1', keys: selectedKeys, tenantCatalog: tenantModels });
+    await readyPlayground(stub);
+    await chooseExisting();
+    fireEvent.change(screen.getByLabelText('已有 Key'), { target: { value: 'key-b' } });
+    await waitFor(() => expect(screen.getByLabelText('公共模型名').textContent).toContain('chat-a'));
+    fireEvent.change(screen.getByLabelText('公共模型名'), { target: { value: 'chat-a' } });
+    fireEvent.click(screen.getByLabelText('SSE流式', { exact: true }));
+    fireEvent.change(screen.getByLabelText('消息', { exact: true }), { target: { value: 'selected turn' } });
+    const { handler, open } = abortableSse([deltaFrame('selected'), usageFrame() + sseFrame('[DONE]')]);
+    handlers.push(handler);
+    fireEvent.click(screen.getByRole('button', { name: '发送' }));
+    await screen.findByText('selected');
+    open();
+    await screen.findByText(/共 7 tokens/);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe('/admin/api/workspace/playground/chat/completions?tenant=tenant-1');
+    expect(init.headers.Authorization).toBeUndefined();
+    expect(init.headers['X-Console-Key-ID']).toBe('key-b');
+    expect(init.headers['X-CSRF-Token']).toBe('csrf-token');
+    expect(init.headers['Idempotency-Key']).toBeTruthy();
+    expect(init.credentials).toBe('same-origin');
+    expect(jsonBody(init).model).toBe('chat-a');
+    expect(JSON.stringify(init.headers)).not.toContain('mr_beta');
+  });
+
+  it('选中后 Key 失效显示本地文案，重新读取并换 Key 重发可恢复', async () => {
+    const setItemSpy = vi.spyOn(Storage.prototype, 'setItem').mockName('setItem');
+    const handlers: Handler[] = [];
+    const fetchMock = stubFetch(handlers);
+    const stub = consoleStub({ tenant: 'tenant-1', keys: [selectedKeys[0], selectedKeys[1]], tenantCatalog: tenantModels });
+    let keyLoads = 0;
+    (stub.value.collection as ReturnType<typeof vi.fn>).mockImplementation(async (path: string) => {
+      if (path.endsWith('/keys')) {
+        keyLoads++;
+        return keyLoads === 1 ? [selectedKeys[0], selectedKeys[1]] : [selectedKeys[1]];
+      }
+      if (path === 'tenant-scope/catalog') return tenantModels;
+      return catalog;
+    });
+    await readyPlayground(stub);
+    await chooseExisting();
+    await waitFor(() => expect(screen.getByLabelText('已有 Key').textContent).toContain('Alpha'));
+    fireEvent.change(screen.getByLabelText('已有 Key'), { target: { value: 'key-a' } });
+    await waitFor(() => expect(screen.getByLabelText('公共模型名').textContent).toContain('chat-a'));
+    fireEvent.change(screen.getByLabelText('公共模型名'), { target: { value: 'chat-a' } });
+    fireEvent.change(screen.getByLabelText('消息', { exact: true }), { target: { value: 'first selected turn' } });
+    handlers.push(() => new Response(JSON.stringify({ choices: [{ message: { role: 'assistant', content: 'first answer' } }] }), { status: 200, headers: { 'X-Request-ID': 'req-ok' } }));
+    fireEvent.click(screen.getByRole('button', { name: '发送' }));
+    await screen.findByText('first answer');
+    fireEvent.change(screen.getByLabelText('消息', { exact: true }), { target: { value: 'second selected turn' } });
+    handlers.push(() => new Response(JSON.stringify({ error: { code: 'unauthorized' } }), { status: 401, headers: { 'X-Request-ID': 'req-revoked' } }));
+    fireEvent.click(screen.getByRole('button', { name: '发送' }));
+    await screen.findByText('调用失败：所选 Key 已失效，请重新选择');
+    expect(screen.getAllByText(/重新读取列表并选择有效 Key 后重发/).length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByRole('button', { name: '重新读取 Key 与模型' }));
+    await waitFor(() => expect((screen.getByLabelText('已有 Key') as HTMLSelectElement).querySelector('option[value="key-a"]')).toBeNull());
+    expect((screen.getByLabelText('公共模型名') as HTMLSelectElement).value).toBe('');
+    fireEvent.change(screen.getByLabelText('已有 Key'), { target: { value: 'key-b' } });
+    await waitFor(() => expect(screen.getByLabelText('公共模型名').textContent).toContain('chat-a'));
+    fireEvent.change(screen.getByLabelText('公共模型名'), { target: { value: 'chat-a' } });
+    handlers.push(init => {
+      const body = jsonBody(init);
+      expect(body.messages).toEqual([
+        { role: 'user', content: 'first selected turn' },
+        { role: 'assistant', content: 'first answer' },
+        { role: 'user', content: 'second selected turn' },
+      ]);
+      return new Response(JSON.stringify({ choices: [{ message: { role: 'assistant', content: 'recovered answer' } }], usage: { prompt_tokens: 3, completion_tokens: 4, total_tokens: 7 } }), { status: 200, headers: { 'X-Request-ID': 'req-recovered' } });
+    });
+    fireEvent.click(screen.getByRole('button', { name: '重发最后一轮' }));
+    await screen.findByText('recovered answer');
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    // 失败轮保留，重发追加一轮成功；已完成轮仍在页面与后续上下文中。
+    expect(document.querySelectorAll('#call-output .round').length).toBe(3);
+    expect(screen.getByText('first answer')).toBeTruthy();
+    expect(screen.getByText(/共 7 tokens/)).toBeTruthy();
+    expect(setItemSpy).not.toHaveBeenCalled();
+    setItemSpy.mockRestore();
+  });
+
+  it('无请求 ID 的 401 按管理会话失效呈现，不误报 Key 失效', async () => {
+    const handlers: Handler[] = [];
+    stubFetch(handlers);
+    const stub = consoleStub({ tenant: 'tenant-1', keys: [selectedKeys[1]], tenantCatalog: tenantModels });
+    await readyPlayground(stub);
+    await chooseExisting();
+    await waitFor(() => expect(screen.getByLabelText('已有 Key').textContent).toContain('Beta'));
+    fireEvent.change(screen.getByLabelText('已有 Key'), { target: { value: 'key-b' } });
+    await waitFor(() => expect(screen.getByLabelText('公共模型名').textContent).toContain('chat-a'));
+    fireEvent.change(screen.getByLabelText('公共模型名'), { target: { value: 'chat-a' } });
+    fireEvent.change(screen.getByLabelText('消息', { exact: true }), { target: { value: 'session gone' } });
+    handlers.push(() => new Response(JSON.stringify({ error: { code: 'unauthorized' } }), { status: 401 }));
+    fireEvent.click(screen.getByRole('button', { name: '发送' }));
+    await screen.findByText('调用失败：管理会话已失效，请刷新页面后重新登录');
+  });
+
+  it('读取 Key 列表失败时显式报错并保持在选择来源，重新读取后恢复', async () => {
+    const stub = consoleStub({ tenant: 'tenant-1', keys: [selectedKeys[1]], tenantCatalog: tenantModels });
+    let keyLoads = 0;
+    (stub.value.collection as ReturnType<typeof vi.fn>).mockImplementation(async (path: string) => {
+      if (path.endsWith('/keys')) {
+        keyLoads++;
+        if (keyLoads === 1) throw new Error('controlled key read failure');
+        return [selectedKeys[1]];
+      }
+      if (String(path).includes('catalog')) return tenantModels;
+      return catalog;
+    });
+    await readyPlayground(stub);
+    await chooseExisting();
+    await screen.findByText(/读取 Key 与模型失败：controlled key read failure/);
+    const select = screen.getByLabelText('已有 Key') as HTMLSelectElement;
+    // 失败不提供部分列表，也不降级为手输来源。
+    expect(select.querySelector('option[value="key-b"]')).toBeNull();
+    expect(select.textContent).toContain('读取失败，请重试');
+    expect((screen.getByRole('radio', { name: '选择已有 Key' }) as HTMLInputElement).checked).toBe(true);
+    expect((screen.getByRole('radio', { name: '手工输入 Key' }) as HTMLInputElement).checked).toBe(false);
+    expect((screen.getByLabelText('应用API Key（不会保存）') as HTMLInputElement).disabled).toBe(true);
+
+    fireEvent.click(screen.getByRole('button', { name: '重新读取 Key 与模型' }));
+    await waitFor(() => expect((screen.getByLabelText('已有 Key') as HTMLSelectElement).querySelector('option[value="key-b"]')).not.toBeNull());
+    expect(screen.queryByText(/读取 Key 与模型失败/)).toBeNull();
+    expect(keyLoads).toBe(2);
+  });
+
+  it('没有可用 Key 时不提供部分选择，发送给出提示且不发起网关请求', async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    const stub = consoleStub({ tenant: 'tenant-1', keys: [], tenantCatalog: tenantModels });
+    await readyPlayground(stub);
+    await chooseExisting();
+    const select = screen.getByLabelText('已有 Key') as HTMLSelectElement;
+    await waitFor(() => expect(select.textContent).toContain('请选择 Key'));
+    expect([...select.querySelectorAll('option')].map(option => option.value)).toEqual(['']);
+
+    fireEvent.change(screen.getByLabelText('消息', { exact: true }), { target: { value: 'selected with no keys' } });
+    // 模型选择为空且 required：直接提交表单以覆盖本地校验，而不是依赖原生约束校验。
+    fireEvent.submit(document.getElementById('call-form') as HTMLFormElement);
+    await screen.findByText('请先选择可用的 Key');
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(document.querySelectorAll('#call-output .round').length).toBe(0);
+  });
+
+  it('财务角色只保留手工路径；平台未选租户时提示先选租户且不读取 Key', async () => {
+    const finance = consoleStub({ tenant: 'tenant-1', role: 'finance', keys: selectedKeys, tenantCatalog: tenantModels });
+    const view = render(
+      <ConsoleContext.Provider value={finance.value}>
+        <PlaygroundPage />
+      </ConsoleContext.Provider>,
+    );
+    await waitFor(() => expect(finance.value.collection).toHaveBeenCalled());
+    expect((screen.getByRole('radio', { name: '选择已有 Key' }) as HTMLInputElement).disabled).toBe(true);
+    expect(screen.getAllByText('当前角色只能手工输入 Key。').length).toBeGreaterThan(0);
+    view.unmount();
+
+    const platform = consoleStub({ tenant: '', role: 'administrator', keys: selectedKeys, tenantCatalog: tenantModels });
+    render(
+      <ConsoleContext.Provider value={platform.value}>
+        <PlaygroundPage />
+      </ConsoleContext.Provider>,
+    );
+    await waitFor(() => expect(platform.value.collection).toHaveBeenCalled());
+    fireEvent.click(screen.getByRole('radio', { name: '选择已有 Key' }));
+    await screen.findByText('请先选择租户后再选择 Key。');
+    const calls = (platform.value.collection as ReturnType<typeof vi.fn>).mock.calls.map(call => call[0]);
+    expect(calls.some(path => String(path).endsWith('/keys'))).toBe(false);
   });
 });

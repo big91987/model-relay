@@ -93,6 +93,21 @@ export class ApiClient {
     return value;
   }
 
+  // stream opens a gateway request whose response body the caller consumes
+  // itself (incremental SSE or a one-shot completion payload). It is the shared
+  // transport for the playground's manual and selected-key gateway calls so
+  // features never call fetch directly; the caller pins its AbortSignal with
+  // track() so scope changes abort the stream. `path` is absolute because the
+  // public gateway lives outside /admin/api while the selected-key entry is a
+  // console route.
+  async stream(path: string, init: RequestInit): Promise<Response> {
+    const epoch = this.epoch;
+    const user = this.scope.user();
+    const response = await fetch(path, { credentials: 'same-origin', ...init });
+    if (this.epoch !== this.scope.epoch() || epoch !== this.epoch || user !== this.scope.user()) throw new StaleScopeError();
+    return response;
+  }
+
   async collection(path: string): Promise<any[]> {
     const values: any[] = [];
     let page = 1;

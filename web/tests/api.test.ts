@@ -47,6 +47,32 @@ describe('ApiClient', () => {
     expect(state.unauthorized).toBe(0);
   });
 
+  it('opens gateway streams through the shared transport with same-origin credentials', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response('data: [DONE]', { status: 200 }));
+    vi.stubGlobal('fetch', fetchMock);
+    const { api } = client();
+    const response = await api.stream('/v1/chat/completions', {
+      method: 'POST',
+      headers: { Authorization: 'Bearer session-key' },
+      body: '{}',
+    });
+    expect(response.status).toBe(200);
+    const [path, init] = fetchMock.mock.calls[0];
+    expect(path).toBe('/v1/chat/completions');
+    expect(init.credentials).toBe('same-origin');
+    expect(init.headers.Authorization).toBe('Bearer session-key');
+  });
+
+  it('discards a stream response after the scope epoch changed', async () => {
+    let release: (value: Response) => void = () => {};
+    vi.stubGlobal('fetch', vi.fn().mockImplementation(() => new Promise<Response>(resolve => { release = resolve; })));
+    const { api, state } = client();
+    const pending = api.stream('/v1/chat/completions', { method: 'POST' });
+    state.epoch++;
+    release(new Response('data: [DONE]', { status: 200 }));
+    await expect(pending).rejects.toMatchObject({ name: 'StaleScopeError' });
+  });
+
   it('discards a late response after the scope epoch changed', async () => {
     let release: (value: Response) => void = () => {};
     vi.stubGlobal('fetch', vi.fn().mockImplementation(() => new Promise<Response>(resolve => { release = resolve; })));

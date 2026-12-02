@@ -247,6 +247,12 @@ func (server *Server) admin(writer http.ResponseWriter, request *http.Request) {
 		return
 	}
 	if server.Store.Schema >= 3 {
+		// The playground gateway entry runs its own streaming response and
+		// admission transaction; it must be dispatched before the console
+		// handlers and must not hold server.mu.
+		if server.playgroundAPI(writer, request, current) {
+			return
+		}
 		if server.identityAPI(writer, request, current) || server.consoleAPI(writer, request, current) {
 			return
 		}

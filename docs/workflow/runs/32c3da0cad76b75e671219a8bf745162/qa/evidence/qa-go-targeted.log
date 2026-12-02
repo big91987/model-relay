@@ -1,0 +1,21 @@
+=== RUN   TestPlaygroundSelectedKeyInProcess
+=== PAUSE TestPlaygroundSelectedKeyInProcess
+=== RUN   TestConsoleIdentityAndKeys
+--- PASS: TestConsoleIdentityAndKeys (0.52s)
+=== RUN   TestConsoleKeyCollectionContract
+--- PASS: TestConsoleKeyCollectionContract (0.23s)
+=== RUN   TestMeteringUndispatchedInProcess
+=== PAUSE TestMeteringUndispatchedInProcess
+=== CONT  TestPlaygroundSelectedKeyInProcess
+=== CONT  TestMeteringUndispatchedInProcess
+    metering_regression_test.go:597: METERING_SNAPSHOT {"budget_remaining_micro_usd":"9800","dispatches":0,"effective_utc":"2026-10-01T00:01:00Z","limits":{"budget_micro_usd":10000,"calls":null,"concurrency":null,"hard":true,"revision":1,"rpm":null,"tpm":10000},"period":"2026-10","phase":"admitted_before_dispatch","scope":"tenants/ef-GmAjCuHeh-WMvWT-lDw","usage":{"calls":1,"rpm":1,"tpm":200,"concurrency":1,"fee_micro_usd":"0","reserved_micro_usd":"200","pending":0},"window_source":"committed Store.now test seam; not an API minute field","window_utc":"2026-10-01T00:01"}
+    metering_regression_test.go:597: METERING_SNAPSHOT {"budget_remaining_micro_usd":null,"dispatches":0,"effective_utc":"2026-10-01T00:01:00Z","limits":{"budget_micro_usd":null,"calls":null,"concurrency":null,"hard":true,"revision":1,"rpm":null,"tpm":null},"period":"2026-10","phase":"admitted_before_dispatch","scope":"tenants/ef-GmAjCuHeh-WMvWT-lDw/keys/IrslQ3hkHBANxx9iqetmmw","usage":{"calls":1,"rpm":1,"tpm":200,"concurrency":1,"fee_micro_usd":"0","reserved_micro_usd":"200","pending":0},"window_source":"committed Store.now test seam; not an API minute field","window_utc":"2026-10-01T00:01"}
+    metering_regression_test.go:610: METERING_SNAPSHOT {"budget_remaining_micro_usd":"10000","dispatches":0,"effective_utc":"2026-10-01T00:01:00Z","limits":{"budget_micro_usd":10000,"calls":null,"concurrency":null,"hard":true,"revision":1,"rpm":null,"tpm":10000},"period":"2026-10","phase":"undispatched_settled","scope":"tenants/ef-GmAjCuHeh-WMvWT-lDw","usage":{"calls":1,"rpm":1,"tpm":0,"concurrency":0,"fee_micro_usd":"0","reserved_micro_usd":"0","pending":0},"window_source":"committed Store.now test seam; not an API minute field","window_utc":"2026-10-01T00:01"}
+    metering_regression_test.go:610: METERING_SNAPSHOT {"budget_remaining_micro_usd":null,"dispatches":0,"effective_utc":"2026-10-01T00:01:00Z","limits":{"budget_micro_usd":null,"calls":null,"concurrency":null,"hard":true,"revision":1,"rpm":null,"tpm":null},"period":"2026-10","phase":"undispatched_settled","scope":"tenants/ef-GmAjCuHeh-WMvWT-lDw/keys/IrslQ3hkHBANxx9iqetmmw","usage":{"calls":1,"rpm":1,"tpm":0,"concurrency":0,"fee_micro_usd":"0","reserved_micro_usd":"0","pending":0},"window_source":"committed Store.now test seam; not an API minute field","window_utc":"2026-10-01T00:01"}
+    metering_regression_test.go:615: METERING_SNAPSHOT {"budget_remaining_micro_usd":"10000","dispatches":0,"effective_utc":"2026-10-01T00:01:00Z","limits":{"budget_micro_usd":10000,"calls":null,"concurrency":null,"hard":true,"revision":1,"rpm":null,"tpm":10000},"period":"2026-10","phase":"late_finish_no_second_release","scope":"tenants/ef-GmAjCuHeh-WMvWT-lDw","usage":{"calls":1,"rpm":1,"tpm":0,"concurrency":0,"fee_micro_usd":"0","reserved_micro_usd":"0","pending":0},"window_source":"committed Store.now test seam; not an API minute field","window_utc":"2026-10-01T00:01"}
+    metering_regression_test.go:615: METERING_SNAPSHOT {"budget_remaining_micro_usd":null,"dispatches":0,"effective_utc":"2026-10-01T00:01:00Z","limits":{"budget_micro_usd":null,"calls":null,"concurrency":null,"hard":true,"revision":1,"rpm":null,"tpm":null},"period":"2026-10","phase":"late_finish_no_second_release","scope":"tenants/ef-GmAjCuHeh-WMvWT-lDw/keys/IrslQ3hkHBANxx9iqetmmw","usage":{"calls":1,"rpm":1,"tpm":0,"concurrency":0,"fee_micro_usd":"0","reserved_micro_usd":"0","pending":0},"window_source":"committed Store.now test seam; not an API minute field","window_utc":"2026-10-01T00:01"}
+    metering_regression_test.go:620: METERING_UNDISPATCHED request_id=3dofsDig6-d-1nSXvtyfSg calls=1 rpm=1 tpm=0 concurrency=0 fee=0 pending=0 attempts=0 layer=admission_dispatch_contract_not_http
+--- PASS: TestMeteringUndispatchedInProcess (0.26s)
+--- PASS: TestPlaygroundSelectedKeyInProcess (1.14s)
+PASS
+ok  	model-relay/internal/relay	2.767s

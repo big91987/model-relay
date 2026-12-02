@@ -1,0 +1,41 @@
+# 独立 QA 浏览器旅程（项目浏览器测试工具，真实 Go 服务 + 受控 loopback 上游）
+# 候选：工作树未提交改动，base 7c0e0b970f1860367d393465df2ce32c395446df
+# 运行日期：2026-12-03（本地 UTC+8）；provider=controlled_http_not_supplier
+# 说明：每个 scope 都重新启动真实生产 handler（in-process-production-handler, schema 7），
+#       运行 tests/browser/console.mjs 的完整 console 旅程（含 playground-select-key-* 阶段）。
+# 证据文件：qa-browser-select-key-<width>.json / qa-playground-select-key-<width>.png（同次运行）
+
+scope=390  result=passed  BROWSER_CONSOLE width=390 result=passed provider=controlled_http_not_supplier
+  suite=console-playground-selected-key width=390 result=passed
+  forged_model_status=403 cross_tenant_status=401 revoked_status=401 recovered=true
+  usage.prompt_tokens=3 completion_tokens=4 total_tokens=7
+  no_secret_in_url_or_storage=true
+  suite=console-faults result=passed; suite=console-theme result=passed; suite=console-real-go-ui result=passed
+
+scope=1280 result=passed  BROWSER_CONSOLE width=1280 result=passed provider=controlled_http_not_supplier
+  suite=console-playground-selected-key width=1280 result=passed
+  forged_model_status=403 cross_tenant_status=401 revoked_status=401 recovered=true
+  usage.prompt_tokens=3 completion_tokens=4 total_tokens=7
+  no_secret_in_url_or_storage=true
+  suite=console-faults result=passed; suite=console-theme result=passed; suite=console-real-go-ui result=passed
+
+scope=1440 result=passed  BROWSER_CONSOLE width=1440 result=passed provider=controlled_http_not_supplier
+  suite=console-playground-selected-key width=1440 result=passed
+  forged_model_status=403 cross_tenant_status=401 revoked_status=401 recovered=true
+  usage.prompt_tokens=3 completion_tokens=4 total_tokens=7
+  no_secret_in_url_or_storage=true
+  suite=console-faults result=passed; suite=console-theme result=passed; suite=console-real-go-ui result=passed
+
+# 旅程内实际断言（tests/browser/console.mjs playground-select-key-* 阶段）：
+# - 选择来源默认手工；切换后列表含当前租户 Key A/B，不含跨租户 Key C
+# - 页面/URL/localStorage/sessionStorage/Cookie 不含任一原 Key
+# - Key A 模型下拉不含 model2；以 Key A 伪造 model2 调用 -> 403 model_forbidden 且上游派发不变
+# - Key B SSE 调用：请求无 Authorization、含 X-Console-Key-ID 与 CSRF；响应 200 且流式渲染 3/4/7 tokens
+# - 同 Request ID 日志 key_id = Key B、total_tokens=7
+# - 撤销 Key A 后下一次调用 401 且显示「所选 Key 已失效，请重新选择」；重新读取后 A 消失；选 Key B 重发成功、已完成轮保留
+# - 跨租户 Key C 伪造调用 401 且不泄露 Key C 名称/hint/id，上游零派发
+# - 「全部租户」下选择来源提示先选租户且下拉禁用
+# - document.scrollWidth <= innerWidth（三视口均断言，无横向溢出）
+#
+# 边界：本旅程使用受控 HTTP 上游（controlled_http_not_supplier），只证明产品行为，
+#       不代表真实供应商联调；真实供应商未配置私有授权，未执行。

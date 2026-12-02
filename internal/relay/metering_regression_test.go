@@ -596,6 +596,10 @@ func TestMeteringUndispatchedInProcess(test *testing.T) {
 	}
 	meteringAssert(test, fixture.governedFixture, "admitted_before_dispatch", ResourceUsage{Calls: 1, RPM: 1, TPM: 200, Concurrency: 1, Reserved: 200})
 	cancel()
+	request = request.WithContext(context.WithValue(request.Context(), gatewayIdentityContextKey{}, gatewayIdentity{
+		KeyID: fixture.keyID, OK: true,
+		Refresh: func() (string, bool) { return fixture.server.appID(request) },
+	}))
 	fixture.server.routedGenerate(httptest.NewRecorder(), request, ctx, &record, payload, snapshot, contractFor(endpointChat), func(state, code string) bool {
 		record.State, record.Code = state, code
 		return fixture.store.Finish(record) == nil

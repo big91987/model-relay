@@ -16,7 +16,122 @@ import (
 	"unicode/utf8"
 )
 
+// gatewayIdentity is the one identity seam shared by the public Bearer route
+// and the console's session-authenticated playground route. KeyID is the key
+// the request is attributed to; OK is the identity conclusion made before the
+// request lifecycle starts; Refresh re-checks it under server.mu before Start;
+// Confirm re-checks it inside the admission transaction, so a revoked,
+// disabled, expired or reassigned key stops working on the very next call.
+type gatewayIdentity struct {
+	KeyID   string
+	OK      bool
+	Refresh func() (string, bool)
+	Confirm func(*sql.Tx) bool
+}
+
+// gatewayResolver is the entry-specific half of gateway authentication: it
+// answers which key a request is attributed to and whether that identity is
+// currently usable, both at entry and again against any statement source. The
+// entry adapter owns only this policy; the gateway lifecycle owns how the
+// answer becomes a gatewayIdentity.
+type gatewayResolver interface {
+	initial() (keyID string, exists, usable bool)
+	recheck(identityQuery) (keyID string, exists, usable bool)
+}
+
+// gatewayIdentityContextKey carries the entry's gatewayIdentity to the shared
+// request lifecycle. The entry installs it once; beginAttempt re-checks it
+// through refreshGatewayIdentity, so the routing loop never receives an
+// identity callback as a parameter and the seam stays the single owner of how
+// an entry's identity is confirmed.
+type gatewayIdentityContextKey struct{}
+
+// refreshGatewayIdentity re-checks the identity installed at the gateway
+// entry. It is the lifecycle's one seam call, the same shape as the public
+// route's former server.appID(request) recheck.
+func (server *Server) refreshGatewayIdentity(request *http.Request) (string, bool) {
+	identity, ok := request.Context().Value(gatewayIdentityContextKey{}).(gatewayIdentity)
+	if !ok {
+		return "", false
+	}
+	return identity.Refresh()
+}
+
+// gatewayIdentityFor builds the identity seam once for every gateway entry.
+// exists separates a key outside the entry's scope (record.key_id stays empty
+// so it is indistinguishable from an absent key) from a known but unusable key
+// (attributed to that key). The pre-Start refresh and the admission-transaction
+// confirmation both re-run the same resolver, so an entry cannot forget either
+// re-check.
+func (server *Server) gatewayIdentityFor(resolver gatewayResolver) gatewayIdentity {
+	keyID, exists, usable := resolver.initial()
+	attributed := keyID
+	if !exists {
+		attributed = ""
+	}
+	return gatewayIdentity{
+		KeyID: attributed,
+		OK:    usable,
+		Refresh: func() (string, bool) {
+			keyID, exists, usable := resolver.recheck(server.Store.DB)
+			if !exists {
+				return "", false
+			}
+			return keyID, usable
+		},
+		Confirm: func(transaction *sql.Tx) bool {
+			_, _, usable := resolver.recheck(transaction)
+			return usable
+		},
+	}
+}
+
+// bearerIdentity resolves the public gateway identity from the Authorization
+// credential. initial is the entry-time identifyKey conclusion; recheck
+// re-derives it exactly as the public route always has (legacy app-key digest
+// below schema 3, generation identity above it).
+type bearerIdentity struct {
+	server     *Server
+	request    *http.Request
+	credential string
+	keyID      string
+	usable     bool
+}
+
+func (identity bearerIdentity) initial() (string, bool, bool) {
+	return identity.keyID, true, identity.usable
+}
+
+func (identity bearerIdentity) recheck(query identityQuery) (string, bool, bool) {
+	if identity.server.Store.Schema >= 3 {
+		keyID, valid := generationIdentity(query, identity.credential, identity.server.Store.now())
+		return keyID, keyID != "", valid
+	}
+	// Admission transactions exist only on schema 3+, so this branch is reached
+	// from the pre-Start refresh; keep the legacy app-key rule in appID.
+	keyID, valid := identity.server.appID(identity.request)
+	return keyID, keyID != "", valid
+}
+
 func (server *Server) generate(writer http.ResponseWriter, request *http.Request, endpoint string) {
+	server.mu.RLock()
+	keyID, ok := server.identifyKey(request)
+	server.mu.RUnlock()
+	resolver := bearerIdentity{
+		server:     server,
+		request:    request,
+		credential: strings.TrimPrefix(request.Header.Get("Authorization"), "Bearer "),
+		keyID:      keyID,
+		usable:     ok,
+	}
+	server.serveGeneration(writer, request, endpoint, server.gatewayIdentityFor(resolver))
+}
+
+func (server *Server) serveGeneration(writer http.ResponseWriter, request *http.Request, endpoint string, identity gatewayIdentity) {
+	// The entry seam installs the identity once; the shared lifecycle and the
+	// routing loop re-check it through refreshGatewayIdentity without taking an
+	// authentication callback as an argument.
+	request = request.WithContext(context.WithValue(request.Context(), gatewayIdentityContextKey{}, identity))
 	// One contract per gateway route: request validation, capability
 	// mismatch code, admission policy and transport seams all come from this
 	// descriptor instead of being re-derived downstream.
@@ -30,9 +145,7 @@ func (server *Server) generate(writer http.ResponseWriter, request *http.Request
 	if server.Store.Schema >= 3 {
 		record.Time = server.Store.now().Format(time.RFC3339Nano)
 	}
-	server.mu.RLock()
-	keyID, ok := server.identifyKey(request)
-	server.mu.RUnlock()
+	keyID, ok := identity.KeyID, identity.OK
 	record.KeyID = keyID
 	if server.degraded.Load() {
 		failure(writer, 503, "storage_unavailable", id)
@@ -131,7 +244,7 @@ func (server *Server) generate(writer http.ResponseWriter, request *http.Request
 		}
 	}
 	server.mu.Lock()
-	keyID, ok = server.appID(request)
+	keyID, ok = identity.Refresh()
 	if !ok {
 		server.mu.Unlock()
 		reject(401, "unauthorized")
@@ -165,7 +278,7 @@ func (server *Server) generate(writer http.ResponseWriter, request *http.Request
 	}
 	if server.Store.Schema >= 3 {
 		server.mu.Lock()
-		code, status, prior := server.Store.admit(record, snapshot, contract, payload, request)
+		code, status, prior := server.Store.admitWith(record, snapshot, contract, payload, request, identity.Confirm)
 		server.mu.Unlock()
 		if code != "" {
 			finish("rejected", code)

@@ -20,7 +20,22 @@ type ControlledKey struct {
 	Models      []string         `json:"models"`
 	Diagnostics []string         `json:"diagnostic_members"`
 	Generations []map[string]any `json:"generations"`
+	// Usable and ChatModels are derived, call-time facts computed by the
+	// server so the console never re-derives key lifecycle or model
+	// authorization policy in the browser. Usable comes from the same
+	// keyAccess predicate the gateway confirms before dispatch; ChatModels is
+	// the set form of the same key∧tenant grant predicate the admission
+	// transaction enforces. Both are safe to expose: neither reveals a
+	// credential or digest.
+	Usable     bool     `json:"usable"`
+	ChatModels []string `json:"chat_models"`
 }
+
+// modelGrantJoin is the one definition of "this key may call this model": the
+// key must hold the grant and the key's tenant must hold the same grant. The
+// admission transaction, authorizeModel and the console's chat-model
+// projection all read this predicate instead of re-deriving it.
+const modelGrantJoin = `key_model_grants k JOIN key_controls kc ON kc.key_id=k.key_id JOIN tenant_model_grants g ON g.alias=k.alias AND g.tenant_id=kc.tenant_id`
 
 type KeyInput struct {
 	Name        string   `json:"name"`
@@ -98,6 +113,30 @@ func stringList(transaction *sql.Tx, query string, arguments ...any) ([]string, 
 	return values, rows.Err()
 }
 
+// callableChatModels returns the chat aliases a key may call right now: the
+// enabled chat models that are both tenant-granted and key-granted. It is the
+// set form of the same grant predicate the gateway authorizes with, so the
+// console dropdown and the admission decision come from one rule.
+func callableChatModels(transaction *sql.Tx, keyID string) ([]string, error) {
+	return stringList(transaction, "SELECT m.alias FROM models m JOIN "+modelGrantJoin+" WHERE k.key_id=? AND m.alias=k.alias AND m.enabled=1 AND m.kind='chat' ORDER BY m.alias", keyID)
+}
+
+// fillKeyAvailability sets the derived facts the console renders for a key.
+// Usable applies the shared keyAccess lifecycle predicate plus the tenant
+// active rule the gateway reports as tenant_paused; ChatModels applies the
+// key∧tenant grant rule. Keeping both here means a page cannot drift from the
+// gateway's confirmation.
+func fillKeyAvailability(transaction *sql.Tx, value *ControlledKey, tenantActive bool, now time.Time) error {
+	access, found := loadKeyAccess(transaction, value.ID, now)
+	value.Usable = found && tenantActive && access.usable(now, nil)
+	models, err := callableChatModels(transaction, value.ID)
+	if err != nil {
+		return err
+	}
+	value.ChatModels = models
+	return nil
+}
+
 func keyScope(transaction *sql.Tx, principal Principal, keyID string, write bool) (ControlledKey, string, int) {
 	value, err := scanControlledKey(transaction, keyID)
 	if err != nil {
@@ -111,12 +150,21 @@ func keyScope(transaction *sql.Tx, principal Principal, keyID string, write bool
 		return value, role, 403
 	}
 	if role == "developer" {
-		var assigned int
-		if transaction.QueryRow("SELECT count(*) FROM key_diagnostic_members WHERE key_id=? AND tenant_id=? AND user_id=?", keyID, value.Tenant, principal.ID).Scan(&assigned) != nil || assigned != 1 {
+		assigned, err := developerAssigned(transaction, keyID, value.Tenant, principal.ID)
+		if err != nil || !assigned {
 			return value, role, 404
 		}
 	}
 	return value, role, 200
+}
+
+// developerAssigned is the single owner of the diagnostic-assignment rule: a
+// developer may use a key only when explicitly assigned to it in the tenant.
+// Management key scope and the playground gateway entry share this predicate.
+func developerAssigned(query identityQuery, keyID, tenantID, userID string) (bool, error) {
+	var assigned int
+	err := query.QueryRow("SELECT count(*) FROM key_diagnostic_members WHERE key_id=? AND tenant_id=? AND user_id=?", keyID, tenantID, userID).Scan(&assigned)
+	return assigned == 1, err
 }
 
 func validateKeyInput(transaction *sql.Tx, tenantID string, input KeyInput, now time.Time) bool {
@@ -193,9 +241,19 @@ func (server *Server) controlledKeys(writer http.ResponseWriter, request *http.R
 			return
 		}
 		values := []ControlledKey{}
+		var tenantActive bool
+		if transaction.QueryRow("SELECT active FROM tenants WHERE id=?", tenantID).Scan(&tenantActive) != nil {
+			failure(writer, 503, "storage_unavailable", "")
+			return
+		}
+		now := server.Store.now()
 		for _, id := range ids {
 			value, err := scanControlledKey(transaction, id)
 			if err != nil {
+				failure(writer, 503, "storage_unavailable", "")
+				return
+			}
+			if err = fillKeyAvailability(transaction, &value, tenantActive, now); err != nil {
 				failure(writer, 503, "storage_unavailable", "")
 				return
 			}
@@ -252,6 +310,15 @@ func (server *Server) controlledKeys(writer http.ResponseWriter, request *http.R
 		return
 	}
 	if len(parts) == 1 && request.Method == http.MethodGet {
+		var tenantActive bool
+		if transaction.QueryRow("SELECT active FROM tenants WHERE id=?", tenantID).Scan(&tenantActive) != nil {
+			failure(writer, 503, "storage_unavailable", "")
+			return
+		}
+		if err := fillKeyAvailability(transaction, &key, tenantActive, server.Store.now()); err != nil {
+			failure(writer, 503, "storage_unavailable", "")
+			return
+		}
 		reply(writer, 200, key)
 		return
 	}
@@ -397,28 +464,72 @@ func (server *Server) controlledAppID(request *http.Request) (string, bool) {
 
 type identityQuery interface{ QueryRow(string, ...any) *sql.Row }
 
+// keyAccess is the single snapshot of the key-lifecycle facts that decide
+// whether a key may be used right now. Both the public Bearer credential path
+// and the console selected-key path read it through loadKeyAccess, so the
+// enabled/revoked, app-key expiry and live-generation rules have one owner
+// instead of one implementation per gateway entry.
+type keyAccess struct {
+	Tenant          string
+	Enabled         bool
+	Revoked         bool
+	Expires         *string
+	LiveGenerations int
+}
+
+func loadKeyAccess(query identityQuery, keyID string, now time.Time) (keyAccess, bool) {
+	var access keyAccess
+	err := query.QueryRow(
+		"SELECT c.tenant_id,k.enabled,c.revoked,c.expires,(SELECT count(*) FROM key_generations g WHERE g.key_id=c.key_id AND g.retired=0 AND (g.expires IS NULL OR julianday(g.expires)>julianday(?))) FROM key_controls c JOIN app_keys k ON k.id=c.key_id WHERE c.key_id=?",
+		now.Format(time.RFC3339Nano), keyID,
+	).Scan(&access.Tenant, &access.Enabled, &access.Revoked, &access.Expires, &access.LiveGenerations)
+	if err != nil {
+		return access, false
+	}
+	return access, true
+}
+
+// usable applies the shared key-lifecycle predicate. generationExpiry is the
+// matched generation's own expiry for a credential-derived identity, or nil
+// when the caller only knows the key ID. A key with no live generation is never
+// usable, which keeps rotation and retirement semantics in this one place.
+func (access keyAccess) usable(now time.Time, generationExpiry *string) bool {
+	if !access.Enabled || access.Revoked || access.LiveGenerations == 0 {
+		return false
+	}
+	for _, expiry := range []*string{generationExpiry, access.Expires} {
+		if expiry == nil {
+			continue
+		}
+		parsed, err := time.Parse(time.RFC3339Nano, *expiry)
+		if err != nil || !now.Before(parsed) {
+			return false
+		}
+	}
+	return true
+}
+
 func generationIdentity(query identityQuery, credential string, now time.Time) (string, bool) {
 	var keyID string
-	var generationExpiry, keyExpiry *string
-	err := query.QueryRow("SELECT k.id,g.expires,c.expires FROM key_generations g JOIN app_keys k ON k.id=g.key_id JOIN key_controls c ON c.key_id=k.id WHERE g.digest=? AND g.retired=0 AND k.enabled=1 AND c.revoked=0", digest(credential)).Scan(&keyID, &generationExpiry, &keyExpiry)
+	var generationExpiry *string
+	// Resolve the credential to its live generation; every usability decision
+	// (enabled, revoked, key/generation expiry, remaining generations) belongs
+	// to keyAccess so the credential and selected-key paths cannot drift.
+	err := query.QueryRow("SELECT k.id,g.expires FROM key_generations g JOIN app_keys k ON k.id=g.key_id WHERE g.digest=? AND g.retired=0", digest(credential)).Scan(&keyID, &generationExpiry)
 	if err != nil {
 		return "", false
 	}
-	for _, expiry := range []*string{generationExpiry, keyExpiry} {
-		if expiry != nil {
-			parsed, err := time.Parse(time.RFC3339Nano, *expiry)
-			if err != nil || !now.Before(parsed) {
-				return keyID, false
-			}
-		}
+	access, found := loadKeyAccess(query, keyID, now)
+	if !found {
+		return keyID, false
 	}
-	return keyID, true
+	return keyID, access.usable(now, generationExpiry)
 }
 
 func (store *Store) authorizeModel(keyID, alias string) (bool, string) {
 	var active bool
 	var allowed int
-	err := store.DB.QueryRow("SELECT t.active,(SELECT count(*) FROM key_model_grants k JOIN tenant_model_grants g ON g.alias=k.alias AND g.tenant_id=c.tenant_id WHERE k.key_id=c.key_id AND k.alias=?) FROM key_controls c JOIN tenants t ON t.id=c.tenant_id WHERE c.key_id=?", alias, keyID).Scan(&active, &allowed)
+	err := store.DB.QueryRow("SELECT t.active,(SELECT count(*) FROM "+modelGrantJoin+" WHERE k.key_id=c.key_id AND k.alias=?) FROM key_controls c JOIN tenants t ON t.id=c.tenant_id WHERE c.key_id=?", alias, keyID).Scan(&active, &allowed)
 	if err != nil {
 		return false, "storage_unavailable"
 	}
