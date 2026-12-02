@@ -8,6 +8,11 @@ import (
 	"time"
 )
 
+// exportRowCountHeader carries the number of CSV data rows in the call-detail
+// export response. It is part of the documented response contract in
+// docs/engineering/console-architecture.md; billing exports do not set it.
+const exportRowCountHeader = "X-Export-Rows"
+
 func (server *Server) consoleReports(writer http.ResponseWriter, request *http.Request, transaction *sql.Tx, principal Principal, parts []string) {
 	if len(parts) == 3 && parts[0] == "requests" && parts[2] == "legacy-reconciliations" && request.Method == http.MethodPost {
 		server.reconcileLegacy(writer, request, transaction, principal, parts[1])
@@ -22,11 +27,12 @@ func (server *Server) consoleReports(writer http.ResponseWriter, request *http.R
 		return
 	}
 	tenantID := request.URL.Query().Get("tenant")
-	where, args, status := reportScope(transaction, principal, tenantID)
+	visibility, status := resolveReportVisibility(transaction, principal, tenantID)
 	if status != 200 {
 		failure(writer, status, "scope_unavailable", "")
 		return
 	}
+	where, args := visibility.predicate()
 	if parts[0] == "audit" {
 		if tenantID != "" {
 			role, _ := scopedRole(transaction, principal, tenantID)
@@ -53,21 +59,34 @@ func (server *Server) consoleReports(writer http.ResponseWriter, request *http.R
 	// Filter values are operator-pasted text: surrounding whitespace must not
 	// turn an exact query into a silent zero-row result. A value that trims to
 	// empty means "filter not filled in". The detail route below keeps its raw
-	// path segment because the UI passes back server-issued identifiers.
-	for _, filter := range []struct{ parameter, column string }{{"model", "r.alias"}, {"key", "r.key_id"}, {"state", "r.state"}, {"request_id", "r.id"}} {
-		if value := strings.TrimSpace(request.URL.Query().Get(filter.parameter)); value != "" {
+	// path segment because the UI passes back server-issued identifiers. The
+	// same typed values feed both the adapter's list predicate and the ledger
+	// export scope, so the two cannot drift.
+	modelFilter := strings.TrimSpace(request.URL.Query().Get("model"))
+	keyFilter := strings.TrimSpace(request.URL.Query().Get("key"))
+	stateFilter := strings.TrimSpace(request.URL.Query().Get("state"))
+	requestIDFilter := strings.TrimSpace(request.URL.Query().Get("request_id"))
+	fromFilter := strings.TrimSpace(request.URL.Query().Get("from"))
+	toFilter := strings.TrimSpace(request.URL.Query().Get("to"))
+	for _, filter := range []struct{ value, column string }{
+		{modelFilter, "r.alias"},
+		{keyFilter, "r.key_id"},
+		{stateFilter, "r.state"},
+		{requestIDFilter, "r.id"},
+	} {
+		if filter.value != "" {
 			where += " AND " + filter.column + "=?"
-			args = append(args, value)
+			args = append(args, filter.value)
 		}
 	}
-	for _, filter := range []struct{ parameter, operator string }{{"from", ">="}, {"to", "<="}} {
-		if value := strings.TrimSpace(request.URL.Query().Get(filter.parameter)); value != "" {
-			if _, err := time.Parse(time.RFC3339Nano, value); err != nil {
+	for _, filter := range []struct{ value, operator string }{{fromFilter, ">="}, {toFilter, "<="}} {
+		if filter.value != "" {
+			if _, err := time.Parse(time.RFC3339Nano, filter.value); err != nil {
 				failure(writer, 400, "invalid_time_filter", "")
 				return
 			}
 			where += " AND julianday(r.time)" + filter.operator + "julianday(?)"
-			args = append(args, value)
+			args = append(args, filter.value)
 		}
 	}
 	base := " FROM requests r LEFT JOIN key_controls c ON c.key_id=r.key_id LEFT JOIN admissions a ON a.request_id=r.id WHERE " + where
@@ -152,31 +171,45 @@ func (server *Server) consoleReports(writer http.ResponseWriter, request *http.R
 		}
 		size = parsed
 	}
+	export := len(parts) == 2 && parts[1] == "export"
+	if export {
+		// "export" always means every row in the current filter, independent of
+		// page/page_size. The adapter maps the request into the ledger
+		// capability's explicit scope; ledger_export.go owns the projection,
+		// predicate and fee status. The handler only serializes.
+		result, err := requestLedgerExport(transaction, requestLedgerExportScope{
+			reportVisibility: visibility,
+			Model:            modelFilter,
+			KeyID:            keyFilter,
+			State:            stateFilter,
+			RequestID:        requestIDFilter,
+			From:             fromFilter,
+			To:               toFilter,
+		})
+		if err != nil {
+			failure(writer, 503, "storage_unavailable", "")
+			return
+		}
+		if result.Total > requestLedgerExportLimit {
+			failure(writer, 413, "export_requires_narrower_filter", "")
+			return
+		}
+		writer.Header().Set(exportRowCountHeader, strconv.Itoa(len(result.Rows)))
+		// Request, key and tenant ids are server-issued base64url values: finance
+		// matches them byte-for-byte against the page, so their leading '-' stays
+		// literal. Only this detail export opts out of formula neutralization.
+		writeCSVWithIdentifiers(writer, requestLedgerExportColumns, result.Rows, map[string]bool{"id": true, "key_id": true, "tenant_id": true})
+		return
+	}
 	var total int64
 	if transaction.QueryRow("SELECT count(*)"+base, args...).Scan(&total) != nil {
 		failure(writer, 503, "storage_unavailable", "")
 		return
 	}
-	export := len(parts) == 2 && parts[1] == "export"
-	if export {
-		if total > 10000 {
-			failure(writer, 413, "export_requires_narrower_filter", "")
-			return
-		}
-		size, page = 10000, 1
-	}
 	arguments := append(append([]any{}, args...), size, (page-1)*size)
 	values, err := queryMaps(transaction, "SELECT r.id,r.time,c.tenant_id,r.key_id,r.alias,r.state,r.error_code,r.duration_ms,r.prompt_tokens,r.completion_tokens,r.total_tokens,a.period,a.pending,a.fee_reserved,(SELECT coalesce(sum(e.cost),0) FROM charge_entries e WHERE e.request_id=r.id) AS cost_micro_usd,(SELECT coalesce(sum(e.fee),0) FROM charge_entries e WHERE e.request_id=r.id) AS fee_micro_usd,(SELECT count(*) FROM legacy_pending l WHERE l.request_id=r.id AND l.resolved=0) AS legacy_pending"+base+" ORDER BY r.time DESC,r.id DESC LIMIT ? OFFSET ?", arguments...)
 	if err != nil {
 		failure(writer, 503, "storage_unavailable", "")
-		return
-	}
-	if export {
-		if err := addConfirmedTokens(transaction, values); err != nil {
-			failure(writer, 503, "storage_unavailable", "")
-			return
-		}
-		writeCSV(writer, []string{"id", "time", "tenant_id", "key_id", "alias", "state", "error_code", "duration_ms", "prompt_tokens", "completion_tokens", "total_tokens", "confirmed_input_tokens", "confirmed_output_tokens", "period", "pending", "fee_reserved", "cost_micro_usd", "fee_micro_usd", "legacy_pending"}, values)
 		return
 	}
 	if err := addConfirmedTokens(transaction, values); err != nil {

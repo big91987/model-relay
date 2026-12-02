@@ -1,0 +1,21 @@
+# Architecture rework verification (execution 15, candidate from 562c6e24 + working tree)
+date_utc=2026-12-02T12:39:20Z
+
+## gofmt -l internal/relay/accounting.go internal/relay/console_collection.go internal/relay/console_reports.go
+gofmt_exit=0
+
+## make format-check
+format_check_exit=0
+
+## go vet ./internal/relay
+vet_exit=0
+
+## go build ./...
+build_exit=0
+
+## go test -race -count=1 -run TestConsoleSummariesExport ./internal/relay
+ok  	model-relay/internal/relay	12.504s
+export_tests_exit=0
+
+## architecture static check
+{"status": "conformant", "snapshot": "8deabac1b27179aa8a36b062505857388dff49ceda820a707634bef38280257b"}

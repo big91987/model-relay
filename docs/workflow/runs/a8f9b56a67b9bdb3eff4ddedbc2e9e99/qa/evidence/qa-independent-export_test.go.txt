@@ -1,0 +1,148 @@
+package relay
+
+import (
+	"strconv"
+	"strings"
+	"testing"
+)
+
+// Independent QA checks for Issue #163: the explicit AC-3 partial-unknown
+// sample (fee 14 / cost 44), the developer assigned-key positive path, and the
+// platform all-tenants versus selected-tenant row range. These reuse the
+// existing fixture helpers but assert values the shipped tests leave implicit.
+func TestQAExportIndependent(t *testing.T) {
+	fixture := governedInstallation(t, false)
+
+	// AC-3: three attempts, the middle one unknown. Export must expose the
+	// confirmed 14/44 while marking the row pending, and after reconciliation
+	// the amount must equal the ledger exactly.
+	status, id := fixture.generate(map[string]any{"model": "governed", "messages": []map[string]string{{"role": "user", "content": "qa export partial"}}}, "qa-export-partial")
+	if status != 200 {
+		t.Fatal("qa partial dispatch", status)
+	}
+	status, _, body := exportCSV(t, fixture, &fixture.admin, "tenant="+fixture.tenant+"&request_id="+id)
+	if status != 200 {
+		t.Fatal("qa partial export", status)
+	}
+	for column, want := range map[string]string{"cost_micro_usd": "44", "fee_micro_usd": "14", "pending": "1", "fee_status": feeStatusPending} {
+		if got := exportCell(t, body, id, column); got != want {
+			t.Fatalf("qa partial export %s=%q want %q", column, got, want)
+		}
+	}
+	reconciliation := map[string]any{"input_tokens": 3, "output_tokens": 4, "expected_revision": 1, "reason": "qa independent receipt", "evidence": "test-only authority"}
+	if status, _ := fixture.admin.call("POST", "workspace/requests/"+id+"/reconciliations/2", reconciliation, "qa-export-reconcile"); status != 200 {
+		t.Fatal("qa partial reconciliation", status)
+	}
+	status, detail := fixture.admin.call("GET", "workspace/requests/"+id, nil, "")
+	if status != 200 {
+		t.Fatal("qa reconciled detail", status)
+	}
+	var ledgerFee, ledgerCost, ledgerInput, ledgerOutput int64
+	for _, entry := range detail["charge_entries"].([]any) {
+		item := entry.(map[string]any)
+		fee, _ := strconv.ParseInt(item["fee"].(string), 10, 64)
+		cost, _ := strconv.ParseInt(item["cost"].(string), 10, 64)
+		input := int64(item["input_tokens"].(float64))
+		output := int64(item["output_tokens"].(float64))
+		ledgerFee += fee
+		ledgerCost += cost
+		ledgerInput += input
+		ledgerOutput += output
+	}
+	status, _, body = exportCSV(t, fixture, &fixture.admin, "tenant="+fixture.tenant+"&request_id="+id)
+	if status != 200 {
+		t.Fatal("qa reconciled export", status)
+	}
+	if exportCell(t, body, id, "fee_status") != feeStatusConfirmed || exportCell(t, body, id, "pending") != "0" {
+		t.Fatal("qa reconciled export status", exportCell(t, body, id, "fee_status"), exportCell(t, body, id, "pending"))
+	}
+	if got := exportCell(t, body, id, "fee_micro_usd"); got != strconv.FormatInt(ledgerFee, 10) {
+		t.Fatalf("qa reconciled fee %q ledger %d", got, ledgerFee)
+	}
+	if got := exportCell(t, body, id, "cost_micro_usd"); got != strconv.FormatInt(ledgerCost, 10) {
+		t.Fatalf("qa reconciled cost %q ledger %d", got, ledgerCost)
+	}
+	if got := exportCell(t, body, id, "confirmed_input_tokens"); got != strconv.FormatInt(ledgerInput, 10) {
+		t.Fatalf("qa reconciled input tokens %q ledger %d", got, ledgerInput)
+	}
+	if got := exportCell(t, body, id, "confirmed_output_tokens"); got != strconv.FormatInt(ledgerOutput, 10) {
+		t.Fatalf("qa reconciled output tokens %q ledger %d", got, ledgerOutput)
+	}
+	t.Logf("QA_PARTIAL_ROW before=14/44 pending=1 after_fee=%d after_cost=%d confirmed_tokens=%d/%d status=confirmed", ledgerFee, ledgerCost, ledgerInput, ledgerOutput)
+
+	// AC-5: a developer with an assigned diagnostic key sees the tenant rows;
+	// removing the assignment hides them again.
+	account := "qa-developer@export.example.test"
+	status, invitation := fixture.admin.call("POST", "tenants/"+fixture.tenant+"/invitations", map[string]any{"account": account, "role": "developer"}, "")
+	if status != 201 {
+		t.Fatal("qa developer invitation", status)
+	}
+	developer := &consoleClient{test: t, server: fixture.server}
+	if status, _ := developer.call("POST", "invitations/accept", map[string]any{"token": invitation["acceptance_token"], "password": "controlled-qa-password"}, ""); status != 200 {
+		t.Fatal("qa developer acceptance", status)
+	}
+	if status, _ := developer.call("POST", "login", map[string]any{"account": account, "password": "controlled-qa-password"}, ""); status != 200 {
+		t.Fatal("qa developer login", status)
+	}
+	var userID string
+	if err := fixture.store.DB.QueryRow("SELECT id FROM users WHERE account=?", account).Scan(&userID); err != nil {
+		t.Fatal("qa developer id", err)
+	}
+	status, header, unassigned := exportCSV(t, fixture, developer, "tenant="+fixture.tenant)
+	if status != 200 || header.Get("X-Export-Rows") != "0" || strings.Contains(unassigned, id) {
+		t.Fatal("qa developer unassigned export", status, header.Get("X-Export-Rows"))
+	}
+	if _, err := fixture.store.DB.Exec("INSERT INTO key_diagnostic_members VALUES(?,?,?)", fixture.keyID, fixture.tenant, userID); err != nil {
+		t.Fatal("qa diagnostic assignment", err)
+	}
+	status, header, assigned := exportCSV(t, fixture, developer, "tenant="+fixture.tenant)
+	if status != 200 || header.Get("X-Export-Rows") == "0" || !strings.Contains(assigned, id) {
+		t.Fatal("qa developer assigned export", status, header.Get("X-Export-Rows"))
+	}
+	t.Logf("QA_DEVELOPER_SCOPE unassigned_rows=0 assigned_rows=%s", header.Get("X-Export-Rows"))
+
+	// AC-5: platform scope is every tenant without a selection and one tenant
+	// with it; the other tenant's row must never appear in the narrower export.
+	status, other := fixture.admin.call("POST", "tenants", map[string]any{"name": "QA Other export team"}, "")
+	if status != 201 {
+		t.Fatal("qa other tenant", status)
+	}
+	otherTenant := other["id"].(string)
+	status, otherKey := fixture.admin.call("POST", "tenants/"+otherTenant+"/keys", KeyInput{Name: "qa other key", Application: "tests", Enabled: true, Models: []string{}}, "qa-other-key")
+	if status != 201 {
+		t.Fatal("qa other key", status)
+	}
+	if _, err := fixture.store.DB.Exec("INSERT INTO requests(id,time,key_id,alias,model,stream,revision,state,error_code,upstream_status,duration_ms,prompt_tokens,completion_tokens,total_tokens) VALUES('qa-other-row','2026-09-30T23:58:00Z',?,'governed','controlled',0,1,'success','',200,10,0,0,0)", otherKey["id"].(string)); err != nil {
+		t.Fatal("qa other request", err)
+	}
+	status, _, all := exportCSV(t, fixture, &fixture.admin, "")
+	if status != 200 || !strings.Contains(all, "qa-other-row") || !strings.Contains(all, id) {
+		t.Fatal("qa platform all-tenant export", status)
+	}
+	status, _, narrowed := exportCSV(t, fixture, &fixture.admin, "tenant="+fixture.tenant)
+	if status != 200 || strings.Contains(narrowed, "qa-other-row") || !strings.Contains(narrowed, id) {
+		t.Fatal("qa platform selected-tenant export", status)
+	}
+	t.Logf("QA_PLATFORM_SCOPE all_contains_other=true narrowed_contains_other=false")
+
+	// AC-2/AC-4 interplay: a server-issued request ID that begins with '-' must
+	// stay byte-identical instead of gaining the formula-injection apostrophe.
+	addExportRequest(t, fixture, "-qa-leading-id", "governed", "success", 1, 1, 2, &exportAdmission{period: "2026-09"}, false, nil)
+	status, _, escaped := exportCSV(t, fixture, &fixture.admin, "tenant="+fixture.tenant+"&request_id=-qa-leading-id")
+	if status != 200 || exportCell(t, escaped, "-qa-leading-id", "id") != "-qa-leading-id" {
+		t.Fatal("qa identifier must stay byte-identical", status, exportCell(t, escaped, "-qa-leading-id", "id"))
+	}
+	t.Logf("QA_IDENTIFIER_EXCEPTION leading_dash_preserved=true alias_neutralized=covered_by_shipped_test")
+
+	// AC-2: historical rows with no stored model/key stay blank instead of being
+	// backfilled. Such a row has no key_controls tenant, so only the platform
+	// all-tenants export can see it.
+	if _, err := fixture.store.DB.Exec("INSERT INTO requests(id,time,key_id,alias,model,stream,revision,state,error_code,upstream_status,duration_ms,prompt_tokens,completion_tokens,total_tokens) VALUES('qa-historical','2026-09-01T00:00:00Z',NULL,NULL,NULL,0,1,'success','',200,10,1,1,2)"); err != nil {
+		t.Fatal("qa historical request", err)
+	}
+	status, _, all = exportCSV(t, fixture, &fixture.admin, "")
+	if status != 200 || exportCell(t, all, "qa-historical", "alias") != "" || exportCell(t, all, "qa-historical", "key_id") != "" {
+		t.Fatal("qa historical blanks", status, exportCell(t, all, "qa-historical", "alias"), exportCell(t, all, "qa-historical", "key_id"))
+	}
+	t.Logf("QA_HISTORICAL_BLANK alias_and_key_empty=true")
+}

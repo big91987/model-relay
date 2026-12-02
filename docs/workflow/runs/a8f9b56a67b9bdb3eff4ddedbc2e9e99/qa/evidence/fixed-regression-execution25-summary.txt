@@ -1,0 +1,47 @@
+Fixed incremental regression receipt (current candidate), condensed from
+test-results/verification/20261202T133921Z-1922546920/{state.json,verify.log}
+
+Receipt: 20261202T133921Z-1922546920; node tests execution 25
+Command: make verify-change -> go run ./tests/verify -change
+Base commit: 562c6e24f2a978a6479404e1b99c04161ca21a41 (main)
+source_before = source_after = 248 files, head 562c6e24,
+  working_tree_sha256 9f2cd5ceeb8365c9162fab23c783e3e4b9109f709f4a719da5639de92811ca67
+state.json: source_unchanged=true candidate_unchanged=true clean_start_measured=true
+gate_cancelled=false exit_code=0 gate_exit=0
+GATE_END exit=0 cancelled=false failed_commands=0
+
+== CHANGE_SELECTION ==
+core: make format-check, make vet, make build
+node-react-components: make console-test (rule react-features)
+browser-console-quick: go run ./tests/browser -quick (rule relay-go-shared)
+go-relay: go test -race -count=1 -v -timeout=0 ./internal/relay -parallel=4 (uncapped)
+
+== stage results ==
+core: format-check exit=0; vet exit=0; build exit=0
+node-react-components: make console-test exit=0
+browser-console-quick: go run ./tests/browser -quick exit=0
+go-relay: go test -race ... ./internal/relay exit=0, ok model-relay/internal/relay 586.234s
+
+== new Go export tests (PASS) ==
+--- PASS: TestConsoleSummariesExportFullRange
+--- PASS: TestConsoleSummariesExportFilters
+--- PASS: TestConsoleSummariesExportFeeStatus
+--- PASS: TestConsoleSummariesExportSafetyAndScope
+--- PASS: TestConsoleSummariesExportBillingNeutralization
+--- PASS: TestConsoleSummariesExportFeedback
+--- PASS: TestConsoleSummariesExportOwnershipContract
+
+== vitest ==
+tests/records-export.test.tsx (6 tests)
+Test Files  21 passed (21)
+Tests  106 passed (106)
+
+== browser quick (three viewports) ==
+BROWSER_CONSOLE width=1280 result=passed provider=controlled_http_not_supplier
+BROWSER_CONSOLE width=1440 result=passed provider=controlled_http_not_supplier
+BROWSER_CONSOLE width=390 result=passed provider=controlled_http_not_supplier
+
+QA execution 27 re-derived the same working_tree_sha256 9f2cd5ce... from the
+current workspace with `go run ./tests/evidence`, so this receipt covers the
+exact candidate under acceptance. (The older receipt 20261202T103804Z-1905028467
+in fixed-regression-receipt-summary.txt is historical and is not used.)

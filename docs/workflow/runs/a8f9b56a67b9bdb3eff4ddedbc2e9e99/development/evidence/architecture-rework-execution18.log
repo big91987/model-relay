@@ -1,0 +1,49 @@
+# Architecture rework verification (execution 18, candidate from 562c6e24 + working tree)
+date_utc=2026-12-02T13:02:00Z
+scope=fix code-review execution 17 findings: gateway_upstream_separation, standards_alignment
+
+## gofmt -l internal/relay/accounting.go internal/relay/console_collection.go internal/relay/console_reports.go internal/relay/console_summaries_test.go
+gofmt_exit=0
+
+## make format-check
+format_check_exit=0
+
+## go vet ./internal/relay
+vet_exit=0
+
+## go build ./...
+build_exit=0
+
+## go test -race -count=1 -run 'TestConsoleSummariesExport' ./internal/relay
+--- PASS: TestConsoleSummariesExportBillingNeutralization (3.15s)
+--- PASS: TestConsoleSummariesExportFeeStatus (3.15s)
+--- PASS: TestConsoleSummariesExportFilters (3.16s)
+--- PASS: TestConsoleSummariesExportFullRange (3.28s)
+--- PASS: TestConsoleSummariesExportFeedback (6.09s)
+--- PASS: TestConsoleSummariesExportSafetyAndScope (11.29s)
+PASS
+ok  	model-relay/internal/relay	13.354s
+export_tests_exit=0
+note: TestConsoleSummariesExportFilters is the new regression for typed-scope filter parity with the list total.
+
+## adjacent in-process console regressions
+### TestConsoleOverviewAndExactRecords TestConsoleSummariesInProcess TestConsoleRequestIDQueryInProcess TestConsoleAccountingInProcess TestConsolePeopleScopeInProcess TestConsoleGovernanceInProcess TestConsoleAssetsMatchSources
+ok  	model-relay/internal/relay	1.597s
+adjacent_tests_exit=0
+
+## make console-test
+error_code_coverage=112
+tsc_exit=0
+vitest=21 files / 106 tests passed
+
+## project browser checks (in-process production handler, controlled loopback upstream)
+BROWSER_CONSOLE width=1280 result=passed
+BROWSER_CONSOLE width=390 result=passed
+BROWSER_CONSOLE width=1440 result=passed
+
+## architecture static check
+{"status": "conformant", "snapshot": "4c4a80fed98d1807d60c27e75f989bd5d0ae7c4730dadbec88c1fd629fb1d2cb"}
+
+## not run in this sandbox
+make verify-change: local listening is blocked (bind: operation not permitted); fixed regression runs in the test node on the host.
+model architecture review: requires the review provider; runs in the code-review node on this candidate.

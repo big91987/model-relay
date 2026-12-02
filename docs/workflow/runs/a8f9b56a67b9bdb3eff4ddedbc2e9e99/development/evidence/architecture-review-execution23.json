@@ -1,0 +1,27 @@
+{
+  "candidate": "16ff0ab34593fb3563f737bf4920af76ba7219ef",
+  "base": "562c6e24f2a978a6479404e1b99c04161ca21a41",
+  "source_inventory_sha256": "455c6bc55b3035726918bdf7b557572c2774e1e7f9b2db0d1a5dfbf4f28f7803",
+  "source_unchanged": true,
+  "tool_exit_codes": {
+    "archcheck": 0
+  },
+  "architecture_model_status": "findings",
+  "review_mode": "incremental",
+  "changed_paths": 7,
+  "model_called": true,
+  "baseline_findings": 0,
+  "regressions": 5,
+  "advisories": 0,
+  "unresolved": 0,
+  "model_batches": {
+    "planned": 1,
+    "completed": 1
+  },
+  "errors": [],
+  "exit_code": 10,
+  "report_files": {
+    "archcheck": "harness-output/architecture/latest-report.json",
+    "comparison": "harness-output/architecture-disposition.json"
+  }
+}

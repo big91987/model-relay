@@ -1,0 +1,55 @@
+Fixed regression receipt excerpt (derived from test-results/verification/20261202T103804Z-1905028467/verify.log and state.json).
+Receipt: 20261202T103804Z-1905028467; node tests execution 6; command: go run ./tests/verify -change
+Base commit: 562c6e24f2a978a6479404e1b99c04161ca21a41 (main)
+state.json: source_unchanged=true candidate_unchanged=true clean_start_measured=true gate_cancelled=false
+
+== CHANGE_SELECTION ==
+CHANGE_SELECTION {"status":"ok","groups":[{"id":"core","reason":"always selected: toolchain integrity","commands":[["make","format-check"],["make","vet"],["make","build"]],"budget_ms":300000},{"id":"node-react-components","reason":"rule react-features via web/src/features/editors.tsx (+3 more trigger paths)","commands":[["make","console-test"]],"needs_node_deps":true,"budget_ms":600000},{"id":"browser-console-quick","reason":"rule relay-go-shared via internal/relay/console_collection.go (+3 more trigger paths)","commands":[["go","run","./tests/browser","-quick"]],"needs_node_deps":true,"budget_ms":720000},{"id":"go-relay","reason":"rule relay-go-shared via internal/relay/console_collection.go","commands":[["go","test","-race","-count=1","-v","-timeout=0","./internal/relay","-parallel=4"]],"uncapped":true,"budget_ms":0}],"outside_rules":[],"test_group_count":3}
+
+== stage results ==
+COMMAND_START stage=core: make format-check started_utc=2026-12-02T10:38:29.306089Z budget_ms=299999
+COMMAND_END stage=core: make format-check exit=0 cancelled=false execute_ms=46 group_check_ms=0
+COMMAND_START stage=core: make vet started_utc=2026-12-02T10:38:29.35302Z budget_ms=299999
+COMMAND_END stage=core: make vet exit=0 cancelled=false execute_ms=21174 group_check_ms=0
+COMMAND_START stage=core: make build started_utc=2026-12-02T10:38:50.528882Z budget_ms=299999
+COMMAND_END stage=core: make build exit=0 cancelled=false execute_ms=17200 group_check_ms=0
+COMMAND_START stage=node-react-components: make console-test started_utc=2026-12-02T10:39:07.729871Z budget_ms=599999
+COMMAND_END stage=node-react-components: make console-test exit=0 cancelled=false execute_ms=5269 group_check_ms=0
+COMMAND_START stage=browser-console-quick: go run ./tests/browser -quick started_utc=2026-12-02T10:39:12.999837Z budget_ms=719999
+COMMAND_END stage=browser-console-quick: go run ./tests/browser -quick exit=0 cancelled=false execute_ms=98592 group_check_ms=0
+COMMAND_START stage=go-relay: go test -race -count=1 -v -timeout=0 ./internal/relay -parallel=4 started_utc=2026-12-02T10:40:51.593309Z budget_ms=0 uncapped=true
+COMMAND_END stage=go-relay: go test -race -count=1 -v -timeout=0 ./internal/relay -parallel=4 exit=0 cancelled=false execute_ms=600217 group_check_ms=0
+GATE_START timeout_ms=0 started_utc=2026-12-02T10:38:16.813261Z groups=4 uncapped=1 commands=change-selection
+GATE_END exit=0 cancelled=false failed_commands=0 finished_utc=2026-12-02T10:50:51.818415Z
+
+== new Go export tests ==
+--- PASS: TestConsoleSummariesExportFeedback (7.59s)
+--- PASS: TestConsoleSummariesExportFeeStatus (3.84s)
+--- PASS: TestConsoleSummariesExportSafetyAndScope (15.22s)
+--- PASS: TestConsoleSummariesExportFullRange (3.48s)
+
+== vitest ==
+ ✓ tests/records-export.test.tsx (6 tests) 498ms
+ Test Files  21 passed (21)
+      Tests  106 passed (106)
+
+== browser quick suites ==
+{"suite":"console-editor-interruption","width":1280,"result":"passed","controlled_get_hold":true,"new_editor_save_enabled":true,"service_posts":1,"canceled_editor_posts":0}
+{"suite":"console-faults","width":1280,"result":"passed","cases":[{"case":"issuance-lost-response","mutations":1,"reads":3,"committed_status":201,"read_statuses":[503,404,200],"secret_replayed":false,"result":"passed"},{"case":"rotation-lost-response","mutations":1,"reads":3,"committed_status":200,"read_statuses":[503,404,200],"secret_replayed":false,"stacked_transition_status":409,"result":"passed"},{"case":"double-normal","proxy_posts":1,"admissions":1,"attempts":1,"actual_upstream_dispatches":1,"input_tokens":3,"output_tokens":4,"result":"passed"},{"case":"double-sse","proxy_posts":1,"admissions":1,"attempts":1,"actual_upstream_dispatches":1,"input_tokens":3,"output_tokens":4,"result":"passed"}]}
+{"suite":"console-theme","width":1280,"result":"passed"}
+{"suite":"console-real-go-ui","width":1280,"result":"passed","provider":"controlled_http_not_supplier","coverage":"eleven-pages + video text/first-frame submit idempotent-success-preview-download-failure-correction-refresh + keys list search filter and clear recovery + scoped issuance/call/ledger/limit rejection + dialog keyboard + secret cleanup + playground multi-turn streaming context usage refresh-clear and recovery + records request-id exact query with empty state and invalid-time recovery"}
+{"suite":"console-editor-interruption","width":1440,"result":"passed","controlled_get_hold":true,"new_editor_save_enabled":true,"service_posts":1,"canceled_editor_posts":0}
+{"suite":"console-faults","width":1440,"result":"passed","cases":[{"case":"issuance-lost-response","mutations":1,"reads":3,"committed_status":201,"read_statuses":[503,404,200],"secret_replayed":false,"result":"passed"},{"case":"rotation-lost-response","mutations":1,"reads":3,"committed_status":200,"read_statuses":[503,404,200],"secret_replayed":false,"stacked_transition_status":409,"result":"passed"},{"case":"double-normal","proxy_posts":1,"admissions":1,"attempts":1,"actual_upstream_dispatches":1,"input_tokens":3,"output_tokens":4,"result":"passed"},{"case":"double-sse","proxy_posts":1,"admissions":1,"attempts":1,"actual_upstream_dispatches":1,"input_tokens":3,"output_tokens":4,"result":"passed"}]}
+{"suite":"console-theme","width":1440,"result":"passed"}
+{"suite":"console-real-go-ui","width":1440,"result":"passed","provider":"controlled_http_not_supplier","coverage":"eleven-pages + video text/first-frame submit idempotent-success-preview-download-failure-correction-refresh + keys list search filter and clear recovery + scoped issuance/call/ledger/limit rejection + dialog keyboard + secret cleanup + playground multi-turn streaming context usage refresh-clear and recovery + records request-id exact query with empty state and invalid-time recovery"}
+{"suite":"console-editor-interruption","width":390,"result":"passed","controlled_get_hold":true,"new_editor_save_enabled":true,"service_posts":1,"canceled_editor_posts":0}
+{"suite":"console-faults","width":390,"result":"passed","cases":[{"case":"issuance-lost-response","mutations":1,"reads":3,"committed_status":201,"read_statuses":[503,404,200],"secret_replayed":false,"result":"passed"},{"case":"rotation-lost-response","mutations":1,"reads":3,"committed_status":200,"read_statuses":[503,404,200],"secret_replayed":false,"stacked_transition_status":409,"result":"passed"},{"case":"double-normal","proxy_posts":1,"admissions":1,"attempts":1,"actual_upstream_dispatches":1,"input_tokens":3,"output_tokens":4,"result":"passed"},{"case":"double-sse","proxy_posts":1,"admissions":1,"attempts":1,"actual_upstream_dispatches":1,"input_tokens":3,"output_tokens":4,"result":"passed"}]}
+{"suite":"console-theme","width":390,"result":"passed"}
+{"suite":"console-real-go-ui","width":390,"result":"passed","provider":"controlled_http_not_supplier","coverage":"eleven-pages + video text/first-frame submit idempotent-success-preview-download-failure-correction-refresh + keys list search filter and clear recovery + scoped issuance/call/ledger/limit rejection + dialog keyboard + secret cleanup + playground multi-turn streaming context usage refresh-clear and recovery + records request-id exact query with empty state and invalid-time recovery"}
+BROWSER_CONSOLE width=1280 result=passed provider=controlled_http_not_supplier
+BROWSER_CONSOLE width=1440 result=passed provider=controlled_http_not_supplier
+BROWSER_CONSOLE width=390 result=passed provider=controlled_http_not_supplier
+
+== source evidence ==
+{"files":247,"go":"go1.27.4","head":"562c6e24f2a978a6479404e1b99c04161ca21a41","scope":"product + tests + build locks + project contracts + historical/current acceptance/design + Trellis specs + React sources; excludes console build output, dependencies and runtime material to avoid self-reference","working_tree_sha256":"71afe262ca9e86cc61a919353051ff841626bb2d17df076408d2ab5b2e298713"}
+{"files":247,"go":"go1.27.4","head":"562c6e24f2a978a6479404e1b99c04161ca21a41","scope":"product + tests + build locks + project contracts + historical/current acceptance/design + Trellis specs + React sources; excludes console build output, dependencies and runtime material to avoid self-reference","working_tree_sha256":"71afe262ca9e86cc61a919353051ff841626bb2d17df076408d2ab5b2e298713"}

@@ -1,6 +1,7 @@
 package relay
 
 import (
+	"bytes"
 	"database/sql"
 	"encoding/csv"
 	"net/http"
@@ -35,23 +36,61 @@ func replyCollection[Value any](writer http.ResponseWriter, request *http.Reques
 	reply(writer, 200, result)
 }
 
-func reportScope(transaction *sql.Tx, principal Principal, tenantID string) (string, []any, int) {
+// reportVisibility is the resolved visibility scope for report queries. It
+// carries typed scope facts rather than SQL text so a capability can consume it
+// without depending on an adapter's predicate format. The call-ledger export
+// embeds it and reuses predicate() below, so export and page scopes share one
+// tenant/developer definition.
+type reportVisibility struct {
+	AllTenants       bool
+	TenantID         string
+	DiagnosticUserID string
+}
+
+// resolveReportVisibility resolves the principal's visibility for the selected
+// tenant. Platform principals without a tenant see every tenant; tenant roles
+// see their own; a developer is additionally limited to assigned diagnostic
+// keys. The status is the HTTP failure status for an unusable scope.
+func resolveReportVisibility(transaction *sql.Tx, principal Principal, tenantID string) (reportVisibility, int) {
 	if tenantID == "" && principal.Platform {
-		return "1=1", nil, 200
+		return reportVisibility{AllTenants: true}, 200
 	}
 	if tenantID == "" {
-		return "", nil, 400
+		return reportVisibility{}, 400
 	}
 	role, err := scopedRole(transaction, principal, tenantID)
 	if err != nil {
-		return "", nil, 404
+		return reportVisibility{}, 404
+	}
+	visibility := reportVisibility{TenantID: tenantID}
+	if role == "developer" {
+		visibility.DiagnosticUserID = principal.ID
+	}
+	return visibility, 200
+}
+
+// predicate renders the visibility for the adapter's own list, detail and
+// aggregate queries. The call-ledger export reuses the same definition for its
+// typed scope instead of receiving this text, so the two cannot drift.
+func (visibility reportVisibility) predicate() (string, []any) {
+	if visibility.AllTenants {
+		return "1=1", nil
 	}
 	where := "c.tenant_id=?"
-	args := []any{tenantID}
-	if role == "developer" {
+	args := []any{visibility.TenantID}
+	if visibility.DiagnosticUserID != "" {
 		where += " AND EXISTS(SELECT 1 FROM key_diagnostic_members d WHERE d.key_id=r.key_id AND d.tenant_id=c.tenant_id AND d.user_id=?)"
-		args = append(args, principal.ID)
+		args = append(args, visibility.DiagnosticUserID)
 	}
+	return where, args
+}
+
+func reportScope(transaction *sql.Tx, principal Principal, tenantID string) (string, []any, int) {
+	visibility, status := resolveReportVisibility(transaction, principal, tenantID)
+	if status != 200 {
+		return "", nil, status
+	}
+	where, args := visibility.predicate()
 	return where, args, 200
 }
 
@@ -92,11 +131,27 @@ func queryMaps(transaction *sql.Tx, query string, args ...any) ([]map[string]any
 	return values, rows.Err()
 }
 
+// writeCSV renders one complete CSV (header plus rows) before touching the
+// response. Exports must never publish a header followed by a JSON error or a
+// truncated file, so encoding problems surface as a JSON 503 instead.
 func writeCSV(writer http.ResponseWriter, columns []string, values []map[string]any) {
-	writer.Header().Set("Content-Type", "text/csv; charset=utf-8")
-	writer.Header().Set("Content-Disposition", "attachment; filename=relay-export.csv")
-	output := csv.NewWriter(writer)
-	_ = output.Write(columns)
+	writeCSVWithIdentifiers(writer, columns, values, nil)
+}
+
+// writeCSVWithIdentifiers renders a CSV response. identifierColumns names
+// columns whose values are server-issued identifiers and must be emitted
+// byte-for-byte instead of gaining the CSV formula-neutralizing apostrophe.
+// Only the call detail export opts in; every other export (notably billing)
+// keeps the full baseline neutralization, because a leading '-' in a bill's id
+// column would otherwise change the existing billing CSV contract. Response
+// headers remain the caller's concern.
+func writeCSVWithIdentifiers(writer http.ResponseWriter, columns []string, values []map[string]any, identifierColumns map[string]bool) {
+	var buffer bytes.Buffer
+	output := csv.NewWriter(&buffer)
+	if err := output.Write(columns); err != nil {
+		failure(writer, 503, "storage_unavailable", "")
+		return
+	}
 	for _, value := range values {
 		row := []string{}
 		for _, column := range columns {
@@ -111,12 +166,22 @@ func writeCSV(writer http.ResponseWriter, columns []string, values []map[string]
 			}
 			_, numericError := strconv.ParseInt(text, 10, 64)
 			amountColumn := column == "amount" || column == "cost" || column == "fee" || column == "original_fee" || column == "original_cost" || strings.HasSuffix(column, "_micro_usd")
-			if len(text) > 0 && strings.ContainsRune("=+-@\t\r", rune(text[0])) && !(amountColumn && numericError == nil) {
+			if len(text) > 0 && strings.ContainsRune("=+-@\t\r", rune(text[0])) && !(amountColumn && numericError == nil) && !identifierColumns[column] {
 				text = "'" + text
 			}
 			row = append(row, text)
 		}
-		_ = output.Write(row)
+		if err := output.Write(row); err != nil {
+			failure(writer, 503, "storage_unavailable", "")
+			return
+		}
 	}
 	output.Flush()
+	if err := output.Error(); err != nil {
+		failure(writer, 503, "storage_unavailable", "")
+		return
+	}
+	writer.Header().Set("Content-Type", "text/csv; charset=utf-8")
+	writer.Header().Set("Content-Disposition", "attachment; filename=relay-export.csv")
+	_, _ = writer.Write(buffer.Bytes())
 }

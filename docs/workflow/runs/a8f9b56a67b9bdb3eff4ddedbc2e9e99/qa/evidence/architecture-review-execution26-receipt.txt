@@ -1,0 +1,40 @@
+Architecture review receipt (node code_review, execution 26), condensed from the
+platform connector receipt for Run a8f9b56a67b9bdb3eff4ddedbc2e9e99.
+
+command_revision: 48
+kind: command
+exit_code: 0
+log.bytes: 539
+log.truncated: false
+
+output.base: 562c6e24f2a978a6479404e1b99c04161ca21a41
+output.candidate: b02d38a43c3de0c41d75149cd34501488e3801a1
+output.changed_paths: 7
+output.review_mode: incremental
+output.source_unchanged: true
+output.source_inventory_sha256: 7cbcc01bac937ac54014bd7be10176f51491bbae82194e7b89f7a03f3205ab07
+
+output.architecture_model_status: no_findings
+output.model_called: true
+output.model_batches.planned: 1
+output.model_batches.completed: 1
+output.baseline_findings: 0
+output.regressions: 0
+output.advisories: 0
+output.unresolved: 0
+output.tool_exit_codes.archcheck: 0
+
+Same receipt's model batch reviewed the 7 changed paths:
+docs/engineering/console-architecture.md, internal/relay/console_collection.go,
+internal/relay/console_reports.go, internal/relay/ledger_export.go,
+web/src/features/editors.tsx, web/src/features/records.tsx,
+web/src/shared/api.ts — with blockers=[] and findings=[].
+
+QA execution 27 independently confirmed that candidate b02d38a matches the
+working tree for all product source files (tracked diff empty; untracked
+internal/relay/ledger_export.go and web/tests/records-export.test.tsx have
+identical blob hashes) and re-derived working_tree_sha256=9f2cd5ce...
+
+Note: harness-output/architecture/latest-report.json was later replaced by a
+static archcheck run performed by QA at acceptance time; this receipt is the
+authoritative record of the same-version model review.

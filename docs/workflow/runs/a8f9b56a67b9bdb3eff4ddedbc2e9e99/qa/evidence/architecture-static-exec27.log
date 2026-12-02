@@ -1,0 +1,3 @@
+QA execution 27 static architecture re-check (python3 -I .harness/archcheck/inspect_project.py)
+{"status": "conformant", "snapshot": "ac10e6ce7556ff7c2ca50b45ce71a36e6bc784597ad5526bcc16cf8a50f23478"}
+architecture.json and tests/change-rules.json unchanged vs main 562c6e24 (git diff --quiet passed).

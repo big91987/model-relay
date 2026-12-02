@@ -1,0 +1,42 @@
+# AC-8 billing export regression check (development, execution 12)
+
+Candidate: workspace tree on workflow/a8f9b56a67b9bdb3eff4ddedbc2e9e99 over 562c6e24.
+Test: go test -count=1 -run TestConsoleSummariesExportBillingNeutralization ./internal/relay
+
+1) Mutation: temporarily restored the old unconditional id/key_id/tenant_id
+   exemption inside the shared writer, then ran the regression.
+
+--- FAIL: TestConsoleSummariesExportBillingNeutralization (0.31s)
+    console_summaries_test.go:612: billing export must neutralize the charge id, got rows [[adjustment -bill-correction 2026-09 <bill-id>   -10 controlled credit controlled-actor] [usage -bill-request-charge-0 2026-09 '-bill-request 1 5 5 controlled controlled]]
+FAIL
+FAIL	model-relay/internal/relay	0.816s
+
+The failure shows the pre-fix behavior: billing id cells lose the leading
+apostrophe ("-bill-correction", "-bill-request-charge-0").
+
+2) Restored the fix (exemption opt-in only for the call detail export).
+
+ok  	model-relay/internal/relay	0.776s
+
+3) Broader relay subset:
+
+go test -race -count=1 -run '^(TestConsoleSummariesExportBillingNeutralization|TestConsoleSummariesExport.*|TestConsoleSummariesInProcess|TestConsoleRequestIDQueryInProcess|TestConsoleAccountingInProcess|TestConsoleGovernanceInProcess|TestConsolePeopleScopeInProcess)$' ./internal/relay
+ok  	model-relay/internal/relay	15.894s
+
+4) go vet ./internal/relay, go build ./..., make format-check: no output (pass).
+
+5) Selection discovery: the test name uses the existing TestConsoleSummaries
+   prefix, so the reports module pattern in the Makefile lists it:
+   go test ./internal/relay -list '^Test(Console(RequestIDQuery|Summaries|...))'
+   -> TestConsoleSummariesExportBillingNeutralization
+   Direct go test -race of the single test: PASS (2.64s).
+   Note: make verify-relay-module itself cannot run in this sandbox because the
+   recipe's mktemp targets the host per-user temp dir; the project fixed entry
+   runs on the test host.
+
+6) Same reports selection, run directly with -race:
+   17 in-process tests PASS (including the new regression). The 9 *ActualHTTP /
+   real-listener variants fail only with
+   "listen tcp 127.0.0.1:0: bind: operation not permitted" (sandbox), matching
+   the documented host-only limitation. No assertion failures in in-process
+   tests.

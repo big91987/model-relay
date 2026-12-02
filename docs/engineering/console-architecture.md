@@ -64,6 +64,18 @@ make console-test     tests/errorcodes → tsc --noEmit → vitest run
 
 视频能力的模块归属（架构返工两轮后的落点）：`video_store.go` 是 `video_tasks`/`video_images` 全部存储语句的唯一归属（API 只做传输与事务编排、worker 只做调度与厂商 seam、policy 只做冻结规则，契约测试 `TestVideoStorageOwnershipContract` 钉死）；`video_policy.go` 持有每 kind 能力元数据表（catalog 投影引用，不再内联协议字面量）、`videoKindSchema` 门槛级别、创建上下文解耦规则 `videoCreateContext`（客户端断连不决定创建结果，任务落真实厂商结论，刷新可查回）与轮询停机中断语义 `videoShutdownInterrupt`（停机不是厂商裁决，标注原因并保持状态）；轮询 worker 生命周期由 `videoPollWorker` 组件完整持有——stop 自取消派生 loop context 后等待在途轮询，`serve` 在启动点以 `defer` 注册 stop，任何返回路径（含 Serve 错误）先于 defer 的 store 关闭解开 worker（`cmd` 源码契约 + `TestVideoWorkerLifecycle` 运行时契约双重钉死）。
 
+调用明细账本导出的归属：`internal/relay/ledger_export.go` 是调用明细导出的唯一归属模块，持有显式 `requestLedgerExportScope`（嵌入 `reportVisibility` 并复用同一可见范围谓词）、费用定稿规则 `feeStatus`、导出谓词与读模型、以及 CSV 列清单 `requestLedgerExportColumns`；`console_reports.go` 只把查询参数映射为 scope、检查 10,000 行上限、设置 `X-Export-Rows` 并序列化返回行，`accounting.go` 只保留结算与受理规则。契约测试 `TestConsoleSummariesExportOwnershipContract` 禁止其他文件复制该规则或投影。本能力仍在既有 `relay` 模块内，未新增包或跨模块依赖，`architecture.json` 不变。
+
+### 7.1 调用明细导出响应契约
+
+`GET /admin/api/workspace/requests/export` 是调用日志页「导出筛选」的唯一入口，响应契约由本节声明，前后端不得各自解释：
+
+- 成功且匹配至少一行：`200`，`Content-Type: text/csv; charset=utf-8`，`Content-Disposition` 指向 `relay-export.csv`；响应头 `X-Export-Rows` 为 CSV 数据行数（不含表头），与本次导出行集同一事务快照，CSV 列见导出实现。
+- 成功但当前筛选匹配 0 行：仍返回 `200` 与仅表头 CSV，`X-Export-Rows: 0`；前端据此提示「当前筛选条件下无匹配记录，未导出数据」且不保存文件。
+- 超过 10,000 行：`413` JSON `export_requires_narrower_filter`，不产生 CSV 或部分文件；非法时间 `400`；范围不可用 `400/404`；存储失败 `503`。错误响应均为 JSON，不带 `X-Export-Rows`。
+- 账单导出 `GET /admin/api/bills/{bill_id}/export` 不设置 `X-Export-Rows`，保持其既有列与转义契约，不因本契约改变。
+- 传输归属：`X-Export-Rows` 由 relay 适配器在调用账本导出能力后设置；`web/src/shared/api.ts` 的 `downloadReport` 是前端唯一解析该头的实现，返回声明的 `ReportDownload` 变体（`file` / `empty`），features 只消费变体，不直接读取响应头。
+
 ## 8. 主题契约
 
 主题是客户端显示偏好，不进入服务端 API、schema、权限或日志。规则（模式解析、存储键、系统偏好解析、根属性应用）的单一实现位于 `web/src/shared/theme.ts`，只有它接触 `localStorage` 与 `matchMedia`。React 状态唯一 owner 是壳层 `web/src/app/theme.tsx` 的 `ThemeProvider`（`main.tsx` 挂载一次）；`web/src/shared/ui.tsx` 的 `ThemePicker` 只接收 `mode`/`onChange` props，不读取存储或媒体查询。`web/src/features/**` 只消费共享 token。
