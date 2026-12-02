@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {mkdir,writeFile} from 'node:fs/promises';
+import {mkdir,readFile,writeFile} from 'node:fs/promises';
 import {createHash} from 'node:crypto';
 import zlib from 'node:zlib';
 import {chromium} from 'playwright';
@@ -299,6 +299,24 @@ async function save(page,path,method='POST',status=201) {
   return acknowledgement;
 }
 async function navigate(page,title) { await page.locator('#navigation').getByRole('button',{name:title,exact:true}).click(); await page.locator('#page-title').filter({hasText:title}).waitFor(); await page.locator('#content').getByText('正在读取当前范围…').waitFor({state:'hidden'}); }
+// 真实浏览器下载：等 Playwright download 事件并读取落盘字节，避免只靠
+// 页面状态推断文件内容。
+async function downloadMarkdown(page) {
+  const [download]=await Promise.all([
+    page.waitForEvent('download',{timeout:15000}),
+    page.getByRole('button',{name:'导出 Markdown',exact:true}).click()
+  ]);
+  const file=await download.path();
+  assert.ok(file,'markdown download must have a local path');
+  const bytes=await readFile(file);
+  return {name:download.suggestedFilename(),bytes,text:bytes.toString('utf8')};
+}
+// 空态与受控失败都不应产生下载事件；等待窗口后返回 true 表示确无文件。
+async function noDownload(page,action) {
+  const settled=page.waitForEvent('download',{timeout:750}).then(()=>false).catch(()=>true);
+  await action();
+  return settled;
+}
 async function interruptedEditorJourney(page,pressNav,write,width) {
   const pattern=/\/admin\/api\/tenants(?:\?[^#]*)?$/;
   let releaseReadback,readbackStarted,timeout;
@@ -498,7 +516,33 @@ try {
     stage=`key-request-detail-action-${width}`;await page.getByRole('button',{name:'查看同Request ID日志'}).click();
     stage=`key-request-detail-visible-${width}`;await page.locator('#detail-title').filter({hasText:requestID}).waitFor();await page.getByRole('button',{name:'关闭详情',exact:true}).click();
     stage=`sse-${width}`;await pressNav('调用测试');await page.getByLabel('应用API Key（不会保存）').fill(issued.key);await page.getByLabel('公共模型名',{exact:true}).selectOption('model-'+width);await page.getByLabel('消息',{exact:true}).fill('controlled stream input');await page.getByLabel('SSE流式',{exact:true}).check();await page.screenshot({path:`test-results/playground-form-${width}.png`,fullPage:true});const streamed=page.waitForResponse(response=>new URL(response.url()).pathname==='/v1/chat/completions');await page.getByRole('button',{name:'发送',exact:true}).click();assert.equal((await streamed).status(),200);await page.locator('#call-output').filter({hasText:'controlled SSE response'}).waitFor();await page.screenshot({path:`test-results/playground-called-${width}.png`,fullPage:true});await page.getByRole('button',{name:'查看同Request ID日志'}).click();await page.locator('#detail-title').waitFor();await page.getByRole('button',{name:'关闭详情',exact:true}).click();
-    stage=`cancel-${width}`;await pressNav('调用测试');await page.getByLabel('应用API Key（不会保存）').fill(issued.key);await page.getByLabel('公共模型名',{exact:true}).selectOption('model-'+width);await page.getByLabel('消息',{exact:true}).fill('controlled cancel input');await page.getByLabel('SSE流式',{exact:true}).check();await page.getByRole('button',{name:'发送',exact:true}).click();await page.locator('#call-output').filter({hasText:'controlled SSE response'}).waitFor();await page.getByRole('button',{name:'停止本地接收（费用可能待确认）',exact:true}).click();await page.locator('#call-output').filter({hasText:'已停止本地接收'}).waitFor();await page.getByRole('button',{name:'查看同Request ID日志'}).click();await page.locator('#detail-title').waitFor();await page.getByRole('button',{name:'关闭详情',exact:true}).click();
+    stage=`cancel-${width}`;await pressNav('调用测试');
+    await page.getByLabel('应用API Key（不会保存）').fill(issued.key);
+    await page.getByLabel('公共模型名',{exact:true}).selectOption('model-'+width);
+    await page.getByLabel('消息',{exact:true}).fill('controlled cancel input');
+    await page.getByLabel('SSE流式',{exact:true}).check();
+    await page.getByRole('button',{name:'发送',exact:true}).click();
+    await page.locator('#call-output').filter({hasText:'controlled SSE response'}).waitFor();
+    // 首个增量可见且流未结束：导出应标注真实生成中状态，不写后续内容或占位。
+    stage=`playground-export-pending-${width}`;
+    const pendingExport=await downloadMarkdown(page);
+    assert.ok(pendingExport.text.includes('**模型**\n\ncontrolled SSE response'));
+    assert.ok(pendingExport.text.includes('> 状态：生成中'));
+    assert.ok(!pendingExport.text.includes('> 状态：已停止'));
+    assert.ok(!pendingExport.text.includes('正在调用'));
+    assert.ok(!pendingExport.text.includes('（无文本输出）'));
+    assert.ok(!pendingExport.text.includes('tokens'));
+    diagnostics.playground_export_pending=true;
+    await page.getByRole('button',{name:'停止本地接收（费用可能待确认）',exact:true}).click();
+    await page.locator('#call-output').filter({hasText:'已停止本地接收'}).waitFor();
+    stage=`playground-export-stopped-${width}`;
+    const stoppedExport=await downloadMarkdown(page);
+    assert.ok(stoppedExport.text.includes('**模型**\n\ncontrolled SSE response'));
+    assert.ok(stoppedExport.text.includes('> 状态：已停止（费用可能待确认）'));
+    assert.ok(!stoppedExport.text.includes('生成中'));
+    assert.ok(!stoppedExport.text.includes('tokens'));
+    diagnostics.playground_export_stopped=true;
+    await page.getByRole('button',{name:'查看同Request ID日志'}).click();await page.locator('#detail-title').waitFor();await page.getByRole('button',{name:'关闭详情',exact:true}).click();
     stage=`records-request-id-${width}`;await pressNav('调用日志');
     const recordFilter=page.getByLabel('Request ID');
     const recordShot=async name=>{assert.ok(await page.evaluate(()=>[...document.querySelectorAll('.secret,input[type=password]')].every(input=>input.value==='')));await page.screenshot({path:`test-results/records-${name}-${width}.png`,fullPage:true});};
@@ -648,6 +692,13 @@ try {
     // current candidate and on the fixed baseline by the evidence run.
     stage=`evidence-model-protocol-${width}`;await pressNav('模型托管');await page.getByLabel('搜索当前列表').fill('embeddings-'+width);await page.getByRole('row').filter({hasText:'embeddings-'+width}).waitFor();await page.screenshot({path:`test-results/after-model-protocol-${width}.png`,fullPage:true});await page.getByLabel('搜索当前列表').fill('');
     stage=`playground-two-turns-${width}`;await pressNav('调用测试');
+    // 空会话导出只给提示，不产生文件，也不改变页面。
+    const exportButton=page.getByRole('button',{name:'导出 Markdown',exact:true});
+    assert.equal(await exportButton.isVisible(),true);
+    assert.equal(await noDownload(page,()=>exportButton.click()),true);
+    await page.locator('#notice').filter({hasText:'当前会话没有可导出的对话'}).waitFor();
+    assert.equal(await page.locator('#call-output').textContent(),'尚未调用');
+    diagnostics.playground_export_empty_notice=true;
     const chatOptions=await page.locator('#call-model option').evaluateAll(values=>values.map(value=>value.value));
     diagnostics.playground_chat_options=chatOptions;
     assert.ok(chatOptions.includes('model-'+width));assert.ok(!chatOptions.includes('embeddings-'+width));
@@ -679,6 +730,48 @@ try {
       {role:'user',content:'controlled playground turn two'}]);
     diagnostics.playground_second_turn_context=true;
     await page.screenshot({path:`test-results/playground-two-turns-${width}.png`,fullPage:true});
+    stage=`playground-export-two-turns-${width}`;
+    // 导出必须纯本地：点击前后不得新增网关或管理 API 请求，也不得触发上游派发。
+    const exportRequests=[];
+    const trackExport=request=>{const path=new URL(request.url()).pathname;if(path==='/v1/chat/completions'||path.startsWith('/admin/api/'))exportRequests.push(request.method()+' '+path);};
+    const dispatchesBeforeExport=(await upstreamFacts()).dispatches;
+    page.on('request',trackExport);
+    let exported;
+    try {
+      exported=await downloadMarkdown(page);
+    } finally {
+      page.off('request',trackExport);
+    }
+    assert.deepEqual(exportRequests,[]);
+    assert.equal((await upstreamFacts()).dispatches,dispatchesBeforeExport);
+    assert.match(exported.name,/^playground-\d{8}-\d{6}\.md$/);
+    assert.ok(exported.text.startsWith('# Playground 对话\n'));
+    const firstTurnAt=exported.text.indexOf('controlled playground turn one');
+    const secondTurnAt=exported.text.indexOf('controlled playground turn two');
+    assert.ok(firstTurnAt>=0&&secondTurnAt>firstTurnAt,'turns must keep the on-page order');
+    assert.ok(exported.text.indexOf('controlled SSE response')>firstTurnAt,'model reply follows its user message');
+    assert.ok(exported.text.includes('**用户**\n\ncontrolled playground turn one'));
+    assert.ok(exported.text.includes('**模型**\n\ncontrolled SSE response'));
+    assert.ok(exported.text.includes('## 第 2 轮'));
+    assert.ok(exported.text.endsWith('\n'));
+    for(const value of [issued.key,'controlled system prompt','model-'+width,firstID,secondID,'tokens','请求 ','耗时','正在调用','（无文本输出）']) {
+      assert.ok(!exported.text.includes(value),'export must only contain visible conversation content');
+    }
+    diagnostics.playground_export_privacy=true;
+    const repeatedExport=await downloadMarkdown(page);
+    assert.equal(repeatedExport.text,exported.text,'repeated export of the same conversation is identical');
+    diagnostics.playground_export_two_turns=true;
+    stage=`playground-export-failure-${width}`;
+    // 受控下载失败：仅提示，不产生文件，会话/Key/轮次保留；恢复后重试成功。
+    await page.evaluate(()=>{window.__playgroundCreateObjectURL=URL.createObjectURL;URL.createObjectURL=()=>{throw new Error('controlled export failure');};});
+    assert.equal(await noDownload(page,()=>page.getByRole('button',{name:'导出 Markdown',exact:true}).click()),true);
+    await page.locator('#notice').filter({hasText:'导出失败，请重试'}).waitFor();
+    assert.equal(await page.locator('#call-output .round').count(),2);
+    assert.equal(await page.locator('#call-key').inputValue(),issued.key);
+    await page.evaluate(()=>{URL.createObjectURL=window.__playgroundCreateObjectURL;});
+    const recoveredExport=await downloadMarkdown(page);
+    assert.equal(recoveredExport.text,exported.text,'retry after the controlled failure exports the same conversation');
+    diagnostics.playground_export_failure_recovery=true;
     const detailReceipt=page.waitForResponse(response=>new URL(response.url()).pathname===`/admin/api/workspace/requests/${secondID}`);
     await page.getByRole('button',{name:'查看同Request ID日志'}).click();
     const detailResponse=await detailReceipt;assert.equal(detailResponse.status(),200);
@@ -725,6 +818,13 @@ try {
     await page.locator('#call-output').getByText('上游响应不符合协议').first().waitFor();
     await page.locator('#call-output').getByText('费用可能待确认').first().waitFor();
     diagnostics.playground_interrupt_reason=true;
+    stage=`playground-export-failed-${width}`;
+    const failedExport=await downloadMarkdown(page);
+    assert.ok(failedExport.text.includes('**模型**\n\ncontrolled SSE response'));
+    assert.ok(failedExport.text.includes('> 状态：失败（上游响应不符合协议；费用可能待确认）'));
+    assert.ok(!failedExport.text.includes('生成中'));
+    for(const value of [interruptID,'tokens','请求 ','耗时'])assert.ok(!failedExport.text.includes(value),'failed export must stay free of request metadata');
+    diagnostics.playground_export_failed=true;
     await page.getByRole('button',{name:'重发最后一轮',exact:true}).click();
     const resumeCall=page.waitForResponse(response=>new URL(response.url()).pathname==='/v1/chat/completions');
     const resumeResponse=await resumeCall;assert.equal(resumeResponse.status(),200);
@@ -737,7 +837,7 @@ try {
     assert.deepEqual(resumeTurn,[{role:'user',content:'controlled interrupt input'}]);
     diagnostics.playground_interrupt_resend=true;
     await page.screenshot({path:`test-results/playground-interrupt-${width}.png`,fullPage:true});
-    await writeFile(`test-results/playground-${width}.json`,JSON.stringify({suite:'console-playground',width,result:'passed',provider:'controlled_http_not_supplier',request_ids:{turn_one:firstID,turn_two:secondID,denied_key:deniedID,resent:retryID,interrupted:interruptID,resent_after_interrupt:resumeID},usage:{prompt_tokens:3,completion_tokens:4,total_tokens:7},second_turn_messages:secondTurn,retry_turn_messages:retryTurn,interrupt_turn_messages:interruptTurn},null,2)+'\n');
+    await writeFile(`test-results/playground-${width}.json`,JSON.stringify({suite:'console-playground',width,result:'passed',provider:'controlled_http_not_supplier',request_ids:{turn_one:firstID,turn_two:secondID,denied_key:deniedID,resent:retryID,interrupted:interruptID,resent_after_interrupt:resumeID},usage:{prompt_tokens:3,completion_tokens:4,total_tokens:7},second_turn_messages:secondTurn,retry_turn_messages:retryTurn,interrupt_turn_messages:interruptTurn,export:{empty_notice:diagnostics.playground_export_empty_notice,two_turns:diagnostics.playground_export_two_turns,privacy:diagnostics.playground_export_privacy,pending:diagnostics.playground_export_pending,stopped:diagnostics.playground_export_stopped,failed:diagnostics.playground_export_failed,failure_recovery:diagnostics.playground_export_failure_recovery}},null,2)+'\n');
     stage=`playground-refresh-${width}`;
     await page.reload();
     await page.locator('#workspace').waitFor({state:'visible'});
@@ -1065,6 +1165,6 @@ try {
     stage=`keyboard-navigation-${width}`;await pressNav('API Keys');await keyboardJourney(page,width);
     stage=`secret-free-screenshot-${width}`;assert.ok(await page.evaluate(()=>[...document.querySelectorAll('.secret,input[type=password]')].every(input=>input.value==='')));await page.screenshot({path:`test-results/console-${width}.png`,fullPage:true});await page.getByRole('button',{name:'退出',exact:true}).click();await page.locator('#login-panel').waitFor({state:'visible'});assert.equal(await page.getByRole('radiogroup',{name:'主题'}).count(),1,'login page keeps the theme group after logout');assert.ok(await page.evaluate(()=>[...document.querySelectorAll('.secret,input[type=password]')].every(input=>input.value==='')));await context.close();
     await themeJourney(width);
-    console.log(JSON.stringify({suite:'console-real-go-ui',width,result:'passed',provider:'controlled_http_not_supplier',coverage:'eleven-pages + video text/first-frame submit idempotent-success-preview-download-failure-correction-refresh + keys list search filter and clear recovery + scoped issuance/call/ledger/limit rejection + dialog keyboard + secret cleanup + playground multi-turn streaming context usage refresh-clear and recovery + records request-id exact query with empty state and invalid-time recovery'}));
+    console.log(JSON.stringify({suite:'console-real-go-ui',width,result:'passed',provider:'controlled_http_not_supplier',coverage:'eleven-pages + video text/first-frame submit idempotent-success-preview-download-failure-correction-refresh + keys list search filter and clear recovery + scoped issuance/call/ledger/limit rejection + dialog keyboard + secret cleanup + playground multi-turn streaming context usage refresh-clear and recovery + markdown export order/privacy/pending-stopped-failed states and empty-failure-recovery + records request-id exact query with empty state and invalid-time recovery'}));
   }
 } catch(error) {const errorKind=error.message?.includes('strict mode violation')?'ambiguous_locator':error.name==='TimeoutError'?'timeout':error.name==='AssertionError'?'assertion':'other';const errorName=['TimeoutError','AssertionError','Error'].includes(error.name)?error.name:'Other';let snapshot={snapshot_available:false};if(activePage)try{snapshot={snapshot_available:true,...await consoleSnapshot(activePage)};}catch{}console.error(JSON.stringify({suite:'console-real-go-ui',stage,result:'failed',error_name:errorName,error_kind:errorKind,error_text:String(error.message??'').slice(0,400),...diagnostics,...snapshot}));process.exitCode=1;} finally {await browser.close();}

@@ -1,0 +1,10 @@
+PASS AC-1/AC-2 三轮顺序与角色
+PASS AC-2 Unicode/emoji/代码块/原有 Markdown 逐字保留
+PASS AC-3 生成中且未编造正文
+PASS AC-3 待首帧 pending 不写占位
+PASS AC-3 已停止保留片段且不标完成
+PASS AC-3 失败保留片段、原因与提示
+PASS AC-3 完成轮无状态标注、空回复不写占位
+PASS AC-4 配置与调试元数据不进入文件
+PASS AC-1/AC-5 文件名模式且无敏感标识
+SAMPLE sha256=a2097bc264d05655212905428c169c7a73f80bfd1bc1e12d16551dc066e1516b bytes=714
