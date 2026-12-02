@@ -83,6 +83,19 @@ func embeddingsInstallation(test *testing.T, actual bool, upstream func(fixture 
 func vectorUpstream(test *testing.T, mode func() int64, fragment func(count int) string) http.HandlerFunc {
 	return func(writer http.ResponseWriter, request *http.Request) {
 		if !strings.HasSuffix(request.URL.Path, "/embeddings") {
+			// Chat calls share this controlled source; honour stream:true so the
+			// mixed budget competition can include an SSE contender.
+			var input struct {
+				Stream bool `json:"stream"`
+			}
+			_ = json.NewDecoder(request.Body).Decode(&input)
+			if input.Stream {
+				writer.Header().Set("Content-Type", "text/event-stream")
+				fmt.Fprint(writer, terminalChunk)
+				fmt.Fprint(writer, `data: {"choices":[],"usage":{"prompt_tokens":3,"completion_tokens":4,"total_tokens":7}}`+"\n\n")
+				fmt.Fprint(writer, "data: [DONE]\n\n")
+				return
+			}
 			writer.Header().Set("Content-Type", "application/json")
 			fmt.Fprint(writer, `{"choices":[{"message":{"role":"assistant","content":"controlled chat answer"}}],"usage":{"prompt_tokens":3,"completion_tokens":4,"total_tokens":7}}`)
 			return
@@ -1460,4 +1473,226 @@ func TestModelKindUpgradeFromSchemaFour(test *testing.T) {
 	if err != nil || repeat.Result != "already_current" || repeat.Schema != 6 {
 		test.Fatal("idempotent upgrade", repeat, err)
 	}
+}
+
+func TestEmbeddingsBudgetCompetitionInProcess(test *testing.T) {
+	test.Parallel()
+	embeddingsBudgetCompetition(test, false)
+}
+func TestEmbeddingsBudgetCompetitionActualHTTP(test *testing.T) {
+	test.Parallel()
+	embeddingsBudgetCompetition(test, true)
+}
+
+// embeddingsBudgetCompetition closes D1 for the vector endpoint: five real
+// concurrent embeddings calls share a budget that fits exactly one input-bound
+// reservation (AC-2.3).
+func embeddingsBudgetCompetition(test *testing.T, actual bool) {
+	value := embeddingsInstallation(test, actual, func(fixture *embeddingsFixture) http.Handler {
+		return vectorUpstream(test, staticMode(0), knownUsage)
+	})
+	tenantPath := "tenants/" + value.tenant
+	keyPath := tenantPath + "/keys/" + value.embeddingsKeyID
+	if status, _ := value.admin.call("PUT", keyPath+"/limits", ResourceLimits{Revision: 1, Hard: true, Budget: ptrInt64(120), TPM: ptrInt64(10000)}, ""); status != 200 {
+		test.Fatal("embeddings key budget", status)
+	}
+	value.block, value.entered = make(chan struct{}), make(chan struct{}, 1)
+	defer releaseResources(value.governedFixture)
+	gate, finished := make(chan struct{}), make(chan resourceReceipt, 5)
+	for range 5 {
+		go func() {
+			<-gate
+			finished <- vectorContend(value, value.embeddingsKey)
+		}()
+	}
+	close(gate)
+	resourceWait(test, value.entered)
+	rejected := map[string]bool{}
+	for range 4 {
+		receipt := resourceFinish(test, finished, 429)
+		if receipt.id == "" || rejected[receipt.id] {
+			test.Fatal("distinct embeddings rejection IDs")
+		}
+		rejected[receipt.id] = true
+		rejectEvidence(test, value.governedFixture, receipt.id, "key_budget_exceeded")
+	}
+	if usage := resourceUsage(test, value.governedFixture, keyPath); usage != (ResourceUsage{Calls: 1, RPM: 1, TPM: 120, Concurrency: 1, Reserved: 120}) {
+		test.Fatal("atomic embeddings reservation", usage)
+	}
+	if value.hits.Load() != 1 {
+		test.Fatal("embeddings rejection dispatched", value.hits.Load())
+	}
+	releaseResources(value.governedFixture)
+	winner := resourceFinish(test, finished, 200)
+	if winner.id == "" || rejected[winner.id] || value.hits.Load() != 1 {
+		test.Fatal("embeddings winner identity or replay", winner.id, value.hits.Load())
+	}
+	detail := requestDetail(test, value.governedFixture, winner.id)
+	if detail["state"] != "success" || len(detail["attempts"].([]any)) != 1 || len(detail["charge_entries"].([]any)) != 1 {
+		test.Fatal("embeddings winner ledger", detail["state"])
+	}
+	if usage := resourceUsage(test, value.governedFixture, keyPath); usage != (ResourceUsage{Calls: 1, RPM: 1, TPM: 7, Fee: 7}) {
+		test.Fatal("embeddings competition settlement", usage)
+	}
+	if remaining := meteringRemaining(test, value.governedFixture, keyPath); remaining != "113" {
+		test.Fatal("embeddings competition remaining", remaining)
+	}
+	test.Logf("VECTOR_BUDGET_COMPETITION contenders=5 accepted=1 denied=4 dispatch=1 settled_fee=7 real_http=%t", actual)
+}
+
+func TestEmbeddingsBudgetMixedCompetitionInProcess(test *testing.T) {
+	test.Parallel()
+	embeddingsBudgetMixedCompetition(test, false)
+}
+func TestEmbeddingsBudgetMixedCompetitionActualHTTP(test *testing.T) {
+	test.Parallel()
+	embeddingsBudgetMixedCompetition(test, true)
+}
+
+// embeddingsBudgetMixedCompetition closes D1 across endpoint kinds: chat,
+// streaming chat and embeddings all debit the same key budget, so only one of
+// five contenders can enter the upstream (AC-2.4).
+func embeddingsBudgetMixedCompetition(test *testing.T, actual bool) {
+	value := embeddingsInstallation(test, actual, func(fixture *embeddingsFixture) http.Handler {
+		return vectorUpstream(test, staticMode(0), knownUsage)
+	})
+	tenantPath := "tenants/" + value.tenant
+	keyPath := tenantPath + "/keys/" + value.embeddingsKeyID
+	status, model := value.admin.call("GET", "models/governed", nil, "")
+	if status != 200 {
+		test.Fatal("chat model readback", status)
+	}
+	if status, _ := value.admin.call("PATCH", "models/governed", map[string]any{"expected_revision": model["revision"], "enabled": true, "candidates": []map[string]any{{"upstream_id": 3, "remote_model": "controlled", "enabled": true, "priority": 1, "weight": 1}}}, ""); status != 200 {
+		test.Fatal("chat single candidate", status)
+	}
+	if status, _ := value.admin.call("PUT", keyPath+"/limits", ResourceLimits{Revision: 1, Hard: true, Budget: ptrInt64(200), TPM: ptrInt64(10000)}, ""); status != 200 {
+		test.Fatal("mixed key budget", status)
+	}
+	value.block, value.entered = make(chan struct{}), make(chan struct{}, 1)
+	defer releaseResources(value.governedFixture)
+	type contender struct {
+		path string
+		body map[string]any
+	}
+	contenders := []contender{
+		{"/v1/chat/completions", meteringBody(false)},
+		{"/v1/chat/completions", meteringBody(true)},
+		{"/v1/embeddings", embeddingsBody("mixed contention")},
+		{"/v1/chat/completions", meteringBody(false)},
+		{"/v1/embeddings", embeddingsBody("mixed contention sibling")},
+	}
+	gate, finished := make(chan struct{}), make(chan meteringReceipt, len(contenders))
+	for _, item := range contenders {
+		go func(path string, body map[string]any) {
+			<-gate
+			finished <- meteringContend(value.governedFixture, path, body, value.embeddingsKey)
+		}(item.path, item.body)
+	}
+	close(gate)
+	resourceWait(test, value.entered)
+	rejected := map[string]bool{}
+	for range len(contenders) - 1 {
+		receipt := meteringFinish(test, finished, 429)
+		if receipt.id == "" || rejected[receipt.id] {
+			test.Fatal("distinct mixed rejection IDs")
+		}
+		rejected[receipt.id] = true
+		rejectEvidence(test, value.governedFixture, receipt.id, "key_budget_exceeded")
+	}
+	occupied := resourceUsage(test, value.governedFixture, keyPath)
+	if occupied.Calls != 1 || occupied.Concurrency != 1 || occupied.Fee != 0 || occupied.Pending != 0 || occupied.RPM != 1 {
+		test.Fatal("mixed atomic admission", occupied)
+	}
+	// Chat reserves 200, embeddings 120; whichever won must be the only hold.
+	if occupied.Reserved != 200 && occupied.Reserved != 120 {
+		test.Fatal("mixed winner reservation", occupied)
+	}
+	if occupied.TPM != occupied.Reserved {
+		test.Fatal("mixed winner token reserve", occupied)
+	}
+	if value.hits.Load() != 1 {
+		test.Fatal("mixed rejection dispatched", value.hits.Load())
+	}
+	releaseResources(value.governedFixture)
+	winner := meteringFinish(test, finished, 200)
+	if winner.id == "" || rejected[winner.id] || value.hits.Load() != 1 {
+		test.Fatal("mixed winner identity or replay", winner.id, value.hits.Load())
+	}
+	detail := requestDetail(test, value.governedFixture, winner.id)
+	wantReserved := int64(200)
+	if detail["alias"] == "vector" {
+		wantReserved = 120
+	}
+	if occupied.Reserved != wantReserved {
+		test.Fatal("mixed winner reservation did not match its endpoint", detail["alias"], occupied.Reserved, wantReserved)
+	}
+	if usage := resourceUsage(test, value.governedFixture, keyPath); usage != (ResourceUsage{Calls: 1, RPM: 1, TPM: 7, Fee: 7}) {
+		test.Fatal("mixed competition settlement", usage)
+	}
+	if remaining := meteringRemaining(test, value.governedFixture, keyPath); remaining != "193" {
+		test.Fatal("mixed competition remaining", remaining)
+	}
+	test.Logf("VECTOR_BUDGET_MIXED contenders=5 winner_alias=%v reserved=%d accepted=1 denied=4 real_http=%t", detail["alias"], wantReserved, actual)
+}
+
+func TestEmbeddingsBudgetTimeoutInProcess(test *testing.T) {
+	test.Parallel()
+	embeddingsBudgetTimeout(test, false)
+}
+func TestEmbeddingsBudgetTimeoutActualHTTP(test *testing.T) {
+	test.Parallel()
+	embeddingsBudgetTimeout(test, true)
+}
+
+// embeddingsBudgetTimeout closes D6 for the vector endpoint: a post-admission
+// timeout keeps the unknown bound, releases the concurrency slot, refuses the
+// next call until reconciliation and then settles exactly once (AC-3.3).
+func embeddingsBudgetTimeout(test *testing.T, actual bool) {
+	value := embeddingsInstallation(test, actual, func(fixture *embeddingsFixture) http.Handler {
+		return vectorUpstream(test, staticMode(0), knownUsage)
+	})
+	tenantPath := "tenants/" + value.tenant
+	keyPath := tenantPath + "/keys/" + value.embeddingsKeyID
+	if status, _ := value.admin.call("PUT", keyPath+"/limits", ResourceLimits{Revision: 1, Hard: true, Budget: ptrInt64(127), TPM: ptrInt64(10000)}, ""); status != 200 {
+		test.Fatal("timeout key budget", status)
+	}
+	value.block, value.entered = make(chan struct{}), make(chan struct{}, 1)
+	defer releaseResources(value.governedFixture)
+	value.server.Config.TotalTimeout = 2 * time.Second
+	status, _, id := value.embed(embeddingsBody("vector timeout"), "")
+	if status != 504 || id == "" || value.hits.Load() != 1 {
+		test.Fatal("vector timeout receipt", status, value.hits.Load())
+	}
+	detail := requestDetail(test, value.governedFixture, id)
+	if detail["state"] != "timeout" || detail["error_code"] != "request_timeout" || len(detail["attempts"].([]any)) != 1 {
+		test.Fatal("vector timeout evidence", detail["state"], detail["error_code"])
+	}
+	if usage := resourceUsage(test, value.governedFixture, keyPath); usage != (ResourceUsage{Calls: 1, RPM: 1, TPM: 48, Reserved: 48, Pending: 1}) {
+		test.Fatal("vector timeout unknown hold", usage)
+	}
+	if remaining := meteringRemaining(test, value.governedFixture, keyPath); remaining != "79" {
+		test.Fatal("vector timeout remaining", remaining)
+	}
+	vectorReject(test, value, embeddingsBody("vector timeout competitor"), "key_budget_exceeded")
+	reconciliation := map[string]any{"input_tokens": 7, "output_tokens": 0, "reason": "controlled receipt", "evidence": "controlled test only, not supplier evidence", "expected_revision": 1}
+	path := "workspace/requests/" + id + "/reconciliations/1"
+	for range 2 {
+		if status, _ := value.admin.call("POST", path, reconciliation, "vector-timeout-reconcile"); status != 200 {
+			test.Fatal("vector timeout reconciliation/replay", status)
+		}
+	}
+	if usage := resourceUsage(test, value.governedFixture, keyPath); usage != (ResourceUsage{Calls: 1, RPM: 1, TPM: 7, Fee: 7}) {
+		test.Fatal("vector timeout reconciliation settlement", usage)
+	}
+	if remaining := meteringRemaining(test, value.governedFixture, keyPath); remaining != "120" {
+		test.Fatal("vector timeout reconciliation remaining", remaining)
+	}
+	releaseResources(value.governedFixture)
+	if status, _, _ := value.embed(embeddingsBody("vector timeout recovered"), ""); status != 200 {
+		test.Fatal("vector timeout re-admission", status)
+	}
+	if usage := resourceUsage(test, value.governedFixture, keyPath); usage != (ResourceUsage{Calls: 2, RPM: 2, TPM: 14, Fee: 14}) {
+		test.Fatal("vector timeout settled usage", usage)
+	}
+	test.Logf("VECTOR_BUDGET_TIMEOUT status=504 state=timeout attempts=1 reserved=48 remaining=79 reconciled_remaining=120 real_http=%t", actual)
 }

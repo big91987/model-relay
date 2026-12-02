@@ -1,0 +1,73 @@
+# Host fixed-node regression receipt excerpt (tests node, execution 9)
+# source: test-results/verification/20261202T035749Z-640987196/verify.log
+# state.json: exit_code=0 gate_exit=0 source_unchanged=true candidate_unchanged=true
+# head=2be9169cca0eff71b9edb748eb74f0b1c237885f working_tree_sha256=9c607042d27ed5bd241fef95fad945a0d1927b45fa5fcd99b52e0aa24f0b5266
+# log_sha256=75f236e2f84760f3a83bec87d6ca71a656363d7fd7a9aa07644ad09dead80e00 log_bytes=1018041
+# selection: core(make format-check/vet/build) + go-relay(go test -race ./internal/relay -parallel=4)
+# listener-unavailable lines: 0; --- FAIL lines: 0; total --- PASS lines: 213
+
+## Key accepted tests
+--- PASS: TestConsoleRealProcessCrashRecovery (5.20s)
+--- PASS: TestConsoleRealProcessEmbeddingsRecovery (5.13s)
+--- PASS: TestConsoleRealProcessMixedRecovery (5.08s)
+--- PASS: TestConsoleUnsettledAdmissionRecovery (3.78s)
+--- PASS: TestEmbeddingsBudgetCompetitionActualHTTP (2.71s)
+--- PASS: TestMeteringBudgetFailoverActualHTTP (2.98s)
+--- PASS: TestMeteringBudgetFailoverInProcess (3.33s)
+--- PASS: TestMeteringBudgetKeyIsolationActualHTTP (3.61s)
+--- PASS: TestMeteringBudgetKeyIsolationInProcess (3.67s)
+--- PASS: TestMeteringBudgetChatCompetitionInProcess (7.29s)
+--- PASS: TestMeteringBudgetInFlightActualHTTP (7.43s)
+--- PASS: TestMeteringBudgetInFlightInProcess (7.31s)
+--- PASS: TestMeteringBudgetChatCompetitionActualHTTP (7.29s)
+--- PASS: TestMeteringBoundViolationActualHTTP (3.47s)
+--- PASS: TestMeteringBudgetTerminalInProcess (14.78s)
+--- PASS: TestEmbeddingsBudgetMixedCompetitionActualHTTP (3.22s)
+--- PASS: TestMeteringBoundViolationInProcess (3.22s)
+--- PASS: TestEmbeddingsBudgetCompetitionInProcess (3.22s)
+--- PASS: TestEmbeddingsBudgetTimeoutActualHTTP (5.33s)
+--- PASS: TestEmbeddingsBudgetMixedCompetitionInProcess (3.10s)
+--- PASS: TestEmbeddingsBudgetTimeoutInProcess (5.12s)
+--- PASS: TestMeteringBudgetTerminalActualHTTP (14.54s)
+
+## Subtest results
+    --- PASS: TestMeteringBudgetChatCompetitionInProcess/ordinary (3.65s)
+    --- PASS: TestMeteringBudgetChatCompetitionInProcess/stream (3.64s)
+    --- PASS: TestMeteringBudgetInFlightActualHTTP/key_scope (3.75s)
+    --- PASS: TestMeteringBudgetInFlightActualHTTP/tenant_scope (3.68s)
+    --- PASS: TestMeteringBudgetInFlightInProcess/key_scope (3.63s)
+    --- PASS: TestMeteringBudgetInFlightInProcess/tenant_scope (3.68s)
+    --- PASS: TestMeteringBudgetChatCompetitionActualHTTP/ordinary (3.65s)
+    --- PASS: TestMeteringBudgetChatCompetitionActualHTTP/stream (3.64s)
+    --- PASS: TestMeteringBudgetTerminalInProcess/ordinary_cancel (3.30s)
+    --- PASS: TestMeteringBudgetTerminalInProcess/stream_timeout (5.19s)
+    --- PASS: TestMeteringBudgetTerminalInProcess/stream_eof_after_first_byte (3.10s)
+    --- PASS: TestMeteringBudgetTerminalInProcess/stream_error_after_first_byte (3.18s)
+    --- PASS: TestMeteringBudgetTerminalActualHTTP/ordinary_cancel (3.25s)
+    --- PASS: TestMeteringBudgetTerminalActualHTTP/stream_timeout (5.19s)
+    --- PASS: TestMeteringBudgetTerminalActualHTTP/stream_eof_after_first_byte (3.11s)
+    --- PASS: TestMeteringBudgetTerminalActualHTTP/stream_error_after_first_byte (2.99s)
+
+## Acceptance evidence lines (real_http=true only)
+    embeddings_test.go:1540: VECTOR_BUDGET_COMPETITION contenders=5 accepted=1 denied=4 dispatch=1 settled_fee=7 real_http=true
+    embeddings_test.go:1635: VECTOR_BUDGET_MIXED contenders=5 winner_alias=vector reserved=120 accepted=1 denied=4 real_http=true
+    embeddings_test.go:1697: VECTOR_BUDGET_TIMEOUT status=504 state=timeout attempts=1 reserved=48 remaining=79 reconciled_remaining=120 real_http=true
+    metering_regression_test.go:1026: METERING_BUDGET_INFLIGHT scope=tenant key_unbounded=true reserved=200 remaining_in_flight=7 denied=tenant_budget_exceeded real_http=true
+    metering_regression_test.go:1101: METERING_BUDGET_COMPETITION kind=ordinary contenders=5 accepted=1 denied=4 dispatch=1 settled_fee=7 real_http=true
+    metering_regression_test.go:1101: METERING_BUDGET_COMPETITION kind=stream contenders=5 accepted=1 denied=4 dispatch=1 settled_fee=7 real_http=true
+    metering_regression_test.go:1192: METERING_BUDGET_KEY_ISOLATION bounded_in_flight=1 sibling_in_flight=2 rejected_consumed=0 real_http=true
+    metering_regression_test.go:1279: METERING_BUDGET_TERMINAL kind=ordinary_cancel state=canceled reserved_until_reconcile=200 replays=1 real_http=true
+    metering_regression_test.go:1344: METERING_BUDGET_TERMINAL kind=stream_eof_after_first_byte status=200 state=stream_interrupted code=upstream_protocol_error attempts=1 concurrency_released=true real_http=true
+    metering_regression_test.go:1344: METERING_BUDGET_TERMINAL kind=stream_error_after_first_byte status=200 state=stream_interrupted code=upstream_protocol_error attempts=1 concurrency_released=true real_http=true
+    metering_regression_test.go:1344: METERING_BUDGET_TERMINAL kind=stream_timeout status=504 state=timeout code=request_timeout attempts=1 concurrency_released=true real_http=true
+    metering_regression_test.go:1429: METERING_BUDGET_FAILOVER attempts=2 first_unknown_hold=200 second_fee=7 reconciled_fee=14 remaining=400 real_http=true
+    metering_regression_test.go:569: METERING_BOUND violated_output=101 configured_output=100 next_request_dispatch_delta=0 client_max_tokens_not_trusted=true real_http=true
+    metering_regression_test.go:980: METERING_BUDGET_INFLIGHT scope=key reserved=200 remaining_in_flight=7 denied=key_budget_exceeded reanimated=true real_http=true
+
+## Only skip in package (pre-existing isolated-worker pattern)
+    console_clock_recovery_test.go:156: isolated recovery subprocess only
+--- SKIP: TestConsoleClockRecoveryWorker (0.00s)
+
+## Package result
+PASS
+ok  	model-relay/internal/relay	537.990s

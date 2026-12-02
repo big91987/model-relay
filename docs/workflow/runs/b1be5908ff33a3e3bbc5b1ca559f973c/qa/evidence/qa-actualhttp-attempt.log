@@ -1,0 +1,83 @@
+=== RUN   TestEmbeddingsBudgetCompetitionActualHTTP
+=== PAUSE TestEmbeddingsBudgetCompetitionActualHTTP
+=== RUN   TestEmbeddingsBudgetMixedCompetitionActualHTTP
+=== PAUSE TestEmbeddingsBudgetMixedCompetitionActualHTTP
+=== RUN   TestEmbeddingsBudgetTimeoutActualHTTP
+=== PAUSE TestEmbeddingsBudgetTimeoutActualHTTP
+=== RUN   TestMeteringBoundViolationActualHTTP
+=== PAUSE TestMeteringBoundViolationActualHTTP
+=== RUN   TestMeteringBudgetInFlightActualHTTP
+=== PAUSE TestMeteringBudgetInFlightActualHTTP
+=== RUN   TestMeteringBudgetChatCompetitionActualHTTP
+=== PAUSE TestMeteringBudgetChatCompetitionActualHTTP
+=== RUN   TestMeteringBudgetKeyIsolationActualHTTP
+=== PAUSE TestMeteringBudgetKeyIsolationActualHTTP
+=== RUN   TestMeteringBudgetTerminalActualHTTP
+=== PAUSE TestMeteringBudgetTerminalActualHTTP
+=== RUN   TestMeteringBudgetFailoverActualHTTP
+=== PAUSE TestMeteringBudgetFailoverActualHTTP
+=== CONT  TestEmbeddingsBudgetCompetitionActualHTTP
+=== CONT  TestMeteringBudgetChatCompetitionActualHTTP
+=== RUN   TestMeteringBudgetChatCompetitionActualHTTP/ordinary
+=== NAME  TestEmbeddingsBudgetCompetitionActualHTTP
+    embeddings_test.go:1491: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+=== NAME  TestMeteringBudgetChatCompetitionActualHTTP/ordinary
+    metering_regression_test.go:1049: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+=== CONT  TestEmbeddingsBudgetTimeoutActualHTTP
+--- FAIL: TestEmbeddingsBudgetCompetitionActualHTTP (1.34s)
+=== RUN   TestMeteringBudgetChatCompetitionActualHTTP/stream
+=== NAME  TestEmbeddingsBudgetTimeoutActualHTTP
+    embeddings_test.go:1651: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+--- FAIL: TestEmbeddingsBudgetTimeoutActualHTTP (1.28s)
+=== CONT  TestMeteringBoundViolationActualHTTP
+=== NAME  TestMeteringBudgetChatCompetitionActualHTTP/stream
+    metering_regression_test.go:1049: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+--- FAIL: TestMeteringBudgetChatCompetitionActualHTTP (2.63s)
+    --- FAIL: TestMeteringBudgetChatCompetitionActualHTTP/ordinary (1.34s)
+    --- FAIL: TestMeteringBudgetChatCompetitionActualHTTP/stream (1.29s)
+=== CONT  TestMeteringBudgetInFlightActualHTTP
+=== RUN   TestMeteringBudgetInFlightActualHTTP/key_scope
+=== NAME  TestMeteringBoundViolationActualHTTP
+    metering_regression_test.go:556: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+--- FAIL: TestMeteringBoundViolationActualHTTP (1.27s)
+=== CONT  TestMeteringBudgetTerminalActualHTTP
+=== RUN   TestMeteringBudgetTerminalActualHTTP/ordinary_cancel
+=== NAME  TestMeteringBudgetInFlightActualHTTP/key_scope
+    metering_regression_test.go:934: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+=== RUN   TestMeteringBudgetInFlightActualHTTP/tenant_scope
+=== NAME  TestMeteringBudgetTerminalActualHTTP/ordinary_cancel
+    metering_regression_test.go:1210: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+=== RUN   TestMeteringBudgetTerminalActualHTTP/stream_timeout
+=== NAME  TestMeteringBudgetInFlightActualHTTP/tenant_scope
+    metering_regression_test.go:983: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+=== CONT  TestMeteringBudgetFailoverActualHTTP
+--- FAIL: TestMeteringBudgetInFlightActualHTTP (2.56s)
+    --- FAIL: TestMeteringBudgetInFlightActualHTTP/key_scope (1.28s)
+    --- FAIL: TestMeteringBudgetInFlightActualHTTP/tenant_scope (1.29s)
+=== NAME  TestMeteringBudgetTerminalActualHTTP/stream_timeout
+    metering_regression_test.go:1294: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+=== RUN   TestMeteringBudgetTerminalActualHTTP/stream_eof_after_first_byte
+=== NAME  TestMeteringBudgetFailoverActualHTTP
+    metering_regression_test.go:1363: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+--- FAIL: TestMeteringBudgetFailoverActualHTTP (1.26s)
+=== CONT  TestEmbeddingsBudgetMixedCompetitionActualHTTP
+=== NAME  TestMeteringBudgetTerminalActualHTTP/stream_eof_after_first_byte
+    metering_regression_test.go:1294: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+=== RUN   TestMeteringBudgetTerminalActualHTTP/stream_error_after_first_byte
+=== NAME  TestEmbeddingsBudgetMixedCompetitionActualHTTP
+    embeddings_test.go:1556: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+--- FAIL: TestEmbeddingsBudgetMixedCompetitionActualHTTP (1.27s)
+=== CONT  TestMeteringBudgetKeyIsolationActualHTTP
+=== NAME  TestMeteringBudgetTerminalActualHTTP/stream_error_after_first_byte
+    metering_regression_test.go:1294: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+--- FAIL: TestMeteringBudgetTerminalActualHTTP (5.11s)
+    --- FAIL: TestMeteringBudgetTerminalActualHTTP/ordinary_cancel (1.28s)
+    --- FAIL: TestMeteringBudgetTerminalActualHTTP/stream_timeout (1.26s)
+    --- FAIL: TestMeteringBudgetTerminalActualHTTP/stream_eof_after_first_byte (1.27s)
+    --- FAIL: TestMeteringBudgetTerminalActualHTTP/stream_error_after_first_byte (1.29s)
+=== NAME  TestMeteringBudgetKeyIsolationActualHTTP
+    metering_regression_test.go:1119: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+--- FAIL: TestMeteringBudgetKeyIsolationActualHTTP (1.28s)
+FAIL
+FAIL	model-relay/internal/relay	9.498s
+FAIL
