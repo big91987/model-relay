@@ -1,0 +1,415 @@
+{
+  "gate_timeout_ms": 0,
+  "gate_started_utc": "2026-12-02T19:14:48.071468Z",
+  "gate_finished_utc": "2026-12-02T19:27:08.059121Z",
+  "gate_cancelled": false,
+  "started_utc": "2026-12-02T19:14:37.836554Z",
+  "finished_utc": "2026-12-02T19:27:11.267473Z",
+  "command": "make verify-change -\u003e isolated change selection",
+  "isolation": "new private candidate; git history read-only",
+  "node_modules_before": false,
+  "clean_start_measured": true,
+  "npm_cache_before": false,
+  "node_modules_after": true,
+  "npm_cache_after": true,
+  "source_unchanged": true,
+  "candidate_unchanged": true,
+  "NODE_PATH": "unset",
+  "manual_preinstall": "none",
+  "source_before": {
+    "files": 256,
+    "go": "go1.27.4",
+    "head": "7c0e0b970f1860367d393465df2ce32c395446df",
+    "scope": "product + tests + build locks + project contracts + historical/current acceptance/design + Trellis specs + React sources; excludes console build output, dependencies and runtime material to avoid self-reference",
+    "working_tree_sha256": "f0bccf8dbec6ab78689fbdcf42d2342c499c1d3f04d807619bbdad313d211360"
+  },
+  "source_after": {
+    "files": 256,
+    "go": "go1.27.4",
+    "head": "7c0e0b970f1860367d393465df2ce32c395446df",
+    "scope": "product + tests + build locks + project contracts + historical/current acceptance/design + Trellis specs + React sources; excludes console build output, dependencies and runtime material to avoid self-reference",
+    "working_tree_sha256": "f0bccf8dbec6ab78689fbdcf42d2342c499c1d3f04d807619bbdad313d211360"
+  },
+  "versions": {
+    "go": "go version go1.27.4 darwin/arm64",
+    "node": "v26.13.0",
+    "npm": "11.20.0"
+  },
+  "dependency_receipt": "playwright=1.59.1; resolution=candidate/node_modules\nplaywright-core=1.59.1; resolution=candidate/node_modules\nreact=19.3.1; resolution=candidate/node_modules\nreact-dom=19.3.1; resolution=candidate/node_modules\nvite=7.3.8; resolution=candidate/node_modules\ntypescript=5.9.3; resolution=candidate/node_modules\nesbuild=0.28.2; rollup=4.68.8; platform binaries=candidate/node_modules\nchromium=Google Chrome for Testing 147.0.7727.15",
+  "gate_exit": 0,
+  "exit_code": 0,
+  "log_sha256": "5c976bb7b2b12ac8938dcd2044749fd62b18d0ccbe99344507418a0e218736b1",
+  "log_bytes": 1089043,
+  "cleanup": "not_started; candidate_removed",
+  "auxiliary_commands": [
+    {
+      "stage": "change-head",
+      "exit": 0,
+      "cancelled": false,
+      "owned_group_absent": true,
+      "started_utc": "2026-12-02T19:14:37.83787Z",
+      "budget_ms": 119999,
+      "execute_ms": 12,
+      "group_check_ms": 0
+    },
+    {
+      "stage": "change-diff",
+      "exit": 0,
+      "cancelled": false,
+      "owned_group_absent": true,
+      "started_utc": "2026-12-02T19:14:37.850078Z",
+      "budget_ms": 119999,
+      "execute_ms": 21,
+      "group_check_ms": 0
+    },
+    {
+      "stage": "change-untracked",
+      "exit": 0,
+      "cancelled": false,
+      "owned_group_absent": true,
+      "started_utc": "2026-12-02T19:14:37.871514Z",
+      "budget_ms": 119999,
+      "execute_ms": 26,
+      "group_check_ms": 0
+    },
+    {
+      "stage": "source-inventory",
+      "exit": 0,
+      "cancelled": false,
+      "owned_group_absent": true,
+      "started_utc": "2026-12-02T19:14:37.902807Z",
+      "budget_ms": 119999,
+      "execute_ms": 24,
+      "group_check_ms": 0
+    },
+    {
+      "stage": "git-directory",
+      "exit": 0,
+      "cancelled": false,
+      "owned_group_absent": true,
+      "started_utc": "2026-12-02T19:14:44.921844Z",
+      "budget_ms": 119999,
+      "execute_ms": 12,
+      "group_check_ms": 0
+    },
+    {
+      "stage": "source-evidence",
+      "exit": 0,
+      "cancelled": false,
+      "owned_group_absent": true,
+      "started_utc": "2026-12-02T19:14:44.934482Z",
+      "budget_ms": 119999,
+      "execute_ms": 2897,
+      "group_check_ms": 0
+    },
+    {
+      "stage": "source-evidence",
+      "exit": 0,
+      "cancelled": false,
+      "owned_group_absent": true,
+      "started_utc": "2026-12-02T19:14:47.832583Z",
+      "budget_ms": 119999,
+      "execute_ms": 97,
+      "group_check_ms": 0
+    },
+    {
+      "stage": "prerequisite-go",
+      "exit": 0,
+      "cancelled": false,
+      "owned_group_absent": true,
+      "started_utc": "2026-12-02T19:14:47.930091Z",
+      "budget_ms": 119999,
+      "execute_ms": 6,
+      "group_check_ms": 0
+    },
+    {
+      "stage": "prerequisite-node",
+      "exit": 0,
+      "cancelled": false,
+      "owned_group_absent": true,
+      "started_utc": "2026-12-02T19:14:47.936481Z",
+      "budget_ms": 119999,
+      "execute_ms": 43,
+      "group_check_ms": 0
+    },
+    {
+      "stage": "prerequisite-npm",
+      "exit": 0,
+      "cancelled": false,
+      "owned_group_absent": true,
+      "started_utc": "2026-12-02T19:14:47.979751Z",
+      "budget_ms": 119999,
+      "execute_ms": 91,
+      "group_check_ms": 0
+    },
+    {
+      "stage": "verification-deps",
+      "exit": 0,
+      "cancelled": false,
+      "owned_group_absent": true,
+      "started_utc": "2026-12-02T19:14:48.071553Z",
+      "budget_ms": 599999,
+      "execute_ms": 7816,
+      "group_check_ms": 0
+    },
+    {
+      "stage": "full-quick: make verify-quick-gates",
+      "exit": 0,
+      "cancelled": false,
+      "owned_group_absent": true,
+      "started_utc": "2026-12-02T19:14:55.888625Z",
+      "budget_ms": 1499999,
+      "execute_ms": 222899,
+      "group_check_ms": 0
+    },
+    {
+      "stage": "go-relay: go test -race -count=1 -v -timeout=0 ./internal/relay -parallel=4",
+      "exit": 0,
+      "cancelled": false,
+      "owned_group_absent": true,
+      "started_utc": "2026-12-02T19:18:38.792444Z",
+      "budget_ms": 0,
+      "uncapped": true,
+      "execute_ms": 509278,
+      "group_check_ms": 0
+    },
+    {
+      "stage": "source-evidence",
+      "exit": 0,
+      "cancelled": false,
+      "owned_group_absent": true,
+      "started_utc": "2026-12-02T19:27:08.059159Z",
+      "budget_ms": 119999,
+      "execute_ms": 1111,
+      "group_check_ms": 0
+    },
+    {
+      "stage": "source-evidence",
+      "exit": 0,
+      "cancelled": false,
+      "owned_group_absent": true,
+      "started_utc": "2026-12-02T19:27:09.170467Z",
+      "budget_ms": 119999,
+      "execute_ms": 147,
+      "group_check_ms": 0
+    },
+    {
+      "stage": "dependency-probe",
+      "exit": 0,
+      "cancelled": false,
+      "owned_group_absent": true,
+      "started_utc": "2026-12-02T19:27:09.317587Z",
+      "budget_ms": 119999,
+      "execute_ms": 471,
+      "group_check_ms": 0
+    }
+  ],
+  "change": {
+    "base": {
+      "requested": "7c0e0b970f1860367d393465df2ce32c395446df",
+      "source": "HARNESS_BASE_COMMIT",
+      "resolved": "7c0e0b970f1860367d393465df2ce32c395446df"
+    },
+    "candidate": {
+      "head": "7c0e0b970f1860367d393465df2ce32c395446df",
+      "worktree_diff_sha256": "d32f39d79c0ac588d54d0d10e2ad31f85b8baab869266c368e55adc1d16127f8",
+      "changed_files": [
+        {
+          "path": "docs/engineering/console-architecture.md",
+          "status": "M"
+        },
+        {
+          "path": "docs/workflow/runs/32c3da0cad76b75e671219a8bf745162/design.md",
+          "status": "untracked"
+        },
+        {
+          "path": "docs/workflow/runs/32c3da0cad76b75e671219a8bf745162/development/evidence/after-playground-select-key-1280.png",
+          "status": "untracked"
+        },
+        {
+          "path": "docs/workflow/runs/32c3da0cad76b75e671219a8bf745162/development/evidence/after-playground-select-key-390.png",
+          "status": "untracked"
+        },
+        {
+          "path": "docs/workflow/runs/32c3da0cad76b75e671219a8bf745162/development/evidence/architecture-check-report.json",
+          "status": "untracked"
+        },
+        {
+          "path": "docs/workflow/runs/32c3da0cad76b75e671219a8bf745162/development/evidence/architecture-check-report.md",
+          "status": "untracked"
+        },
+        {
+          "path": "docs/workflow/runs/32c3da0cad76b75e671219a8bf745162/development/evidence/before-playground-select-key-1280.png",
+          "status": "untracked"
+        },
+        {
+          "path": "docs/workflow/runs/32c3da0cad76b75e671219a8bf745162/development/evidence/before-playground-select-key-390.png",
+          "status": "untracked"
+        },
+        {
+          "path": "docs/workflow/runs/32c3da0cad76b75e671219a8bf745162/development/implementation.md",
+          "status": "untracked"
+        },
+        {
+          "path": "docs/workflow/runs/32c3da0cad76b75e671219a8bf745162/qa/acceptance-report.md",
+          "status": "untracked"
+        },
+        {
+          "path": "docs/workflow/runs/32c3da0cad76b75e671219a8bf745162/qa/evidence/qa-browser-runs.txt",
+          "status": "untracked"
+        },
+        {
+          "path": "docs/workflow/runs/32c3da0cad76b75e671219a8bf745162/qa/evidence/qa-browser-select-key-1280.json",
+          "status": "untracked"
+        },
+        {
+          "path": "docs/workflow/runs/32c3da0cad76b75e671219a8bf745162/qa/evidence/qa-browser-select-key-1440.json",
+          "status": "untracked"
+        },
+        {
+          "path": "docs/workflow/runs/32c3da0cad76b75e671219a8bf745162/qa/evidence/qa-browser-select-key-390.json",
+          "status": "untracked"
+        },
+        {
+          "path": "docs/workflow/runs/32c3da0cad76b75e671219a8bf745162/qa/evidence/qa-go-targeted.log",
+          "status": "untracked"
+        },
+        {
+          "path": "docs/workflow/runs/32c3da0cad76b75e671219a8bf745162/qa/evidence/qa-playground-select-key-1280.png",
+          "status": "untracked"
+        },
+        {
+          "path": "docs/workflow/runs/32c3da0cad76b75e671219a8bf745162/qa/evidence/qa-playground-select-key-1440.png",
+          "status": "untracked"
+        },
+        {
+          "path": "docs/workflow/runs/32c3da0cad76b75e671219a8bf745162/qa/evidence/qa-playground-select-key-390.png",
+          "status": "untracked"
+        },
+        {
+          "path": "docs/workflow/runs/32c3da0cad76b75e671219a8bf745162/qa/evidence/qa-receipt-summary.txt",
+          "status": "untracked"
+        },
+        {
+          "path": "docs/workflow/runs/32c3da0cad76b75e671219a8bf745162/requirements.md",
+          "status": "untracked"
+        },
+        {
+          "path": "internal/relay/accounting.go",
+          "status": "M"
+        },
+        {
+          "path": "internal/relay/console_keys.go",
+          "status": "M"
+        },
+        {
+          "path": "internal/relay/console_playground.go",
+          "status": "untracked"
+        },
+        {
+          "path": "internal/relay/console_playground_test.go",
+          "status": "untracked"
+        },
+        {
+          "path": "internal/relay/identity.go",
+          "status": "M"
+        },
+        {
+          "path": "internal/relay/metering_regression_test.go",
+          "status": "M"
+        },
+        {
+          "path": "internal/relay/proxy.go",
+          "status": "M"
+        },
+        {
+          "path": "internal/relay/routing.go",
+          "status": "M"
+        },
+        {
+          "path": "internal/relay/server.go",
+          "status": "M"
+        },
+        {
+          "path": "tests/browser/console.mjs",
+          "status": "M"
+        },
+        {
+          "path": "web/src/features/playground.tsx",
+          "status": "M"
+        },
+        {
+          "path": "web/src/shared/api.ts",
+          "status": "M"
+        },
+        {
+          "path": "web/src/styles/app.css",
+          "status": "M"
+        },
+        {
+          "path": "web/tests/api.test.ts",
+          "status": "M"
+        },
+        {
+          "path": "web/tests/playground.test.tsx",
+          "status": "M"
+        },
+        {
+          "path": "workflow-output/32c3da0cad76b75e671219a8bf745162/command-12.log",
+          "status": "untracked"
+        }
+      ]
+    },
+    "rules_file": "tests/change-rules.json",
+    "rules_sha256": "7ed5a2ec1ca9647aa4b61378622e792595efcd828c6e12ecff2888a3044f67eb",
+    "selection": {
+      "status": "widened",
+      "groups": [
+        {
+          "id": "full-quick",
+          "reason": "rule 规则之外的改动 via workflow-output/32c3da0cad76b75e671219a8bf745162/command-12.log",
+          "commands": [
+            [
+              "make",
+              "verify-quick-gates"
+            ]
+          ],
+          "needs_node_deps": true,
+          "budget_ms": 1500000
+        },
+        {
+          "id": "go-relay",
+          "reason": "rule relay-go-shared via internal/relay/accounting.go (+8 more trigger paths)",
+          "commands": [
+            [
+              "go",
+              "test",
+              "-race",
+              "-count=1",
+              "-v",
+              "-timeout=0",
+              "./internal/relay",
+              "-parallel=4"
+            ]
+          ],
+          "uncapped": true,
+          "budget_ms": 0
+        }
+      ],
+      "outside_rules": [
+        "workflow-output/32c3da0cad76b75e671219a8bf745162/command-12.log"
+      ],
+      "widenings": [
+        {
+          "to": "full-quick",
+          "reason": "有规则之外的改动，运行整套快测：workflow-output/32c3da0cad76b75e671219a8bf745162/command-12.log"
+        },
+        {
+          "to": "full-quick",
+          "reason": "full quick gate already runs: node-frontend, node-react-components, browser-console-quick"
+        }
+      ],
+      "test_group_count": 2
+    }
+  }
+}

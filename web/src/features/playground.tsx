@@ -25,15 +25,50 @@ interface Round {
   errorHint: string;
 }
 
+// The selected-key path only ever reads management-safe fields: an opaque key
+// ID, display name, application, hint (already shown on the Keys page) and the
+// server-derived facts the console renders. `usable` and `chat_models` are
+// computed by the server from the same key-lifecycle and key∧tenant grant
+// predicates the gateway confirms before dispatch, so this page never
+// re-derives either rule. Digests and original secrets are not part of this
+// shape and are never requested.
+interface KeyChoice {
+  id: string;
+  name?: string;
+  application?: string;
+  hint?: string;
+  usable?: boolean;
+  chat_models?: string[];
+}
+
+type CallSource = 'manual' | 'selected';
+
 // gatewayFailure maps a gateway rejection to a readable reason plus a
 // correction hint. The 401 stays a playground-local message: the shared
 // dictionary keeps its management-session meaning for the rest of the console.
-function gatewayFailure(status: number, code: string): { text: string; hint: string } {
+// A selected-key 401 carrying a gateway request ID means the key itself is no
+// longer usable; without one the failure happened before the gateway and the
+// console session must be refreshed instead.
+function gatewayFailure(status: number, code: string, selected: boolean, requestId: string): { text: string; hint: string } {
   if (status === 401 && code === 'unauthorized') {
+    if (selected) {
+      return requestId
+        ? { text: '所选 Key 已失效，请重新选择', hint: 'Key 可能已被撤销、停用或过期；重新读取列表并选择有效 Key 后重发。' }
+        : { text: '管理会话已失效，请刷新页面后重新登录', hint: '刷新并重新登录后再试。' };
+    }
     return { text: '应用API Key 无效或已停用，请检查后重试', hint: '请就地修改 Key 后重发；已完成的对话会保留。' };
   }
+  if (selected && status === 400 && code === 'tenant_required') {
+    return { text: '请先选择租户', hint: '' };
+  }
+  if (selected && status === 403 && (code === 'invalid_csrf' || code === 'untrusted_origin')) {
+    return { text: errorMessage(code), hint: '请刷新页面后重试。' };
+  }
   if (status === 403) {
-    return { text: errorMessage(code), hint: '请改用已授权模型，或联系管理员调整授权。' };
+    return {
+      text: errorMessage(code),
+      hint: selected ? '请改用该 Key 已授权的模型、更换 Key，或联系管理员调整授权。' : '请改用已授权模型，或联系管理员调整授权。',
+    };
   }
   if (status === 429 && (code.startsWith('tenant_') || code.startsWith('key_'))) {
     return { text: errorMessage(code), hint: '请等待限额窗口后重发、调整限额或更换 Key。' };
@@ -67,6 +102,13 @@ export function PlaygroundPage() {
   const [catalogError, setCatalogError] = useState('');
   const [catalogNonce, setCatalogNonce] = useState(0);
   const [handoffHint, setHandoffHint] = useState('');
+  // 调用来源与已选 Key 只在本组件内存中：外壳以 pageKey 重挂页面，切租户、
+  // 刷新或退出都会清空，不写入任何浏览器存储。
+  const [source, setSource] = useState<CallSource>('manual');
+  const [availableKeys, setAvailableKeys] = useState<KeyChoice[] | null>(null);
+  const [selectedKeyId, setSelectedKeyId] = useState('');
+  const [keyChoicesError, setKeyChoicesError] = useState('');
+  const [keyChoicesNonce, setKeyChoicesNonce] = useState(0);
   const busyRef = useRef(false);
   const controllerRef = useRef<AbortController | null>(null);
   const roundSeq = useRef(0);
@@ -102,6 +144,54 @@ export function PlaygroundPage() {
     };
   }, []);
 
+  const role = c.role();
+  const canSelectKey = role === 'administrator' || role === 'developer';
+  const tenantActive = c.tenants.find(value => value.id === c.tenant)?.active !== false;
+
+  // 选择来源按需读取当前租户的 Key 列表；手工来源不增加请求。服务端按作用域/
+  // 角色裁剪列表，并给出该 Key 当前是否可用与其可调用的 chat 模型，页面只渲染
+  // 这些安全标识，不在本地重算生命周期或授权规则。
+  useEffect(() => {
+    if (source !== 'selected' || !c.tenant || !canSelectKey) return;
+    let alive = true;
+    setKeyChoicesError('');
+    c.collection(c.tenantPath('keys'))
+      .then(keysValue => {
+        if (!alive) return;
+        setAvailableKeys(keysValue as KeyChoice[]);
+      })
+      .catch(error => {
+        if (!alive) return;
+        setAvailableKeys(null);
+        setKeyChoicesError(error instanceof Error ? error.message : String(error));
+      });
+    return () => {
+      alive = false;
+    };
+    // tenant is fixed for the mounted page; the nonce serves manual re-reads.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [source, keyChoicesNonce, c.tenant, canSelectKey]);
+
+  const usableKeys = (availableKeys ?? []).filter(key => key.usable === true);
+  const selectedKey = usableKeys.find(key => key.id === selectedKeyId);
+  const selectedModels = selectedKey?.chat_models ?? [];
+  const modelOptions = source === 'selected' ? selectedModels : chatModels ?? [];
+
+  // 失效 Key 在重新读取后不再可选；清空选择与模型，避免带着不可用状态发送。
+  useEffect(() => {
+    if (availableKeys !== null && selectedKeyId && !usableKeys.some(key => key.id === selectedKeyId)) {
+      setSelectedKeyId('');
+      setModel('');
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [availableKeys, tenantActive]);
+
+  // 切换来源或 Key 后，当前模型不在新列表就清空，绝不静默替换。
+  useEffect(() => {
+    if (model && !modelOptions.includes(model)) setModel('');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [source, selectedKeyId, chatModels, availableKeys]);
+
   const patchRound = (id: number, patch: Partial<Round>) => {
     setRounds(current => current.map(round => (round.id === id ? { ...round, ...patch } : round)));
   };
@@ -114,10 +204,19 @@ export function PlaygroundPage() {
     const keyValue = key.trim();
     const modelValue = model;
     const text = content.trim();
+    const usingSelected = source === 'selected';
     setFormError('');
     // 本地校验不满足时不发起网关调用，也就不产生调用记录。
-    if (!keyValue) return setFormError('请先输入应用 API Key');
+    if (usingSelected) {
+      if (!c.tenant) return setFormError('请先选择租户后再选择 Key');
+      if (!canSelectKey) return setFormError('当前角色只能手工输入 Key');
+      if (!selectedKey) return setFormError('请先选择可用的 Key');
+      if (selectedModels.length === 0) return setFormError('该 Key 没有可用的 chat 模型');
+    } else if (!keyValue) {
+      return setFormError('请先输入应用 API Key');
+    }
     if (!modelValue) return setFormError('请先选择模型');
+    if (usingSelected && !selectedModels.includes(modelValue)) return setFormError('所选 Key 没有该模型的授权，请重新选择');
     if (!text) return setFormError('请输入消息');
     let temperatureValue: number | undefined;
     if (temperature.trim() !== '') {
@@ -157,16 +256,26 @@ export function PlaygroundPage() {
     const finishTime = () => Math.round(performance.now() - started);
     let requestId = '';
     try {
-      const response = await fetch('/v1/chat/completions', {
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (usingSelected) {
+        // 选择路径只携带 Key ID 与会话材料，绝不携带原 Key。
+        headers['X-CSRF-Token'] = c.csrf;
+        headers['X-Console-Key-ID'] = selectedKeyId;
+      } else {
+        headers.Authorization = `Bearer ${keyValue}`;
+      }
+      headers['Idempotency-Key'] = crypto.randomUUID();
+      const init: RequestInit = {
         method: 'POST',
         signal: controller.signal,
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${keyValue}`,
-          'Idempotency-Key': crypto.randomUUID(),
-        },
+        headers,
         body: JSON.stringify(body),
-      });
+      };
+      // 两个来源都经共享 ApiClient.stream 打开响应；features 不直接 fetch。
+      const response = await c.api.stream(
+        usingSelected ? `/admin/api/workspace/playground/chat/completions?tenant=${encodeURIComponent(c.tenant)}` : '/v1/chat/completions',
+        init,
+      );
       requestId = response.headers.get('X-Request-ID') ?? '';
       if (!response.ok) {
         let code = 'invalid_request';
@@ -176,7 +285,7 @@ export function PlaygroundPage() {
         } catch {
           // keep the generic code
         }
-        const failure = gatewayFailure(response.status, code);
+        const failure = gatewayFailure(response.status, code, usingSelected, requestId);
         patchRound(roundId, { status: 'failed', requestId, durationMs: finishTime(), errorText: failure.text, errorHint: failure.hint });
         return;
       }
@@ -279,6 +388,10 @@ export function PlaygroundPage() {
   };
 
   const latestRequestId = rounds.reduce((id, round) => round.requestId || id, '');
+  const sourceSummary =
+    source === 'manual'
+      ? '本次调用来源：手工输入的应用 API Key'
+      : `本次调用来源：${selectedKey ? `已选 Key「${selectedKey.name ?? selectedKey.id} · ${selectedKey.hint ?? ''}」` : '选择已有 Key'}`;
 
   // 导出使用点击瞬间的 rounds 快照，不读写发送状态、会话配置或后续流式增量。
   // 失败只提示并保留会话，用户可以继续对话并再次导出。
@@ -305,11 +418,70 @@ export function PlaygroundPage() {
           void send(message);
         }}
       >
+        <fieldset className="choice-picker" role="radiogroup" aria-label="调用来源">
+          <legend>调用来源</legend>
+          <label className="choice-option">
+            <input type="radio" name="call-source" value="manual" checked={source === 'manual'} onChange={() => setSource('manual')} />
+            手工输入 Key
+          </label>
+          <label className="choice-option">
+            <input type="radio" name="call-source" value="selected" checked={source === 'selected'} disabled={!canSelectKey} onChange={() => setSource('selected')} />
+            选择已有 Key
+          </label>
+        </fieldset>
+        <small id="call-source-summary">{sourceSummary}</small>
+        {!canSelectKey ? <small>当前角色只能手工输入 Key。</small> : null}
         <label htmlFor="call-key">应用API Key（不会保存）</label>
-        <input id="call-key" type="password" className="secret" autoComplete="off" required value={key} onChange={event => setKey(event.target.value)} />
+        <input
+          id="call-key"
+          type="password"
+          className="secret"
+          autoComplete="off"
+          disabled={source === 'selected'}
+          value={key}
+          onChange={event => setKey(event.target.value)}
+        />
+        <label htmlFor="call-key-select">已有 Key</label>
+        <select
+          id="call-key-select"
+          disabled={source !== 'selected' || !c.tenant || !canSelectKey}
+          value={selectedKeyId}
+          onChange={event => setSelectedKeyId(event.target.value)}
+        >
+          <option value="">
+            {source !== 'selected'
+              ? '仅在「选择已有 Key」时可用'
+              : !canSelectKey
+                ? '当前角色只能手工输入 Key'
+                : !c.tenant
+                  ? '请先选择租户'
+                  : keyChoicesError
+                    ? '读取失败，请重试'
+                    : availableKeys === null
+                      ? '正在读取 Key…'
+                      : '请选择 Key'}
+          </option>
+          {source === 'selected'
+            ? usableKeys.map(choice => {
+                const count = choice.chat_models?.length ?? 0;
+                return (
+                  <option key={choice.id} value={choice.id} disabled={count === 0}>
+                    {`${choice.name ?? choice.id} · ${choice.application ?? ''} · ${choice.hint ?? ''} · ${count === 0 ? '无可用 chat 模型' : `${count} 个可用 chat 模型`}`}
+                  </option>
+                );
+              })
+            : null}
+        </select>
         <label htmlFor="call-model">公共模型名</label>
         <select id="call-model" required value={model} onChange={event => setModel(event.target.value)}>
-          {chatModels === null ? (
+          {source === 'selected' ? (
+            <>
+              <option value="">{!selectedKey ? '请先选择 Key' : selectedModels.length === 0 ? '该 Key 没有可用的 chat 模型' : '请选择模型'}</option>
+              {selectedModels.map(alias => (
+                <option key={alias} value={alias}>{alias}</option>
+              ))}
+            </>
+          ) : chatModels === null ? (
             catalogError ? <option value="">目录读取失败</option> : <option value="">正在读取模型目录…</option>
           ) : (
             <>
@@ -320,8 +492,27 @@ export function PlaygroundPage() {
             </>
           )}
         </select>
-        <small>{catalogError ? `读取模型目录失败：${catalogError}` : handoffHint || '仅显示当前范围目录中启用的 chat 模型。'}</small>
-        {catalogError ? <button type="button" onClick={() => setCatalogNonce(value => value + 1)}>重新读取目录</button> : null}
+        <small>
+          {source === 'selected'
+            ? keyChoicesError
+              ? `读取 Key 与模型失败：${keyChoicesError}`
+              : !c.tenant
+                ? '请先选择租户后再选择 Key。'
+                : !canSelectKey
+                  ? '当前角色只能手工输入 Key。'
+                  : !tenantActive
+                    ? '当前租户已暂停，无法发起调用。'
+                    : selectedKey
+                      ? `该 Key 可用 chat 模型：${selectedModels.length ? selectedModels.join('、') : '无'}`
+                      : '选择 Key 后仅列出其已授权的 chat 模型。'
+            : catalogError
+              ? `读取模型目录失败：${catalogError}`
+              : handoffHint || '仅显示当前范围目录中启用的 chat 模型。'}
+        </small>
+        {source === 'selected' && c.tenant && canSelectKey ? (
+          <button type="button" onClick={() => setKeyChoicesNonce(value => value + 1)}>重新读取 Key 与模型</button>
+        ) : null}
+        {source !== 'selected' && catalogError ? <button type="button" onClick={() => setCatalogNonce(value => value + 1)}>重新读取目录</button> : null}
         <label htmlFor="call-system">系统提示词（可留空）</label>
         <textarea id="call-system" data-sensitive="true" value={system} onChange={event => setSystem(event.target.value)} />
         <label htmlFor="call-message">消息</label>

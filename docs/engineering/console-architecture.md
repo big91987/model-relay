@@ -34,7 +34,7 @@ make console-test     tests/errorcodes → tsc --noEmit → vitest run
 | `console-features` | `web/src/features/**` | `console-shared` | 十一页业务 UI、页面内状态、业务 API 调用与清理 |
 | `console-build` | `web/vite.config.ts`、`web/scripts/**` | 无 | 构建、资产清单、源码摘要 |
 
-任何页面不得直接 `fetch`，统一走 `ApiClient`；`shared` 不得引用 `app`/`features`；`app` 只做组装。
+任何页面不得直接 `fetch`，统一走 `ApiClient`；`shared` 不得引用 `app`/`features`；`app` 只做组装。调用测试页的两个网关来源也遵守这条规则：流式读取、逐帧渲染与本地中止经 `ApiClient.stream` 打开响应（`shared/api.ts` 的共享传输方法），不直接调用 `fetch`，也不走 `request()` 的 JSON 包装。
 
 ## 4. 路由、会话与失效链
 
@@ -88,6 +88,18 @@ make console-test     tests/errorcodes → tsc --noEmit → vitest run
 - 身份未知组始终存在并固定排最后，`unknown_identity` 复用 `totals` 的字段集合，即使表内 25 项分页不可见也能解释其金额；其计数与金额已计入 `totals`。
 - 组与 `totals` 由同一次逐请求扫描（`ledger_export.go` 的 `scanRequestLedger`）、同一 `feeStatus` 分类累计并逐项对账；不一致时返回 `503 storage_unavailable`，不发布部分分组。当前身份状态由 `model_identity.go` 每身份读取一次，账本与用量读取不 join `models`。`model` 筛选仍是请求时公共别名的精确等值。
 - 传输归属：分组与合计由 `usage_report.go` 的单一能力调用 `requestLedgerUsage` 在同一事务快照内、从同一批扫描行累计，relay 适配器只序列化；前端 `web/src/features/usage.tsx` 只渲染服务端分组与合计，金额用共享 `money()`（BigInt，6 位小数）展示，不做客户端求和。
+
+### 7.3 调用测试页选择已有 Key 的网关入口
+
+`POST /admin/api/workspace/playground/chat/completions?tenant=<tenant_id>` 是调用测试页「选择已有 Key」的唯一调用入口，响应包与公共网关一致（`X-Request-ID`、SSE 帧、`{"error":{"code",...},"request_id"}`）。
+
+- **认证材料**：现有 `mr_session` HttpOnly Cookie、写请求 `Origin` 与 `X-CSRF-Token`；`X-Console-Key-ID` 只携带 Key ID（非秘密，不是摘要）。该路由不读取 `Authorization`，因此浏览器不接触、不传输原 Key；公共 `/v1/*` 路由忽略 `X-Console-Key-ID`，不存在用该头绕过 Bearer 的路径。
+- **前置失败不产生网关记录**：方法不符 `405 method_not_allowed`；无会话 `401 unauthorized`（无 `X-Request-ID`）；缺/非法 CSRF 或来源 `403 invalid_csrf`/`untrusted_origin`；未指定租户 `400 tenant_required`；`X-Console-Key-ID` 缺失或格式非法 `400 invalid_request`。
+- **身份归属**：网关身份 seam（`proxy.go` 的 `gatewayIdentity`/`gatewayIdentityFor`）是唯一组装点：它决定 `key_id` 的归属（作用域外的 Key 留空，已知但不可用的 Key 保留归属）并统一接线 Start 前 `Refresh` 与受理事务内 `Confirm`。两个入口只实现 `gatewayResolver`——Bearer 入口用 `bearerIdentity`（凭据摘要），控制台入口用 `playgroundIdentity`（会话 + Key ID）；`console_playground.go` 是入口适配器，不重复组装身份或复核链路。Key 可用性规则（`enabled`/未撤销/未过期/存在未 retired 且未过期的代际）由 `console_keys.go` 的 `keyAccess`/`loadKeyAccess` 单一持有，Bearer `generationIdentity` 与控制台入口共用同一次判定。
+- **身份复核**：入口 seam 把 `gatewayIdentity` 装入请求上下文；共享生命周期每次尝试前经 `refreshGatewayIdentity(request)` 复核，调用形状与公共路由原有的 `appID(request)` 一致，路由循环不再接收注入的鉴权回调。服务端按 Key ID 在受理事务内复核租户归属、Key 生命周期与调用者在该租户为管理员或被指派的开发者。Key 不在本租户与不存在同样返回 `401`，拒绝记录不写入该 Key 的 `key_id`，不泄露其他租户信息。管理员会话不扩大所选 Key 的模型、额度、限流或日志归属。
+- **生命周期**：撤销、停用、过期、角色/诊断指派变更在下一次调用立即生效；轮换按既有规则保持同一 Key ID 可用；租户暂停沿用 `403 tenant_paused`。
+- **复用而非旁路**：请求白名单、能力检查、模型与租户授权、`admit` 受理、Key/租户两级限额、幂等、请求记录、SSE、取消、尝试与结算全部复用公共网关实现；上游只使用既有上游凭据，不转发 Cookie、CSRF 或 `X-Console-Key-ID`。
+- **前端**：`web/src/features/playground.tsx` 读取现有只读 `GET /admin/api/tenants/{tenant}/keys`（服务端已按角色裁剪）。Key 列表额外返回两个服务端派生字段：`usable`（当前是否可用，取 `keyAccess.usable` 与租户 active 的同一判定）与 `chat_models`（该 Key 可调用的 chat 模型：`models.enabled && kind='chat'` 且同时被租户与 Key 授权，使用与 `authorizeModel`/受理事务相同的授权 join）。页面只按这两个字段渲染 Key 选项与模型下拉，不在浏览器重算 Key 生命周期或模型授权；`chat_models`/`usable` 都是管理安全字段，不含摘要或原 Key。两个来源的网关调用都经共享 `ApiClient.stream` 打开响应（不直接 `fetch`，见 §3）。页面不请求或展示摘要/原 Key；来源与所选 Key 只存组件内存，不写 URL、`localStorage`、`sessionStorage` 或 Cookie。手工输入 Key 的默认路径、一次性展示与「显式用于调用测试」交接保持不变。
 
 ## 8. 主题契约
 

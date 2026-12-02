@@ -180,7 +180,7 @@ func (server *Server) beginAttempt(ctx context.Context, request *http.Request, r
 	if server.degraded.Load() {
 		return nil, nil, "storage_unavailable"
 	}
-	if _, ok := server.appID(request); !ok {
+	if _, ok := server.refreshGatewayIdentity(request); !ok {
 		return nil, nil, "unauthorized"
 	}
 	if server.Store.Schema >= 3 {

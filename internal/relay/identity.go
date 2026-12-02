@@ -96,14 +96,23 @@ func (store *Store) principal(userID string) (Principal, error) {
 	return principal, err
 }
 
-func scopedRole(transaction *sql.Tx, principal Principal, tenantID string) (string, error) {
+// roleFor resolves the caller's role in one tenant through any statement
+// source: a console transaction or the admission transaction of the
+// session-authenticated playground route. It intentionally mirrors
+// scopedRole's rules (platform administrators exist only when the tenant
+// exists; memberships require an active user) so both entries agree.
+func roleFor(query identityQuery, principal Principal, tenantID string) (string, error) {
 	var role string
 	if principal.Platform {
-		err := transaction.QueryRow("SELECT 'administrator' FROM tenants WHERE id=?", tenantID).Scan(&role)
+		err := query.QueryRow("SELECT 'administrator' FROM tenants WHERE id=?", tenantID).Scan(&role)
 		return role, err
 	}
-	err := transaction.QueryRow("SELECT m.role FROM memberships m JOIN users u ON u.id=m.user_id WHERE tenant_id=? AND user_id=? AND u.active=1", tenantID, principal.ID).Scan(&role)
+	err := query.QueryRow("SELECT m.role FROM memberships m JOIN users u ON u.id=m.user_id WHERE tenant_id=? AND user_id=? AND u.active=1", tenantID, principal.ID).Scan(&role)
 	return role, err
+}
+
+func scopedRole(transaction *sql.Tx, principal Principal, tenantID string) (string, error) {
+	return roleFor(transaction, principal, tenantID)
 }
 
 func auditIdentity(transaction *sql.Tx, actor, tenant, action, objectID string) error {

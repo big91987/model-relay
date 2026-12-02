@@ -1,0 +1,40 @@
+# QA 执行 18 同版回执核对摘要
+
+## 候选一致性
+
+- base：`7c0e0b970f1860367d393465df2ce32c395446df`（prepare 回执 main）
+- 工作树 diff：`d32f39d79c0ac588d54d0d10e2ad31f85b8baab869266c368e55adc1d16127f8`（tests 回执 state.json）
+- code_review candidate：`36dc368761a672a1ba94f163513257dcf4a06a9c`，source_inventory_sha256=`0d1c2491ad6f8317f92c9bdf3b4843dba9927266488367604583777490c004ca`，source_unchanged=true
+- 架构处置 candidate_snapshot：`d96eae3d713b3a26db54a853391a368846a7c338c2f1850d79ca1c43a1b1981b`，与研发执行 11/QA 执行 14 已验产品快照相同；changed_paths 10 均为产品代码/架构文档，测试文件不在架构快照内 → 产品源与上一轮已验候选一致，本轮仅测试文件变化
+- 文件时间：产品源 02:28–02:52，测试文件 03:13，测试回执 03:14–03:27；回执期间 source_unchanged=true / candidate_unchanged=true
+- 本 QA 节点未改产品代码，只写 docs/workflow 与 Git 忽略的 test-results/
+
+## 固定回归（tests 执行 16，命令版本 50）
+
+- 回执目录：`test-results/verification/20261202T191437Z-3208378588/`
+- 命令：`make verify-change`（incremental），exit_code=0，gate_exit=0，failed_commands=0，log.truncated=false
+- 实际组：
+  - `full-quick: make verify-quick-gates` exit=0（222.9s）：format-check、go mod verify、vet、quick-go-test、build、frontend-test（tsc + 103 error codes + Vitest 22 文件 134 项 + browser 单元测试）、browser-quick（1280/1440/390 全部 passed）
+  - `go-relay: go test -race -count=1 -v -timeout=0 ./internal/relay -parallel=4` exit=0（509.3s）
+- 关键用例：TestPlaygroundSelectedKeyInProcess PASS 12.83s；TestPlaygroundSelectedKeyActualHTTP PASS 13.80s；TestConsoleKeyCollectionContract PASS 2.45s；TestConsoleIdentityAndKeys PASS 4.96s；TestMeteringUndispatchedInProcess PASS 2.67s
+- 前端：tests/playground.test.tsx 31 tests passed（上一轮 29，新增 F1 两项）；总计 134 passed（上一轮 132）
+
+## 架构审查（code_review 执行 17，命令版本 48）
+
+- exit_code=0，base=`7c0e0b9…`，candidate=`36dc368…`，review_mode=incremental，changed_paths=10
+- architecture_model_status=no_findings，model_called=true（1/1 批次），baseline_findings=0，regressions=0，advisories=0，unresolved=0
+- archcheck exit_code=0；source_unchanged=true
+
+## 回执副本
+
+- `qa-fixed-regression-state-round2.json`：tests 执行 16 的 state.json 原样副本
+- `qa-fixed-regression-excerpt-round2.log`：该回执的关键阶段、用例 PASS、前端计数与浏览器副本身份摘录
+- `qa-code-review-receipt-round2.json`：code_review 执行 17 的 review.json 原样副本
+
+## 本轮独立执行（QA）
+
+- Vitest 定向：web/tests/playground.test.tsx 31/31 PASS（verbose 日志确认两个新增用例名称）
+- tsc --noEmit -p web/tsconfig.json：通过
+- Go 定向：`go test -race -count=1 -run TestPlaygroundSelectedKeyInProcess -v ./internal/relay` PASS（12.22s）
+- 浏览器工具：390/1280/1440 全部 exit_code=0，console-playground-selected-key 与 console-real-go-ui 等套件 passed
+- 未执行：真实供应商联调（未配置私有授权）

@@ -124,7 +124,19 @@ func admissionClock(transaction *sql.Tx, now time.Time) time.Time {
 	return now
 }
 
+// admit keeps the public Bearer contract: the original credential is
+// re-derived inside the admission transaction and must still resolve to the
+// same key. The console playground path supplies its own transaction-scoped
+// confirmation through admitWith instead.
 func (store *Store) admit(record Record, snapshot routeSnapshot, contract endpointContract, payload map[string]json.RawMessage, request *http.Request) (string, int, string) {
+	credential := strings.TrimPrefix(request.Header.Get("Authorization"), "Bearer ")
+	return store.admitWith(record, snapshot, contract, payload, request, func(transaction *sql.Tx) bool {
+		keyID, valid := generationIdentity(transaction, credential, store.now())
+		return valid && keyID == record.KeyID
+	})
+}
+
+func (store *Store) admitWith(record Record, snapshot routeSnapshot, contract endpointContract, payload map[string]json.RawMessage, request *http.Request, confirm func(*sql.Tx) bool) (string, int, string) {
 	if store.advanceClock() != nil {
 		return "storage_unavailable", 503, ""
 	}
@@ -133,12 +145,11 @@ func (store *Store) admit(record Record, snapshot routeSnapshot, contract endpoi
 		return "storage_unavailable", 503, ""
 	}
 	defer transaction.Rollback()
-	credential := strings.TrimPrefix(request.Header.Get("Authorization"), "Bearer ")
 	var currentlyAuthorized int
-	if keyID, valid := generationIdentity(transaction, credential, store.now()); !valid || keyID != record.KeyID {
+	if confirm == nil || !confirm(transaction) {
 		return "unauthorized", 401, ""
 	}
-	if transaction.QueryRow("SELECT count(*) FROM key_model_grants k JOIN key_controls c ON c.key_id=k.key_id JOIN tenant_model_grants g ON g.alias=k.alias AND g.tenant_id=c.tenant_id WHERE k.key_id=? AND k.alias=?", record.KeyID, record.Alias).Scan(&currentlyAuthorized) != nil {
+	if transaction.QueryRow("SELECT count(*) FROM "+modelGrantJoin+" WHERE k.key_id=? AND k.alias=?", record.KeyID, record.Alias).Scan(&currentlyAuthorized) != nil {
 		return "storage_unavailable", 503, ""
 	}
 	if currentlyAuthorized != 1 {
