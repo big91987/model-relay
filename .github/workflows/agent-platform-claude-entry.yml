@@ -17,6 +17,7 @@ on:
 permissions:
   contents: read
   issues: write
+  actions: read
 concurrency:
   group: platform-entry-${{ github.repository }}-${{ github.event.issue.number || inputs.issue }}
   cancel-in-progress: false
