@@ -1,6 +1,6 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import App from '../src/app/App';
+import { renderApp } from './app-harness';
 
 // Offline reproduction of the fixed browser journey J07:
 // API Keys → row action “历史” → records list scoped to that Key → “下一页”.
@@ -89,7 +89,7 @@ afterEach(() => {
 
 describe('records navigation from a Key history action', () => {
   it('keeps the Key filter after navigating and shows server page two', async () => {
-    render(<App />);
+    renderApp();
     await screen.findByRole('button', { name: 'API Keys' });
 
     fireEvent.click(screen.getByRole('button', { name: 'API Keys' }));
@@ -114,7 +114,7 @@ describe('records navigation from a Key history action', () => {
     Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, value: () => {} });
     const anchorClick = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
 
-    render(<App />);
+    renderApp();
     await screen.findByRole('button', { name: 'API Keys' });
     fireEvent.click(screen.getByRole('button', { name: 'API Keys' }));
     fireEvent.click(await screen.findByRole('button', { name: '历史' }));

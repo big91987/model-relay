@@ -19,7 +19,9 @@ async function findAssets(directory, prefix = '') {
 }
 
 const files = (await findAssets(dist)).filter(file => file.startsWith('assets/')).sort();
-const entry = files.find(file => file.endsWith('.js'));
+// Public pre-paint scripts are copied unhashed; they load before the module
+// entry and must never be mistaken for it.
+const entry = files.find(file => file.endsWith('.js') && file !== 'assets/theme-init.js');
 const css = files.filter(file => file.endsWith('.css'));
 if (!entry) throw new Error('console build produced no entry script');
 const vitePackage = JSON.parse(await readFile(join(root, 'node_modules', 'vite', 'package.json'), 'utf8'));

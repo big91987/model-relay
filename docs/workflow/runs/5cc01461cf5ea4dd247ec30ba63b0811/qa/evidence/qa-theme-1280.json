@@ -1,0 +1,78 @@
+{
+  "suite": "console-theme",
+  "width": 1280,
+  "result": "passed",
+  "provider": "controlled_http_not_supplier",
+  "checks": {
+    "default_system_light": true,
+    "explicit_dark": true,
+    "reload_and_reopen": true,
+    "system_listener_live": true,
+    "fixed_mode_isolated": true,
+    "invalid_value": true,
+    "storage_failure": true,
+    "first_frame": true
+  },
+  "first_frame": [
+    {
+      "name": "stored_dark_os_light",
+      "expected": {
+        "theme": "dark",
+        "mode": "dark"
+      },
+      "observed": {
+        "theme": "dark",
+        "mode": "dark",
+        "colorScheme": "dark",
+        "root_children": 0
+      },
+      "sampled_at": "goto commit, theme-init executed, module entry held",
+      "react_mounted": false
+    },
+    {
+      "name": "stored_light_os_dark",
+      "expected": {
+        "theme": "light",
+        "mode": "light"
+      },
+      "observed": {
+        "theme": "light",
+        "mode": "light",
+        "colorScheme": "light",
+        "root_children": 0
+      },
+      "sampled_at": "goto commit, theme-init executed, module entry held",
+      "react_mounted": false
+    },
+    {
+      "name": "system_os_dark",
+      "expected": {
+        "theme": "dark",
+        "mode": "system"
+      },
+      "observed": {
+        "theme": "dark",
+        "mode": "system",
+        "colorScheme": "dark",
+        "root_children": 0
+      },
+      "sampled_at": "goto commit, theme-init executed, module entry held",
+      "react_mounted": false
+    },
+    {
+      "name": "system_os_light",
+      "expected": {
+        "theme": "light",
+        "mode": "system"
+      },
+      "observed": {
+        "theme": "light",
+        "mode": "system",
+        "colorScheme": "light",
+        "root_children": 0
+      },
+      "sampled_at": "goto commit, theme-init executed, module entry held",
+      "react_mounted": false
+    }
+  ]
+}

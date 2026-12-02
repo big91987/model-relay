@@ -25,7 +25,7 @@ export async function sourceFiles(root = repositoryRoot) {
     if (/\.test\.[^/]+$/.test(entry.name)) continue;
     sources.push(entry);
   }
-  for (const name of ['web/index.html', 'web/tsconfig.json', 'web/vite.config.ts', 'web/scripts/asset-manifest.mjs', 'web/scripts/console-build.mjs', 'web/scripts/source-digest.mjs', 'package.json', 'package-lock.json']) {
+  for (const name of ['web/index.html', 'web/tsconfig.json', 'web/vite.config.ts', 'web/scripts/asset-manifest.mjs', 'web/scripts/console-build.mjs', 'web/scripts/source-digest.mjs', 'web/scripts/theme-init-build.mjs', 'package.json', 'package-lock.json']) {
     sources.push({ path: join(root, name), name });
   }
   sources.sort((left, right) => Buffer.from(left.name).compare(Buffer.from(right.name)));

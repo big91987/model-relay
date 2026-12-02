@@ -3,6 +3,31 @@ import { ConsoleContext, useConsole } from './context';
 import { COPY } from './copy';
 import { isStale } from './errors';
 import { enumLabel, money, TECHNICAL_FIELDS } from './format';
+import { THEME_MODES, THEME_MODE_LABELS, type ThemeMode } from './theme';
+
+// A presentational control: the shell owns theme state, while native radios
+// keep keyboard and screen-reader semantics and the selected label doubles as
+// a non-colour indication of the current mode.
+export function ThemePicker({
+  mode,
+  onChange,
+  className = '',
+}: {
+  mode: ThemeMode;
+  onChange: (mode: ThemeMode) => void;
+  className?: string;
+}) {
+  return (
+    <div className={className ? `theme-picker ${className}` : 'theme-picker'} role="radiogroup" aria-label="主题">
+      {THEME_MODES.map(value => (
+        <label key={value} className={`theme-option${value === mode ? ' selected' : ''}`}>
+          <input type="radio" name="theme-mode" value={value} checked={value === mode} onChange={() => onChange(value)} />
+          <span>{THEME_MODE_LABELS[value]}</span>
+        </label>
+      ))}
+    </div>
+  );
+}
 
 export function TechnicalValue({ value }: { value: any }) {
   if (value === '') return <span>—</span>;

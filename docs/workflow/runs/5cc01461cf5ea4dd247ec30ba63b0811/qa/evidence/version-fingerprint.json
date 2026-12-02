@@ -1,0 +1,14 @@
+{
+  "captured_before_qa_documents_were_written": true,
+  "command": "GOCACHE=$PWD/.cache/go-build GOTOOLCHAIN=local go run ./tests/evidence",
+  "output": {
+    "files": 240,
+    "go": "go1.27.4",
+    "head": "56cb2f23f69f4255138275aeffb18dcf01c347a8",
+    "scope": "product + tests + build locks + project contracts + historical/current acceptance/design + Trellis specs + React sources; excludes console build output, dependencies and runtime material to avoid self-reference",
+    "working_tree_sha256": "fb11221615c9db26ba0b0a7f96e95d7d4adb3c4247bf9a3d593786d0ee74b96b"
+  },
+  "matches_fixed_test_receipt": "test-results/verification/20261202T003852Z-2197847645/state.json source_before/source_after working_tree_sha256=fb11221615c9db26ba0b0a7f96e95d7d4adb3c4247bf9a3d593786d0ee74b96b, head=56cb2f23f69f4255138275aeffb18dcf01c347a8",
+  "recheck_after_qa_documents": "fb11221615c9db26ba0b0a7f96e95d7d4adb3c4247bf9a3d593786d0ee74b96b",
+  "note": "Re-running the command after the QA report and evidence were written produced the identical digest and file count, so the tested candidate and the reviewed workspace are the same source snapshot."
+}

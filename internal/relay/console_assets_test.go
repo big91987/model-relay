@@ -38,7 +38,7 @@ func readConsoleManifest(t *testing.T) consoleManifest {
 func consoleSourceDigest(t *testing.T) string {
 	t.Helper()
 	root := filepath.Join("..", "..")
-	names := []string{"web/index.html", "web/tsconfig.json", "web/vite.config.ts", "web/scripts/asset-manifest.mjs", "web/scripts/console-build.mjs", "web/scripts/source-digest.mjs", "package.json", "package-lock.json"}
+	names := []string{"web/index.html", "web/tsconfig.json", "web/vite.config.ts", "web/scripts/asset-manifest.mjs", "web/scripts/console-build.mjs", "web/scripts/source-digest.mjs", "web/scripts/theme-init-build.mjs", "package.json", "package-lock.json"}
 	err := filepath.WalkDir(filepath.Join(root, "web", "src"), func(path string, entry fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -83,10 +83,22 @@ func TestConsoleAssetsMatchSources(t *testing.T) {
 	if manifest.Entry == "" || !strings.HasPrefix(manifest.Entry, "assets/") {
 		t.Fatal("manifest entry missing")
 	}
+	themeScript := false
+	for _, name := range manifest.Files {
+		if name == "assets/theme-init.js" {
+			themeScript = true
+		}
+	}
+	if !themeScript {
+		t.Fatal("manifest must include the pre-paint theme script")
+	}
 	for _, name := range append([]string{manifest.Entry}, manifest.CSS...) {
 		if _, err := fs.ReadFile(assets, "web/dist/"+name); err != nil {
 			t.Fatalf("manifest asset %s unavailable", name)
 		}
+	}
+	if manifest.Entry == "assets/theme-init.js" {
+		t.Fatal("the pre-paint theme script must not be selected as the module entry")
 	}
 }
 
@@ -101,9 +113,26 @@ func TestConsoleIndexCSP(t *testing.T) {
 			t.Fatalf("console index contains forbidden inline or external content: %q", forbidden)
 		}
 	}
-	inlineScript := regexp.MustCompile(`<script(?:\s[^>]*)?>(?s:.)+</script>`)
-	if inlineScript.Match(index) {
-		t.Fatal("console index must not contain inline scripts")
+	// Two same-origin external scripts (pre-paint theme + module entry) are
+	// legitimate; only a script tag without src, i.e. inline code, is forbidden.
+	scriptTags := regexp.MustCompile(`(?s)<script\b([^>]*)>(.*?)</script>`)
+	for _, match := range scriptTags.FindAllStringSubmatch(text, -1) {
+		if !strings.Contains(match[1], "src=") {
+			t.Fatal("console index must not contain inline scripts")
+		}
+	}
+	// The saved theme must be applied by a same-origin blocking script before
+	// the module entry paints, otherwise a stored dark mode flashes light.
+	themeTag := strings.Index(text, `src="/admin/assets/theme-init.js"`)
+	moduleTag := strings.Index(text, `type="module"`)
+	if themeTag < 0 {
+		t.Fatal("console index must load the pre-paint theme script")
+	}
+	if moduleTag < 0 || themeTag > moduleTag {
+		t.Fatal("theme initialization must precede the module entry")
+	}
+	if _, err := fs.ReadFile(assets, "web/dist/assets/theme-init.js"); err != nil {
+		t.Fatal("pre-paint theme script missing from the build")
 	}
 	for _, file := range []string{"web/dist/" + readConsoleManifest(t).Entry} {
 		if _, err := fs.ReadFile(assets, file); err != nil {
@@ -139,7 +168,7 @@ func TestConsoleServesOnlyReactAssets(t *testing.T) {
 		}
 	}
 	manifest := readConsoleManifest(t)
-	kinds := map[string]string{manifest.Entry: "text/javascript; charset=utf-8"}
+	kinds := map[string]string{manifest.Entry: "text/javascript; charset=utf-8", "assets/theme-init.js": "text/javascript; charset=utf-8"}
 	for _, name := range manifest.CSS {
 		kinds[name] = "text/css; charset=utf-8"
 	}

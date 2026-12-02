@@ -9,6 +9,7 @@
     "@types/react": "19.3.3",
     "@types/react-dom": "19.3.0",
     "@vitejs/plugin-react": "5.2.0",
+    "esbuild": "0.28.2",
     "jsdom": "31.0.1",
     "playwright": "1.59.1",
     "react": "19.3.1",
@@ -18,7 +19,7 @@
     "vitest": "5.1.2"
   },
   "scripts": {
-    "build:console": "vite build --config web/vite.config.ts && node web/scripts/asset-manifest.mjs",
+    "build:console": "vite build --config web/vite.config.ts && node web/scripts/theme-init-build.mjs && node web/scripts/asset-manifest.mjs",
     "typecheck:console": "tsc --noEmit -p web/tsconfig.json",
     "test:console": "vitest run --config web/vite.config.ts",
     "test": "make verify",

@@ -1,6 +1,6 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import App from '../src/app/App';
+import { renderApp } from './app-harness';
 
 // Replaces the retired vanilla `ui.test.mjs` password assertion. The React
 // login form must never echo the password into the URL, storage or the DOM
@@ -62,7 +62,7 @@ function submit(account: string, password: string) {
 
 describe('login password handling', () => {
   it('clears the password after a rejected attempt and never persists it', async () => {
-    render(<App />);
+    renderApp();
     await waitFor(() => expect(document.getElementById('login-panel')).not.toBeNull());
 
     submit('owner@example.test', 'never-store-this');
@@ -78,7 +78,7 @@ describe('login password handling', () => {
 
   it('clears the password after a successful login and enters the console', async () => {
     loginStatus = 200;
-    render(<App />);
+    renderApp();
     await waitFor(() => expect(document.getElementById('login-panel')).not.toBeNull());
 
     submit('owner@example.test', 'correct-horse-battery');

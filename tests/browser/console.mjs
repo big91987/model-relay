@@ -110,6 +110,184 @@ async function consoleSnapshot(page) {
     };
   });
 }
+async function themeState(page) {
+  return page.evaluate(()=>({
+    theme:document.documentElement.getAttribute('data-theme'),
+    mode:document.documentElement.getAttribute('data-theme-mode'),
+    colorScheme:getComputedStyle(document.documentElement).colorScheme,
+    storage:(()=>{try{return localStorage.getItem('model-relay.theme');}catch{return 'unavailable';}})()
+  }));
+}
+async function expectTheme(page,theme,mode,label) {
+  const state=await themeState(page);
+  assert.deepEqual({theme:state.theme,mode:state.mode},{theme,mode},label);
+  assert.equal(state.colorScheme,theme,`${label}: color-scheme`);
+  return state;
+}
+// WCAG relative-luminance contrast over the effective opaque background chain.
+async function contrastSamples(page,samples) {
+  return page.evaluate(entries=>{
+    const parse=value=>{
+      const match=String(value).match(/rgba?\(([^)]+)\)/);
+      if(!match)return null;
+      const parts=match[1].split(/[ ,/]+/).filter(Boolean).map(Number);
+      return {r:parts[0],g:parts[1],b:parts[2],a:parts.length>3?parts[3]:1};
+    };
+    const luminance=color=>{
+      const channel=value=>{const v=value/255;return v<=0.03928?v/12.92:Math.pow((v+0.055)/1.055,2.4);};
+      return 0.2126*channel(color.r)+0.7152*channel(color.g)+0.0722*channel(color.b);
+    };
+    const ratio=(a,b)=>{
+      const first=luminance(a),second=luminance(b);
+      const high=Math.max(first,second),low=Math.min(first,second);
+      return Number(((high+0.05)/(low+0.05)).toFixed(2));
+    };
+    return entries.map(({name,selector,property='color'})=>{
+      const element=document.querySelector(selector);
+      if(!element)return {name,selector,missing:true};
+      const style=getComputedStyle(element);
+      const foreground=parse(style[property]);
+      let background=null,node=element;
+      while(node&&!background){
+        const candidate=parse(getComputedStyle(node).backgroundColor);
+        if(candidate&&candidate.a===1)background=candidate;
+        node=node.parentElement;
+      }
+      if(!background)background={r:255,g:255,b:255,a:1};
+      return {
+        name,selector,foreground:style[property],
+        background:`rgb(${background.r}, ${background.g}, ${background.b})`,
+        ratio:foreground&&foreground.a===1?ratio(foreground,background):null
+      };
+    });
+  },samples);
+}
+async function themeJourney(width) {
+  const evidence={suite:'console-theme',width,result:'passed',provider:'controlled_http_not_supplier',checks:{},first_frame:[]};
+  const viewport={width,height:900};
+  const pageErrors=[];
+  stage=`theme-login-${width}`;
+  const context=await browser.newContext({viewport,colorScheme:'light'});
+  const page=await context.newPage();
+  page.on('pageerror',error=>pageErrors.push(String(error)));
+  await page.goto(origin+'/admin/');
+  await page.locator('#login-panel').waitFor({state:'visible'});
+  assert.equal(await page.getByRole('radiogroup',{name:'主题'}).count(),1,'login page exposes exactly one theme group');
+  for(const label of ['浅色','深色','跟随系统'])assert.equal(await page.getByRole('radio',{name:label}).count(),1);
+  let state=await expectTheme(page,'light','system','login default follows light OS');
+  assert.equal(state.storage,null,'loading must not persist a default');
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'theme picker must not overflow');
+  evidence.checks.default_system_light=true;
+  stage=`theme-switch-${width}`;
+  await page.getByRole('radio',{name:'深色'}).check();
+  state=await expectTheme(page,'dark','dark','explicit dark applies immediately');
+  assert.equal(state.storage,'dark');
+  assert.equal(await page.getByRole('radio',{name:'深色'}).isChecked(),true);
+  evidence.checks.explicit_dark=true;
+  stage=`theme-reload-${width}`;
+  await page.reload();
+  await page.locator('#login-panel').waitFor({state:'visible'});
+  await expectTheme(page,'dark','dark','reload keeps dark');
+  const second=await context.newPage();
+  await second.goto(origin+'/admin/');
+  await second.locator('#login-panel').waitFor({state:'visible'});
+  await expectTheme(second,'dark','dark','same-origin new tab inherits dark');
+  await second.close();
+  evidence.checks.reload_and_reopen=true;
+  stage=`theme-fresh-context-${width}`;
+  const fresh=await browser.newContext({viewport,colorScheme:'dark'});
+  const freshPage=await fresh.newPage();
+  freshPage.on('pageerror',error=>pageErrors.push(String(error)));
+  await freshPage.goto(origin+'/admin/');
+  await freshPage.locator('#login-panel').waitFor({state:'visible'});
+  await expectTheme(freshPage,'dark','system','fresh context follows dark OS');
+  assert.equal(await freshPage.evaluate(()=>localStorage.getItem('model-relay.theme')),null);
+  await freshPage.emulateMedia({colorScheme:'light'});
+  await freshPage.waitForFunction(()=>document.documentElement.getAttribute('data-theme')==='light');
+  await expectTheme(freshPage,'light','system','system mode follows live OS change');
+  evidence.checks.system_listener_live=true;
+  await freshPage.getByRole('radio',{name:'深色'}).check();
+  await expectTheme(freshPage,'dark','dark','fixed dark selected');
+  await freshPage.emulateMedia({colorScheme:'light'});
+  await freshPage.waitForTimeout(100);
+  await expectTheme(freshPage,'dark','dark','fixed mode ignores OS change');
+  evidence.checks.fixed_mode_isolated=true;
+  await fresh.close();
+  stage=`theme-invalid-${width}`;
+  const invalid=await browser.newContext({viewport,colorScheme:'light'});
+  const invalidPage=await invalid.newPage();
+  await invalidPage.addInitScript(()=>{try{localStorage.setItem('model-relay.theme','sepia');}catch{}});
+  invalidPage.on('pageerror',error=>pageErrors.push(String(error)));
+  await invalidPage.goto(origin+'/admin/');
+  await invalidPage.locator('#login-panel').waitFor({state:'visible'});
+  await expectTheme(invalidPage,'light','system','invalid stored value falls back to system');
+  assert.equal(await invalidPage.evaluate(()=>localStorage.getItem('model-relay.theme')),'sepia','load must not rewrite an invalid value');
+  evidence.checks.invalid_value=true;
+  await invalid.close();
+  stage=`theme-storage-failure-${width}`;
+  const blocked=await browser.newContext({viewport,colorScheme:'light'});
+  const blockedPage=await blocked.newPage();
+  await blockedPage.addInitScript(()=>{
+    Storage.prototype.getItem=function(){throw new Error('storage blocked');};
+    Storage.prototype.setItem=function(){throw new Error('storage blocked');};
+  });
+  blockedPage.on('pageerror',error=>pageErrors.push(String(error)));
+  await blockedPage.goto(origin+'/admin/');
+  await blockedPage.locator('#login-panel').waitFor({state:'visible'});
+  await expectTheme(blockedPage,'light','system','blocked storage defaults to system');
+  await blockedPage.getByRole('radio',{name:'深色'}).check();
+  await expectTheme(blockedPage,'dark','dark','blocked storage keeps the session choice');
+  await blockedPage.reload();
+  await blockedPage.locator('#login-panel').waitFor({state:'visible'});
+  await expectTheme(blockedPage,'light','system','blocked storage does not persist');
+  evidence.checks.storage_failure=true;
+  await blocked.close();
+  stage=`theme-first-frame-${width}`;
+  const frames=[
+    {name:'stored_dark_os_light',storage:'dark',os:'light',theme:'dark',mode:'dark'},
+    {name:'stored_light_os_dark',storage:'light',os:'dark',theme:'light',mode:'light'},
+    {name:'system_os_dark',storage:null,os:'dark',theme:'dark',mode:'system'},
+    {name:'system_os_light',storage:null,os:'light',theme:'light',mode:'system'}
+  ];
+  for(const frame of frames){
+    const frameContext=await browser.newContext({viewport,colorScheme:frame.os});
+    const framePage=await frameContext.newPage();
+    framePage.on('pageerror',error=>pageErrors.push(String(error)));
+    await framePage.addInitScript(value=>{
+      try{if(value===null)localStorage.removeItem('model-relay.theme');else localStorage.setItem('model-relay.theme',value);}catch{}
+    },frame.storage);
+    // Hold the module entry so the sample proves the pre-paint script alone
+    // produced the root attributes while React had not mounted yet.
+    let releaseEntry;
+    const gate=new Promise(resolve=>{releaseEntry=resolve;});
+    await framePage.route(/\/admin\/assets\/index-[^/]+\.js/,async route=>{await gate;await route.continue();});
+    const response=await framePage.goto(origin+'/admin/',{waitUntil:'commit'});
+    assert.equal(response.status(),200);
+    await framePage.waitForFunction(()=>document.documentElement.getAttribute('data-theme-mode')!==null);
+    const observed=await framePage.evaluate(()=>({
+      theme:document.documentElement.getAttribute('data-theme'),
+      mode:document.documentElement.getAttribute('data-theme-mode'),
+      colorScheme:getComputedStyle(document.documentElement).colorScheme,
+      root_children:document.getElementById('root')?.childElementCount??-1
+    }));
+    assert.deepEqual(
+      {theme:observed.theme,mode:observed.mode,colorScheme:observed.colorScheme},
+      {theme:frame.theme,mode:frame.mode,colorScheme:frame.theme},
+      `first frame ${frame.name}`
+    );
+    assert.equal(observed.root_children,0,`React must not be mounted at first frame ${frame.name}`);
+    evidence.first_frame.push({name:frame.name,expected:{theme:frame.theme,mode:frame.mode},observed,sampled_at:'goto commit, theme-init executed, module entry held',react_mounted:false});
+    releaseEntry();
+    await framePage.locator('#login-panel').waitFor({state:'visible'});
+    await expectTheme(framePage,frame.theme,frame.mode,`after release ${frame.name}`);
+    await frameContext.close();
+  }
+  evidence.checks.first_frame=true;
+  await context.close();
+  assert.deepEqual(pageErrors,[],'theme journey must not raise page errors');
+  await writeFile(`test-results/theme-${width}.json`,JSON.stringify(evidence,null,2)+'\n');
+  console.log(JSON.stringify({suite:'console-theme',width,result:'passed'}));
+}
 async function save(page,path,method='POST',status=201) {
   assert.equal(await page.locator('#editor-save').isEnabled(),true);
   const [acknowledgement]=await Promise.all([
@@ -161,7 +339,7 @@ try {
   await mkdir('test-results',{recursive:true});
   for(const width of selectedWidth?[selectedWidth]:consoleWidths) {
     diagnostics={};
-    const context=await browser.newContext({viewport:{width,height:900},acceptDownloads:true}),page=await context.newPage();
+    const context=await browser.newContext({viewport:{width,height:900},acceptDownloads:true,colorScheme:'light'}),page=await context.newPage();
     activePage=page;
     const currentDiagnostics=diagnostics;
     currentDiagnostics.page_error_count=0;currentDiagnostics.request_failed_count=0;
@@ -177,7 +355,7 @@ try {
       if(path==='/admin/api/model-favorites'||path.startsWith('/admin/api/model-favorites/'))currentDiagnostics['favorites_'+method.toLowerCase()+'_status']=response.status();
     });
     const pressNav=async title=>{if(width===390&&await page.locator('#sidebar').evaluate(element=>!element.classList.contains('open')))await page.getByRole('button',{name:'菜单',exact:true}).click();await navigate(page,title);};
-    stage=`login-${width}`;await page.goto(origin+'/admin/');await page.getByLabel('账号',{exact:true}).fill('admin');await page.getByLabel('密码',{exact:true}).fill(process.env.RELAY_CONSOLE_PASSWORD);await page.getByRole('button',{name:'登录',exact:true}).click();await page.locator('#workspace').waitFor({state:'visible'});
+    stage=`login-${width}`;await page.goto(origin+'/admin/');await page.locator('#login-panel').waitFor({state:'visible'});await page.screenshot({path:`test-results/login-${width}.png`,fullPage:true});await page.getByLabel('账号',{exact:true}).fill('admin');await page.getByLabel('密码',{exact:true}).fill(process.env.RELAY_CONSOLE_PASSWORD);await page.getByRole('button',{name:'登录',exact:true}).click();await page.locator('#workspace').waitFor({state:'visible'});
     stage=`logout-style-${width}`;
     const logoutButton=page.locator('#logout');
     assert.deepEqual(await logoutButton.evaluate(element=>{const style=getComputedStyle(element);return {background:style.backgroundColor,color:style.color};}),{background:'rgb(255, 241, 242)',color:'rgb(159, 18, 57)'});
@@ -310,7 +488,7 @@ try {
     stage=`cancel-${width}`;await pressNav('调用测试');await page.getByLabel('应用API Key（不会保存）').fill(issued.key);await page.getByLabel('公共模型名',{exact:true}).selectOption('model-'+width);await page.getByLabel('消息',{exact:true}).fill('controlled cancel input');await page.getByLabel('SSE流式',{exact:true}).check();await page.getByRole('button',{name:'发送',exact:true}).click();await page.locator('#call-output').filter({hasText:'controlled SSE response'}).waitFor();await page.getByRole('button',{name:'停止本地接收（费用可能待确认）',exact:true}).click();await page.locator('#call-output').filter({hasText:'已停止本地接收'}).waitFor();await page.getByRole('button',{name:'查看同Request ID日志'}).click();await page.locator('#detail-title').waitFor();await page.getByRole('button',{name:'关闭详情',exact:true}).click();
     stage=`rotate-${width}`;await pressNav('API Keys');const rotatingRow=page.getByRole('row').filter({hasText:'Application '+width});await rotatingRow.getByRole('button',{name:'轮换',exact:true}).click();const rotatedResponse=page.waitForResponse(response=>new URL(response.url()).pathname===`/admin/api/tenants/${tenant}/keys/${issued.id}/rotations`&&response.request().method()==='POST');await save(page,`/admin/api/tenants/${tenant}/keys/${issued.id}/rotations`,'POST',200);const rotated=await (await rotatedResponse).json();await page.getByLabel('一次性API Key').waitFor();await page.getByRole('button',{name:'关闭编辑'}).click();assert.equal((await page.request.get(origin+'/v1/models',{headers:{Authorization:'Bearer '+issued.key}})).status(),401);assert.equal((await page.request.get(origin+'/v1/models',{headers:{Authorization:'Bearer '+rotated.key}})).status(),200);issued.key=rotated.key;
     stage=`key-search-${width}`;const keySearch=page.getByLabel('搜索当前列表');await keySearch.fill('没有此Key');await page.locator('#content').getByText('当前范围暂无数据').waitFor();assert.equal(await page.locator('#content tbody tr').count(),0);await keySearch.fill('Application '+width);assert.equal(await page.locator('#content tbody tr').count(),1);assert.equal(await page.getByRole('row').filter({hasText:'Controlled browser'}).count(),1);await keySearch.fill('');await page.locator('#content tbody tr').filter({hasText:'Application '+width}).waitFor();
-    stage=`invitation-${width}`;await pressNav('租户与成员');await page.getByRole('button',{name:'邀请成员',exact:true}).click();const account=`owner${width}@controlled.example`;await page.getByLabel('邮箱账号').fill(account);await page.getByLabel('角色',{exact:true}).selectOption('administrator');const invitationResponse=page.waitForResponse(response=>new URL(response.url()).pathname===`/admin/api/tenants/${tenant}/invitations`&&response.request().method()==='POST');await save(page,`/admin/api/tenants/${tenant}/invitations`);const invitation=await (await invitationResponse).json();await page.getByRole('button',{name:'关闭编辑'}).click();const memberContext=await browser.newContext({viewport:{width,height:900}}),member=await memberContext.newPage();await member.goto(origin+'/admin/accept#'+invitation.acceptance_token);await member.getByLabel('新账户密码（至少12字符）').fill('controlled-member-password');await member.getByRole('button',{name:'接受邀请',exact:true}).click();await member.locator('#login-panel').waitFor({state:'visible'});await member.getByLabel('账号',{exact:true}).fill(account);await member.getByLabel('密码',{exact:true}).fill('controlled-member-password');await member.getByRole('button',{name:'登录',exact:true}).click();await member.locator('#workspace').waitFor({state:'visible'});assert.equal(await member.getByLabel('当前租户').inputValue(),tenant);if(width===390)await member.getByRole('button',{name:'菜单',exact:true}).click();await navigate(member,'供应商与服务');assert.equal(await member.getByRole('button',{name:'接入服务',exact:true}).count(),0);await member.getByRole('button',{name:'退出',exact:true}).click();await member.locator('#login-panel').waitFor({state:'visible'});assert.equal((await member.request.get(origin+'/admin/api/session')).status(),401);await memberContext.close();
+    stage=`invitation-${width}`;await pressNav('租户与成员');await page.getByRole('button',{name:'邀请成员',exact:true}).click();const account=`owner${width}@controlled.example`;await page.getByLabel('邮箱账号').fill(account);await page.getByLabel('角色',{exact:true}).selectOption('administrator');const invitationResponse=page.waitForResponse(response=>new URL(response.url()).pathname===`/admin/api/tenants/${tenant}/invitations`&&response.request().method()==='POST');await save(page,`/admin/api/tenants/${tenant}/invitations`);const invitation=await (await invitationResponse).json();await page.getByRole('button',{name:'关闭编辑'}).click();const memberContext=await browser.newContext({viewport:{width,height:900},colorScheme:'light'}),member=await memberContext.newPage();await member.goto(origin+'/admin/accept#'+invitation.acceptance_token);await member.locator('#invite-panel').waitFor({state:'visible'});assert.equal(await member.getByRole('radiogroup',{name:'主题'}).count(),1,'invite page exposes the theme group');await member.getByLabel('新账户密码（至少12字符）').fill('controlled-member-password');await member.getByRole('button',{name:'接受邀请',exact:true}).click();await member.locator('#login-panel').waitFor({state:'visible'});await member.getByLabel('账号',{exact:true}).fill(account);await member.getByLabel('密码',{exact:true}).fill('controlled-member-password');await member.getByRole('button',{name:'登录',exact:true}).click();await member.locator('#workspace').waitFor({state:'visible'});assert.equal(await member.getByLabel('当前租户').inputValue(),tenant);if(width===390)await member.getByRole('button',{name:'菜单',exact:true}).click();await navigate(member,'供应商与服务');assert.equal(await member.getByRole('button',{name:'接入服务',exact:true}).count(),0);await member.getByRole('button',{name:'退出',exact:true}).click();await member.locator('#login-panel').waitFor({state:'visible'});assert.equal((await member.request.get(origin+'/admin/api/session')).status(),401);await memberContext.close();
     stage=`favorites-read-${width}`;
     const favoritesRead=page.waitForResponse(response=>new URL(response.url()).pathname==='/admin/api/model-favorites'&&response.request().method()==='GET');
     await pressNav('模型托管');
@@ -365,7 +543,7 @@ try {
     const persistedFavorite=page.getByRole('row').filter({hasText:'model-'+width}).getByRole('button',{name:'已收藏',exact:true});
     await persistedFavorite.waitFor();
     stage=`favorites-isolation-${width}`;
-    const observerContext=await browser.newContext({viewport:{width,height:900}}),observer=await observerContext.newPage();
+    const observerContext=await browser.newContext({viewport:{width,height:900},colorScheme:'light'}),observer=await observerContext.newPage();
     const observerNav=async title=>{if(width===390&&await observer.locator('#sidebar').evaluate(element=>!element.classList.contains('open')))await observer.getByRole('button',{name:'菜单',exact:true}).click();await navigate(observer,title);};
     await observer.goto(origin+'/admin/');
     await observer.getByLabel('账号',{exact:true}).fill(`owner${width}@controlled.example`);
@@ -647,7 +825,95 @@ try {
     await page.screenshot({path:`test-results/videos-${width}.png`,fullPage:true});
     stage=`quota-${width}`;await pressNav('配额与预算');await page.getByRole('button',{name:'调整租户限额'}).click();await page.getByLabel('本周期次数').fill('3');await save(page,`/admin/api/tenants/${tenant}/limits`,'PUT',200);await pressNav('调用测试');await page.getByLabel('应用API Key（不会保存）').fill(issued.key);await page.locator('#call-model').selectOption('model-'+width);await page.getByLabel('消息',{exact:true}).fill('second controlled input');const denied=page.waitForResponse(response=>new URL(response.url()).pathname==='/v1/chat/completions');await page.getByRole('button',{name:'发送',exact:true}).click();assert.equal((await denied).status(),429);await page.locator('#call-output').getByText('本周期调用次数已用尽').waitFor();diagnostics.playground_limit_reason=true;
     stage=`all-pages-${width}`;for(const title of ['工作台','模型托管','供应商与服务','调用测试','视频任务','API Keys','租户与成员','配额与预算','用量分析','定价与账单','调用日志']){await pressNav(title);assert.equal(await page.locator('h1:visible').count(),1);assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));}
+    stage=`theme-surfaces-${width}`;
+    const themePicker=page.getByRole('radiogroup',{name:'主题'});
+    assert.equal(await themePicker.count(),1,'workspace header exposes exactly one theme group');
+    await themePicker.getByRole('radio',{name:'深色'}).check();
+    await expectTheme(page,'dark','dark','workspace dark applies immediately');
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'dark theme must not overflow');
+    const themeEvidence={suite:'console-theme-surfaces',width,result:'passed',provider:'controlled_http_not_supplier',surfaces:{}};
+    stage=`theme-table-${width}`;
+    await pressNav('API Keys');
+    await page.getByRole('row').filter({hasText:'Application '+width}).waitFor();
+    const tableSamples=await contrastSamples(page,[
+      {name:'page_text',selector:'#page-description'},
+      {name:'table_head',selector:'#content th'},
+      {name:'table_cell',selector:'#content td'}
+    ]);
+    for(const sample of tableSamples){
+      assert.equal(sample.missing??false,false,`${sample.name} surface present`);
+      assert.ok(sample.ratio>=4.5,`dark ${sample.name} contrast ${sample.ratio}`);
+    }
+    const tableSurface=await page.evaluate(()=>{const wrap=document.querySelector('#content .table-wrap');const style=getComputedStyle(wrap);return {background:style.backgroundColor,border:style.borderTopColor,root_color_scheme:getComputedStyle(document.documentElement).colorScheme};});
+    assert.notEqual(tableSurface.background,'rgb(255, 255, 255)');
+    themeEvidence.surfaces.table={samples:tableSamples,surface:tableSurface};
+    await page.screenshot({path:`test-results/theme-dark-table-${width}.png`,fullPage:true});
+    stage=`theme-dialog-${width}`;
+    await page.getByRole('button',{name:'创建Key',exact:true}).click();
+    await page.locator('#editor[open]').waitFor({state:'visible'});
+    const dialogSamples=await contrastSamples(page,[
+      {name:'dialog_title',selector:'#editor-title'},
+      {name:'dialog_label',selector:'#editor label'}
+    ]);
+    for(const sample of dialogSamples){
+      assert.equal(sample.missing??false,false,`${sample.name} surface present`);
+      assert.ok(sample.ratio>=4.5,`dark ${sample.name} contrast ${sample.ratio}`);
+    }
+    const dialogSurface=await page.evaluate(()=>{const dialog=document.getElementById('editor');const style=getComputedStyle(dialog);return {background:style.backgroundColor,color:style.color,backdrop:getComputedStyle(dialog,'::backdrop').backgroundColor,root_color_scheme:getComputedStyle(document.documentElement).colorScheme};});
+    assert.notEqual(dialogSurface.background,'rgb(255, 255, 255)');
+    const cancelButton=page.getByRole('button',{name:'取消',exact:true});
+    // Enter keyboard modality so :focus-visible applies to the focus sample.
+    await page.keyboard.press('Tab');
+    await cancelButton.focus();
+    const dialogFocus=await cancelButton.evaluate(element=>{const style=getComputedStyle(element);return {outline:style.outlineStyle,color:style.outlineColor};});
+    assert.equal(dialogFocus.outline,'solid');
+    assert.equal(dialogFocus.color,'rgb(156, 192, 255)');
+    themeEvidence.surfaces.dialog={samples:dialogSamples,surface:dialogSurface,focus:dialogFocus};
+    await page.screenshot({path:`test-results/theme-dark-dialog-${width}.png`,fullPage:true});
+    await cancelButton.click();
+    await page.locator('#editor').waitFor({state:'hidden'});
+    stage=`theme-playground-error-${width}`;
+    await pressNav('调用测试');
+    await page.getByLabel('应用API Key（不会保存）').fill(issued.key);
+    await page.locator('#call-model').selectOption('model-'+width);
+    await page.getByLabel('消息',{exact:true}).fill('controlled theme quota input');
+    const quotaCall=page.waitForResponse(response=>new URL(response.url()).pathname==='/v1/chat/completions');
+    await page.getByRole('button',{name:'发送',exact:true}).click();
+    assert.equal((await quotaCall).status(),429);
+    await page.locator('#call-output .error').first().waitFor();
+    const errorSamples=await contrastSamples(page,[
+      {name:'error_block',selector:'#call-output .error'},
+      {name:'code_block',selector:'#call-output pre'}
+    ]);
+    for(const sample of errorSamples){
+      assert.equal(sample.missing??false,false,`${sample.name} surface present`);
+      assert.ok(sample.ratio>=4.5,`dark ${sample.name} contrast ${sample.ratio}`);
+    }
+    themeEvidence.surfaces.error={samples:errorSamples};
+    await page.screenshot({path:`test-results/theme-dark-playground-error-${width}.png`,fullPage:true});
+    stage=`theme-video-${width}`;
+    await pressNav('视频任务');
+    await page.locator(`[data-video-task-id="${firstTaskId}"]`).waitFor();
+    await page.locator(`[data-video-task-id="${firstTaskId}"]`).getByRole('button',{name:'查看',exact:true}).click();
+    await page.locator('#detail[open]').waitFor({state:'visible'});
+    const detailSurface=await page.evaluate(()=>{const style=getComputedStyle(document.getElementById('detail'));return {background:style.backgroundColor,color:style.color};});
+    assert.notEqual(detailSurface.background,'rgb(255, 255, 255)');
+    await page.getByRole('button',{name:'预览',exact:true}).click();
+    await page.locator('#video-artifact-player:not([hidden])').waitFor();
+    const playerSurface=await page.evaluate(()=>{const style=getComputedStyle(document.getElementById('video-artifact-player'));return {colorScheme:style.colorScheme,background:style.backgroundColor};});
+    assert.equal(playerSurface.colorScheme,'dark');
+    themeEvidence.surfaces.video={detail:detailSurface,player:playerSurface};
+    await page.screenshot({path:`test-results/theme-dark-video-${width}.png`,fullPage:true});
+    await page.getByRole('button',{name:'关闭详情',exact:true}).click();
+    await page.locator('#detail').waitFor({state:'hidden'});
+    stage=`theme-restore-${width}`;
+    await themePicker.getByRole('radio',{name:'跟随系统'}).check();
+    await page.evaluate(()=>{try{localStorage.removeItem('model-relay.theme');}catch{}});
+    await expectTheme(page,'light','system','restore light baseline');
+    await writeFile(`test-results/theme-surfaces-${width}.json`,JSON.stringify(themeEvidence,null,2)+'\n');
     stage=`keyboard-navigation-${width}`;await pressNav('API Keys');await keyboardJourney(page,width);
-    stage=`secret-free-screenshot-${width}`;assert.ok(await page.evaluate(()=>[...document.querySelectorAll('.secret,input[type=password]')].every(input=>input.value==='')));await page.screenshot({path:`test-results/console-${width}.png`,fullPage:true});await page.getByRole('button',{name:'退出',exact:true}).click();await page.locator('#login-panel').waitFor({state:'visible'});assert.ok(await page.evaluate(()=>[...document.querySelectorAll('.secret,input[type=password]')].every(input=>input.value==='')));await context.close();console.log(JSON.stringify({suite:'console-real-go-ui',width,result:'passed',provider:'controlled_http_not_supplier',coverage:'eleven-pages + video text/first-frame submit idempotent-success-preview-download-failure-correction-refresh + keys list search filter and clear recovery + scoped issuance/call/ledger/limit rejection + dialog keyboard + secret cleanup + playground multi-turn streaming context usage refresh-clear and recovery'}));
+    stage=`secret-free-screenshot-${width}`;assert.ok(await page.evaluate(()=>[...document.querySelectorAll('.secret,input[type=password]')].every(input=>input.value==='')));await page.screenshot({path:`test-results/console-${width}.png`,fullPage:true});await page.getByRole('button',{name:'退出',exact:true}).click();await page.locator('#login-panel').waitFor({state:'visible'});assert.equal(await page.getByRole('radiogroup',{name:'主题'}).count(),1,'login page keeps the theme group after logout');assert.ok(await page.evaluate(()=>[...document.querySelectorAll('.secret,input[type=password]')].every(input=>input.value==='')));await context.close();
+    await themeJourney(width);
+    console.log(JSON.stringify({suite:'console-real-go-ui',width,result:'passed',provider:'controlled_http_not_supplier',coverage:'eleven-pages + video text/first-frame submit idempotent-success-preview-download-failure-correction-refresh + keys list search filter and clear recovery + scoped issuance/call/ledger/limit rejection + dialog keyboard + secret cleanup + playground multi-turn streaming context usage refresh-clear and recovery'}));
   }
 } catch(error) {const errorKind=error.message?.includes('strict mode violation')?'ambiguous_locator':error.name==='TimeoutError'?'timeout':error.name==='AssertionError'?'assertion':'other';const errorName=['TimeoutError','AssertionError','Error'].includes(error.name)?error.name:'Other';let snapshot={snapshot_available:false};if(activePage)try{snapshot={snapshot_available:true,...await consoleSnapshot(activePage)};}catch{}console.error(JSON.stringify({suite:'console-real-go-ui',stage,result:'failed',error_name:errorName,error_kind:errorKind,error_text:String(error.message??'').slice(0,400),...diagnostics,...snapshot}));process.exitCode=1;} finally {await browser.close();}

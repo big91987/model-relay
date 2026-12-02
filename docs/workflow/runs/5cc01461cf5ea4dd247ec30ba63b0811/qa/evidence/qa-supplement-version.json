@@ -1,0 +1,64 @@
+{
+  "receipt": "qa-supplement-version",
+  "generated_utc": "2026-12-02T01:18:56.080Z",
+  "candidate": {
+    "head": "56cb2f23f69f4255138275aeffb18dcf01c347a8",
+    "working_tree_sha256": "fb11221615c9db26ba0b0a7f96e95d7d4adb3c4247bf9a3d593786d0ee74b96b",
+    "files": 240,
+    "go": "go1.27.4"
+  },
+  "source_unchanged_after_evidence": true,
+  "reused_receipts": {
+    "fixed_test": "tests execution 15, make verify-change exit 0",
+    "architecture_review": "code_review execution 16, candidate ff2387bb, no_findings"
+  },
+  "environment": {
+    "chromium": "147.0.7727.15",
+    "playwright": "1.59.1",
+    "node": "v26.13.0",
+    "qa_sandbox_bind": "EPERM (TCP/IPv6/Unix)",
+    "chromium_launch": "--single-process --no-zygote --no-sandbox --disable-crashpad --disable-breakpad"
+  },
+  "new_evidence": [
+    {
+      "path": "docs/workflow/runs/5cc01461cf5ea4dd247ec30ba63b0811/qa/evidence/qa-theme-restart.json",
+      "bytes": 3343,
+      "sha256": "084fb3e77c34aa50ed45817f28509f9fa820c6d0ccdaa54dc30e61a6d56ce1fc"
+    },
+    {
+      "path": "docs/workflow/runs/5cc01461cf5ea4dd247ec30ba63b0811/qa/evidence/qa-restart-run.log",
+      "bytes": 1045,
+      "sha256": "2ca486a4e9761de9e912eb6fa37d547f3d2e95db73e0909406a204a5c409831e"
+    },
+    {
+      "path": "docs/workflow/runs/5cc01461cf5ea4dd247ec30ba63b0811/qa/evidence/qa-restart-before-dark.png",
+      "bytes": 29351,
+      "sha256": "9efac24b1ab244b77ffbc5aafe2d8f60dbd7886c84aeb1f1ad715ff0dd0a5466"
+    },
+    {
+      "path": "docs/workflow/runs/5cc01461cf5ea4dd247ec30ba63b0811/qa/evidence/qa-restart-after-dark.png",
+      "bytes": 29361,
+      "sha256": "0e13e61855a70a49955239373baa0d7b3c7a4cb43e36ea1d352f963287c37186"
+    },
+    {
+      "path": "docs/workflow/runs/5cc01461cf5ea4dd247ec30ba63b0811/qa/evidence/qa-restart-after-light.png",
+      "bytes": 28921,
+      "sha256": "f840e2d0cdf71dff9e02c195b41feaed04ff03e9e35f05d193b40cf8874d285a"
+    },
+    {
+      "path": "docs/workflow/runs/5cc01461cf5ea4dd247ec30ba63b0811/qa/evidence/qa-dark-tenant-switch.json",
+      "bytes": 3263,
+      "sha256": "10ee87998e9a8a06186a0a2696c469ca5db91c76abd6ab621df4c5b083e5c2cb"
+    },
+    {
+      "path": "docs/workflow/runs/5cc01461cf5ea4dd247ec30ba63b0811/qa/evidence/qa-tenant-switch-run.log",
+      "bytes": 1151,
+      "sha256": "1cf9a19013270dda2d6d0c4baa962f60c8a2b92a5df3fafcbe7900e4c0faa755"
+    },
+    {
+      "path": "docs/workflow/runs/5cc01461cf5ea4dd247ec30ba63b0811/qa/evidence/qa-dark-tenant-switch-1280.png",
+      "bytes": 75331,
+      "sha256": "67001ab68e3c3bc22cd57dda86bcdb214e45f905a2248313937a035554fc4519"
+    }
+  ]
+}

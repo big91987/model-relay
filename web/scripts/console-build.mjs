@@ -25,5 +25,8 @@ if (previous === digest) {
 
 await mkdir(cacheDirectory, { recursive: true });
 execFileSync(process.execPath, [join(root, 'node_modules', 'vite', 'bin', 'vite.js'), 'build', '--config', 'web/vite.config.ts'], { cwd: root, stdio: 'inherit' });
+// Vite empties dist during the build, so the pre-paint bundle is emitted after
+// it and before the manifest records the final asset list.
+execFileSync(process.execPath, [join(root, 'web', 'scripts', 'theme-init-build.mjs')], { cwd: root, stdio: 'inherit' });
 execFileSync(process.execPath, [join(root, 'web', 'scripts', 'asset-manifest.mjs')], { cwd: root, stdio: 'inherit' });
 await writeFile(cacheFile, `${JSON.stringify({ source_sha256: digest }, null, 2)}\n`);

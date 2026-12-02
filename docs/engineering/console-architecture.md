@@ -15,12 +15,13 @@
 make console-deps     npm ci --ignore-scripts（保留 optional 平台二进制）
 make console-build    console-deps → node web/scripts/console-build.mjs
                       → 计算 web 源码摘要并与 .cache/console-build.json 比较
-                      → 变化时执行 vite build → asset-manifest.mjs 写 asset-manifest.json
+                      → 变化时执行 vite build → theme-init-build.mjs 生成首帧 bundle
+                      → asset-manifest.mjs 写 asset-manifest.json
 make console-test     tests/errorcodes → tsc --noEmit → vitest run
 ```
 
 - `web/vite.config.ts`：`root=web`、`base=/admin/`、`outDir=../internal/relay/web/dist`、`emptyOutDir=true`、`assetsInlineLimit=0`、`sourcemap=false`。
-- 摘要覆盖 `web/src/**`（排除 `*.test.*`）、`web/index.html`、`web/tsconfig.json`、`web/vite.config.ts`、`web/scripts/*`、根 `package.json` 与 `package-lock.json`，实现于 `web/scripts/source-digest.mjs`。
+- 摘要覆盖 `web/src/**`（排除 `*.test.*`）、`web/index.html`、`web/tsconfig.json`、`web/vite.config.ts`、`web/scripts/*`（含 `theme-init-build.mjs`）、根 `package.json` 与 `package-lock.json`，实现于 `web/scripts/source-digest.mjs`。首帧 `dist/assets/theme-init.js` 由 `web/src/app/theme-preflight.ts` 打包生成（源已包含在 `web/src/**`），进入构建陈旧检测与 `asset-manifest.files`，但清单入口选择显式排除它。
 - `internal/relay/console_assets_test.go` 用同一算法重算摘要；源码改动但未重建时 `go test` 失败（`embedded console assets are stale`）。`dist` 缺失时 Go 编译失败，不提交占位产物、不回退旧页面。
 - `dist`、`web/dist`、`.console-deps.stamp` 在 `.gitignore` 中；产品运行不需要 Node，构建宿主需要 Node 22.12+、npm 与 Playwright Chromium（仅测试）。
 
@@ -28,7 +29,7 @@ make console-test     tests/errorcodes → tsc --noEmit → vitest run
 
 | 模块 | 路径 | 允许依赖 | 职责 |
 |---|---|---|---|
-| `console-shell` | `web/src/app/**`、`web/src/main.tsx` | `console-shared`、`console-features` | 会话、租户、hash 路由、页面组装、全局失效与对话框栈 |
+| `console-shell` | `web/src/app/**`、`web/src/main.tsx` | `console-shared`、`console-features` | 会话、租户、hash 路由、页面组装、全局失效与对话框栈、唯一主题状态（`app/theme.tsx`）与首帧启动源（`app/theme-preflight.ts`） |
 | `console-shared` | `web/src/shared/**` | 无 | 业务中立传输（`api.ts`）、路由、格式化、错误分类、通用 UI |
 | `console-features` | `web/src/features/**` | `console-shared` | 十一页业务 UI、页面内状态、业务 API 调用与清理 |
 | `console-build` | `web/vite.config.ts`、`web/scripts/**` | 无 | 构建、资产清单、源码摘要 |
@@ -63,7 +64,18 @@ make console-test     tests/errorcodes → tsc --noEmit → vitest run
 
 视频能力的模块归属（架构返工两轮后的落点）：`video_store.go` 是 `video_tasks`/`video_images` 全部存储语句的唯一归属（API 只做传输与事务编排、worker 只做调度与厂商 seam、policy 只做冻结规则，契约测试 `TestVideoStorageOwnershipContract` 钉死）；`video_policy.go` 持有每 kind 能力元数据表（catalog 投影引用，不再内联协议字面量）、`videoKindSchema` 门槛级别、创建上下文解耦规则 `videoCreateContext`（客户端断连不决定创建结果，任务落真实厂商结论，刷新可查回）与轮询停机中断语义 `videoShutdownInterrupt`（停机不是厂商裁决，标注原因并保持状态）；轮询 worker 生命周期由 `videoPollWorker` 组件完整持有——stop 自取消派生 loop context 后等待在途轮询，`serve` 在启动点以 `defer` 注册 stop，任何返回路径（含 Serve 错误）先于 defer 的 store 关闭解开 worker（`cmd` 源码契约 + `TestVideoWorkerLifecycle` 运行时契约双重钉死）。
 
-## 8. 验证
+## 8. 主题契约
+
+主题是客户端显示偏好，不进入服务端 API、schema、权限或日志。规则（模式解析、存储键、系统偏好解析、根属性应用）的单一实现位于 `web/src/shared/theme.ts`，只有它接触 `localStorage` 与 `matchMedia`。React 状态唯一 owner 是壳层 `web/src/app/theme.tsx` 的 `ThemeProvider`（`main.tsx` 挂载一次）；`web/src/shared/ui.tsx` 的 `ThemePicker` 只接收 `mode`/`onChange` props，不读取存储或媒体查询。`web/src/features/**` 只消费共享 token。
+
+- **根级表达**：`document.documentElement` 同时带 `data-theme`（`light`/`dark`，已解析结果）、`data-theme-mode`（`light`/`dark`/`system`，保存的模式）与 CSSOM `style.colorScheme`（原生控件/滚动条/UA 画布）。CSS 侧 `:root{color-scheme:light}`、`:root[data-theme=dark]{color-scheme:dark}` 兜底，`accent-color:var(--accent)` 让原生 radio/progress 跟随品牌色。组件不自行判断 `system`，也不读取根属性以外的主题状态。
+- **模式与持久化**：存储键 `model-relay.theme`，只存三个枚举字面量。无值或非法值按 `system` 处理且加载不回写；只有用户在 `ThemePicker` 显式选择才写入。存储不可用/写入失败时当前会话仍生效，下次打开回默认。`system` 用 `matchMedia('(prefers-color-scheme: dark)')` 解析，仅在该模式挂监听并在离开时清理。
+- **首帧**：`web/index.html` 在 `<head>` 中以固定路径 `/admin/assets/theme-init.js` 引用同源阻塞脚本，先于 module 入口执行，按保存值/系统偏好写入上述三个根事实；CSP 仍为 `script-src 'self'`，不使用内联脚本。该脚本不是手写副本：`web/scripts/theme-init-build.mjs` 把 `web/src/app/theme-preflight.ts`（调用 `shared/theme.ts` 的 `applyBootTheme`）打包为 `internal/relay/web/dist/assets/theme-init.js`，在 Vite 清空 dist 之后、资产清单之前生成。`dist` 是固定忽略的构建产物，因此首帧逻辑只有一个作者源；启动源属于 `console-shell`（`web/src/app/**`），`architecture.json` 无需为生成物单列路径。现有 `/admin/assets/*` 路由直接服务该 bundle。
+- **Token**：`web/src/styles/theme.css` 定义浅/深两套语义 token（背景、表面、文本层级、边框、强调、危险、控制、遮罩、焦点环）。`app.css` 只使用 `var(...)`，不得写页面级主题覆盖或内联主题色。浅色值保持交付基线；为达到 WCAG AA 有意调整的文本/边框/焦点 token 在 issue 与设计记录中逐项说明。
+- **新增页面规则**：新页面/弹窗使用既有 `.card`、`.table-wrap`、`dialog`、`pre`、`.error`、`.badge` 等 primitives 与 token 即自动获得三模式、首帧和原生控件跟随；不得新增主题开关、持久化、系统监听或页面级颜色分支。
+- **验证入口**：`web/tests/theme.test.tsx` 覆盖解析/持久化/系统监听/失败降级/选择控件，并通过注入的 `ThemeEnvironment`（storage + matchMedia 桩）验证持久化失败与偏好变化，无需真实浏览器；同时读取生成的 `dist/assets/theme-init.js` 钉死首帧契约。`tests/browser/console.mjs` 的 `console-theme` 旅程在 1280/1440/390 覆盖首帧、重开、系统变化边界、非法值与存储异常，并在真实页面/弹窗/表格/播放器/错误块上采样深色对比度与焦点；Go 资产测试钉死首帧脚本先于入口与可服务性。
+
+## 9. 验证
 
 - `make verify` 的 `verify-gates` 在 `architecture-check`、`format-check`、`go mod verify` 之后执行 `console-build`，再由 `frontend-test`（`tests/errorcodes` + `tsc` + `vitest` + `node --test`）、`vet`、`test`、`build`、`browser` 依次验证。
 - `make browser` 启动真实 Go 服务，用受控 loopback 测试上游完成 1280/390/1440 三视口旅程；受控夹具只证明协议处理，不构成真实供应商证据。

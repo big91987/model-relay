@@ -1,0 +1,118 @@
+{
+  "suite": "qa-dark-tenant-switch",
+  "generated_utc": "2026-12-02T01:17:32.777Z",
+  "transport": "real relay production handler + isolated SQLite initialized by the product init entry, served to Chromium through a QA stdio bridge; no TCP listener was available in the QA sandbox (bind EPERM)",
+  "authority": "127.0.0.1:5544",
+  "chromium_version": "147.0.7727.15",
+  "tenant_creates": [
+    {
+      "status": 201,
+      "id": "fmVkI0vt8BqKVdXf8aQYnQ",
+      "name": "QA theme tenant A"
+    },
+    {
+      "status": 201,
+      "id": "qc3k2qSkIEnOiREdm_waNQ",
+      "name": "QA theme tenant B"
+    }
+  ],
+  "theme_selected": "dark",
+  "tenant_switches": [
+    {
+      "label": "switch to tenant A",
+      "selected": "fmVkI0vt8BqKVdXf8aQYnQ",
+      "state": {
+        "theme": "dark",
+        "mode": "dark",
+        "colorScheme": "dark",
+        "storage": "dark"
+      }
+    },
+    {
+      "label": "switch to tenant B",
+      "selected": "qc3k2qSkIEnOiREdm_waNQ",
+      "state": {
+        "theme": "dark",
+        "mode": "dark",
+        "colorScheme": "dark",
+        "storage": "dark"
+      }
+    },
+    {
+      "label": "switch to all tenants",
+      "selected": "",
+      "state": {
+        "theme": "dark",
+        "mode": "dark",
+        "colorScheme": "dark",
+        "storage": "dark"
+      }
+    },
+    {
+      "label": "switch back to tenant A",
+      "selected": "fmVkI0vt8BqKVdXf8aQYnQ",
+      "state": {
+        "theme": "dark",
+        "mode": "dark",
+        "colorScheme": "dark",
+        "storage": "dark"
+      }
+    }
+  ],
+  "surface_after_switch": {
+    "root_color_scheme": "dark",
+    "header": "rgb(23, 29, 39)",
+    "wrap": null,
+    "body": "rgba(0, 0, 0, 0)",
+    "storage": "dark"
+  },
+  "final_state": {
+    "theme": "dark",
+    "mode": "dark",
+    "colorScheme": "dark",
+    "storage": "dark"
+  },
+  "page_errors": [],
+  "request_counts": {
+    "html": 2,
+    "assets": 3,
+    "api": 25,
+    "other": 0
+  },
+  "api_paths_sample": [
+    "GET /admin/api/session",
+    "POST /admin/api/login",
+    "GET /admin/api/session",
+    "GET /admin/api/tenants",
+    "GET /admin/api/workspace/overview",
+    "GET /admin/api/catalog",
+    "GET /admin/api/tenants",
+    "POST /admin/api/tenants",
+    "GET /admin/api/tenants",
+    "GET /admin/api/tenants",
+    "GET /admin/api/tenants",
+    "POST /admin/api/tenants",
+    "GET /admin/api/tenants",
+    "GET /admin/api/tenants",
+    "GET /admin/api/tenants",
+    "GET /admin/api/tenants/fmVkI0vt8BqKVdXf8aQYnQ/members",
+    "GET /admin/api/tenants/fmVkI0vt8BqKVdXf8aQYnQ/invitations",
+    "GET /admin/api/tenants",
+    "GET /admin/api/tenants/qc3k2qSkIEnOiREdm_waNQ/members",
+    "GET /admin/api/tenants/qc3k2qSkIEnOiREdm_waNQ/invitations",
+    "GET /admin/api/tenants",
+    "GET /admin/api/tenants",
+    "GET /admin/api/tenants/fmVkI0vt8BqKVdXf8aQYnQ/members",
+    "GET /admin/api/tenants/fmVkI0vt8BqKVdXf8aQYnQ/invitations",
+    "GET /admin/api/tenants/fmVkI0vt8BqKVdXf8aQYnQ/keys"
+  ],
+  "checks": {
+    "dark_before_switch": true,
+    "dark_after_each_tenant_switch": true,
+    "dark_after_navigation": true,
+    "storage_unchanged": "dark"
+  },
+  "result": "passed",
+  "head_ref": "workflow/5cc01461cf5ea4dd247ec30ba63b0811",
+  "base_commit": "56cb2f23f69f4255138275aeffb18dcf01c347a8"
+}

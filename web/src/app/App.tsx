@@ -13,6 +13,8 @@ import { COPY, PAGES, type Page } from '../shared/copy';
 import { isStale, StaleScopeError } from '../shared/errors';
 import { scopedPath, tenantPath as tenantPathFor } from '../shared/paths';
 import { bootRoute, hashFor, parseHash } from '../shared/router';
+import { ThemePicker } from '../shared/ui';
+import { useTheme } from './theme';
 import { OverviewPage } from '../features/overview';
 import { ModelsPage } from '../features/models';
 import { ServicesPage } from '../features/services';
@@ -59,6 +61,7 @@ const PAGE_COMPONENTS: Record<Page, () => ReactNode> = {
 };
 
 export default function App() {
+  const { mode: themeMode, setMode: setThemeMode } = useTheme();
   const [boot, setBoot] = useState<'loading' | 'signedOut' | 'signedIn'>('loading');
   const [session, setSession] = useState<SessionState | null>(null);
   const [tenants, setTenants] = useState<Tenant[]>([]);
@@ -453,7 +456,12 @@ export default function App() {
   const pageKey = `${page}|${tenant}|${revision}|${pageNumber}|${JSON.stringify(filters)}`;
 
   if (boot === 'loading') {
-    return <div className="login-card"><div className="brand">Model Relay</div><p>{COPY.loading}</p></div>;
+    return (
+      <>
+        <div className="login-card"><div className="brand">Model Relay</div><p>{COPY.loading}</p></div>
+        <ThemePicker mode={themeMode} onChange={setThemeMode} className="auth-theme" />
+      </>
+    );
   }
 
   return (
@@ -485,6 +493,9 @@ export default function App() {
           onSubmit={acceptInvitation}
           onLogin={() => {}}
         />
+      ) : null}
+      {inviteVisible || boot !== 'signedIn' ? (
+        <ThemePicker mode={themeMode} onChange={setThemeMode} className="auth-theme" />
       ) : null}
       {boot === 'signedIn' && !inviteVisible ? (
         <div id="workspace">
@@ -530,6 +541,7 @@ export default function App() {
                 ))}
               </select>
               <span id="identity">{session ? `${session.user.account} · ${session.user.platform ? '平台管理员' : '服务端成员身份'}` : ''}</span>
+              <ThemePicker mode={themeMode} onChange={setThemeMode} className="header-theme" />
               <button id="logout" type="button" onClick={() => { void logout(); }}>退出</button>
             </header>
             <main>
