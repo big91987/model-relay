@@ -32,7 +32,6 @@ func (server *Server) consoleReports(writer http.ResponseWriter, request *http.R
 		failure(writer, status, "scope_unavailable", "")
 		return
 	}
-	where, args := visibility.predicate()
 	if parts[0] == "audit" {
 		if tenantID != "" {
 			role, _ := scopedRole(transaction, principal, tenantID)
@@ -68,27 +67,28 @@ func (server *Server) consoleReports(writer http.ResponseWriter, request *http.R
 	requestIDFilter := strings.TrimSpace(request.URL.Query().Get("request_id"))
 	fromFilter := strings.TrimSpace(request.URL.Query().Get("from"))
 	toFilter := strings.TrimSpace(request.URL.Query().Get("to"))
-	for _, filter := range []struct{ value, column string }{
-		{modelFilter, "r.alias"},
-		{keyFilter, "r.key_id"},
-		{stateFilter, "r.state"},
-		{requestIDFilter, "r.id"},
-	} {
-		if filter.value != "" {
-			where += " AND " + filter.column + "=?"
-			args = append(args, filter.value)
-		}
-	}
-	for _, filter := range []struct{ value, operator string }{{fromFilter, ">="}, {toFilter, "<="}} {
-		if filter.value != "" {
-			if _, err := time.Parse(time.RFC3339Nano, filter.value); err != nil {
+	for _, value := range []string{fromFilter, toFilter} {
+		if value != "" {
+			if _, err := time.Parse(time.RFC3339Nano, value); err != nil {
 				failure(writer, 400, "invalid_time_filter", "")
 				return
 			}
-			where += " AND julianday(r.time)" + filter.operator + "julianday(?)"
-			args = append(args, filter.value)
 		}
 	}
+	// The adapter maps the request into the ledger capability's explicit scope
+	// once; the same predicate then feeds the list/detail routes, the usage
+	// groups and the usage totals, so a filter can never apply to one and not
+	// the other.
+	scope := requestLedgerExportScope{
+		reportVisibility: visibility,
+		Model:            modelFilter,
+		KeyID:            keyFilter,
+		State:            stateFilter,
+		RequestID:        requestIDFilter,
+		From:             fromFilter,
+		To:               toFilter,
+	}
+	where, args := scope.predicate()
 	base := " FROM requests r LEFT JOIN key_controls c ON c.key_id=r.key_id LEFT JOIN admissions a ON a.request_id=r.id WHERE " + where
 	if len(parts) == 2 && parts[1] != "export" && parts[0] == "requests" {
 		base += " AND r.id=?"
@@ -139,19 +139,22 @@ func (server *Server) consoleReports(writer http.ResponseWriter, request *http.R
 		return
 	}
 	if parts[0] == "usage" && len(parts) == 1 {
-		ledgerSum := func(field string) string {
-			return "(SELECT coalesce(sum(e." + field + "),0) FROM charge_entries e JOIN requests er ON er.id=e.request_id LEFT JOIN key_controls ec ON ec.key_id=er.key_id WHERE er.alias=r.alias AND " + strings.ReplaceAll(strings.ReplaceAll(where, "c.", "ec."), "r.", "er.") + ")"
-		}
-		arguments := []any{}
-		for index := 0; index < 5; index++ {
-			arguments = append(arguments, args...)
-		}
-		values, err := queryMaps(transaction, "SELECT r.alias,count(*) AS requests,coalesce(sum(a.pending),0) AS pending,coalesce(sum(a.fee_reserved),0) AS reserved_micro_usd,"+ledgerSum("fee")+" AS fee_micro_usd,"+ledgerSum("cost")+" AS cost_micro_usd,"+ledgerSum("input_tokens")+" AS confirmed_input_tokens,"+ledgerSum("output_tokens")+" AS confirmed_output_tokens"+base+" GROUP BY r.alias ORDER BY r.alias", arguments...)
+		// The relay capability owns both reads: the alias groups and the
+		// scope-wide totals come from one call, one predicate and one
+		// transaction snapshot. The adapter only serializes the result, so page,
+		// page_size and the table's client search can never narrow the totals.
+		report, err := requestLedgerUsage(transaction, scope)
 		if err != nil {
 			failure(writer, 503, "storage_unavailable", "")
 			return
 		}
-		reply(writer, 200, map[string]any{"items": values, "currency": "USD", "unknown_is_not_zero": true})
+		reply(writer, 200, map[string]any{
+			"items":               report.Items,
+			"totals":              report.Totals.response(),
+			"applied_time":        map[string]any{"from": fromFilter, "to": toFilter},
+			"currency":            "USD",
+			"unknown_is_not_zero": true,
+		})
 		return
 	}
 	page, size := 1, 25
@@ -177,15 +180,7 @@ func (server *Server) consoleReports(writer http.ResponseWriter, request *http.R
 		// page/page_size. The adapter maps the request into the ledger
 		// capability's explicit scope; ledger_export.go owns the projection,
 		// predicate and fee status. The handler only serializes.
-		result, err := requestLedgerExport(transaction, requestLedgerExportScope{
-			reportVisibility: visibility,
-			Model:            modelFilter,
-			KeyID:            keyFilter,
-			State:            stateFilter,
-			RequestID:        requestIDFilter,
-			From:             fromFilter,
-			To:               toFilter,
-		})
+		result, err := requestLedgerExport(transaction, scope)
 		if err != nil {
 			failure(writer, 503, "storage_unavailable", "")
 			return

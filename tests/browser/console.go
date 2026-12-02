@@ -3,6 +3,8 @@ package main
 import (
 	"bufio"
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"net"
@@ -357,6 +359,7 @@ func consoleJourneyAtWidth(width int) error {
 				"RELAY_CONSOLE_PASSWORD="+password,
 				"RELAY_CONSOLE_UPSTREAM="+upstreamAddress,
 				"RELAY_CONSOLE_WIDTH="+fmt.Sprint(width),
+				"RELAY_CONSOLE_SEED_TOKEN="+ui.seedToken,
 			)
 			journey.Stdout = os.Stdout
 			journey.Stderr = os.Stderr
@@ -395,11 +398,100 @@ func consoleJourneyAtWidth(width int) error {
 // keeps out of operator configuration. The binary still creates and reopens the
 // database, and the restart readback below runs the real `serve` subcommand.
 type consoleUI struct {
-	origin string
-	stop   func() error
+	origin    string
+	seedToken string
+	stop      func() error
+}
+
+// usageFixtureAliases is the number of distinct aliases the usage fixture
+// writes, sized above the table's 25-row group so the journey can page.
+const usageFixtureAliases = 26
+
+// seedUsageFixture writes one isolated tenant into the journey's own temp
+// SQLite: 26 alias groups, a boundary-inclusive window, every fee state and one
+// amount above 2^53. It is harness data preparation, not a product write path.
+func seedUsageFixture(store *relay.Store) (string, error) {
+	suffix := make([]byte, 8)
+	if _, err := rand.Read(suffix); err != nil {
+		return "", err
+	}
+	token := hex.EncodeToString(suffix)
+	tenantID := "usage-fixture-" + token
+	keyID := "usage-fixture-key-" + token
+	digest := make([]byte, 32)
+	if _, err := rand.Read(digest); err != nil {
+		return "", err
+	}
+	transaction, err := store.DB.Begin()
+	if err != nil {
+		return "", err
+	}
+	defer transaction.Rollback()
+	if _, err := transaction.Exec("INSERT INTO tenants(id,name,active,created) VALUES(?,?,1,?)", tenantID, "用量夹具租户", "2026-09-01T00:00:00Z"); err != nil {
+		return "", err
+	}
+	if _, err := transaction.Exec("INSERT INTO app_keys(id,name,digest,hint,enabled,created) VALUES(?,?,?,?,1,?)", keyID, "usage fixture key", digest, "usage-fixture", "2026-09-01T00:00:00Z"); err != nil {
+		return "", err
+	}
+	if _, err := transaction.Exec("INSERT INTO key_controls(key_id,tenant_id,application,expires,revoked,revision,legacy) VALUES(?,?,'tests',NULL,0,1,0)", keyID, tenantID); err != nil {
+		return "", err
+	}
+	for index := 1; index <= usageFixtureAliases; index++ {
+		id := fmt.Sprintf("usage-fixture-%s-%02d", token, index)
+		alias := fmt.Sprintf("usage-alias-%02d", index)
+		at := "2026-09-01T12:00:00Z"
+		if index == 1 {
+			at = "2026-09-01T00:00:00Z"
+		}
+		if index == usageFixtureAliases {
+			at = "2026-09-02T00:00:00Z"
+		}
+		state := "success"
+		if index == 23 || index == 24 {
+			state = "rejected"
+		}
+		if _, err := transaction.Exec("INSERT INTO requests(id,time,key_id,alias,model,stream,revision,state,error_code,upstream_status,duration_ms,prompt_tokens,completion_tokens,total_tokens) VALUES(?,?,?,?,'controlled',0,1,?,'',200,10,1,1,2)", id, at, keyID, alias, state); err != nil {
+			return "", err
+		}
+		if index == 23 || index == 24 {
+			continue
+		}
+		pending, reserved := int64(0), int64(0)
+		if index == 25 {
+			pending, reserved = 1, 777
+		}
+		if _, err := transaction.Exec("INSERT INTO admissions(request_id,tenant_id,key_id,period,minute,accepted,running,tokens_reserved,fee_reserved,pending) VALUES(?,?,?,'2026-09',?,'2026-09-01T12:00:00Z',0,0,?,?)", id, tenantID, keyID, at, reserved, pending); err != nil {
+			return "", err
+		}
+		fee, cost := int64(0), int64(0)
+		switch {
+		case index <= 21:
+			fee, cost = int64(1000+index-1), int64(100+index-1)
+		case index == usageFixtureAliases:
+			fee, cost = 9007199254740993, 1
+		}
+		if fee != 0 || cost != 0 {
+			if _, err := transaction.Exec("INSERT INTO charge_entries(id,request_id,ordinal,revision,period,input_tokens,output_tokens,cost,fee,reason,evidence) VALUES(?,?,1,1,'2026-09',1,1,?,?,'controlled','controlled')", id+"-charge", id, cost, fee); err != nil {
+				return "", err
+			}
+		}
+	}
+	if err := transaction.Commit(); err != nil {
+		return "", err
+	}
+	return tenantID, nil
 }
 
 func openConsoleHandler(location relay.Location, authority, testAuthority string) (http.Handler, func() error, error) {
+	return openConsoleHandlerWithSeed(location, authority, testAuthority, "")
+}
+
+// openConsoleHandlerWithSeed mounts a harness-only fixture writer in front of
+// the production handler. The route exists only in this test binary, requires
+// the per-run random capability token, and writes to the same isolated temp
+// SQLite the journey already owns. It is not a product endpoint and never ships
+// in cmd/model-relay.
+func openConsoleHandlerWithSeed(location relay.Location, authority, testAuthority, seedToken string) (http.Handler, func() error, error) {
 	store, err := relay.OpenAt(location)
 	if err != nil {
 		return nil, nil, fmt.Errorf("open SQLITE_PATH installation: %w", err)
@@ -408,7 +500,7 @@ func openConsoleHandler(location relay.Location, authority, testAuthority string
 		store.Close()
 		return nil, nil, fmt.Errorf("installation schema %d is not 6", store.Schema)
 	}
-	var handler http.Handler = relay.New(store, relay.Config{
+	server := relay.New(store, relay.Config{
 		Authority: authority,
 		Version:   "console-controlled-verification",
 		Policy:    relay.Policy{TestAuthority: testAuthority},
@@ -417,16 +509,37 @@ func openConsoleHandler(location relay.Location, authority, testAuthority string
 		// seconds instead of the production 10-second ticks.
 		VideoPollInterval: time.Second,
 	})
+	var handler http.Handler = server
+	if seedToken != "" {
+		production := handler
+		handler = http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+			if request.Method != http.MethodPost || request.URL.Path != "/test/seed-usage" {
+				production.ServeHTTP(writer, request)
+				return
+			}
+			if request.Header.Get("X-Test-Seed-Token") != seedToken {
+				http.NotFound(writer, request)
+				return
+			}
+			tenant, err := seedUsageFixture(store)
+			if err != nil {
+				http.Error(writer, err.Error(), http.StatusInternalServerError)
+				return
+			}
+			writer.Header().Set("Content-Type", "application/json")
+			fmt.Fprintf(writer, `{"tenant":%q}`, tenant)
+		})
+	}
 	// The worker owns a dedicated cancelable context: ui.stop cancels it
 	// before waiting, so the poll loop and any in-flight provider call release
 	// deterministically and the SQLite store closes uncontended. A
 	// context.Background start here is exactly the shutdown defect this
 	// harness must not reintroduce — serve itself cancels the root context.
 	workerContext, cancelWorker := context.WithCancel(context.Background())
-	handler.(*relay.Server).StartVideoWorker(workerContext)
+	server.StartVideoWorker(workerContext)
 	return handler, func() error {
 		cancelWorker()
-		handler.(*relay.Server).StopVideoWorker()
+		server.StopVideoWorker()
 		return store.Close()
 	}, nil
 }
@@ -437,7 +550,13 @@ func startConsoleUI(location relay.Location, testAuthority string) (*consoleUI, 
 		return nil, fmt.Errorf("listener unavailable: %w", err)
 	}
 	authority := listener.Addr().String()
-	handler, closeStore, err := openConsoleHandler(location, authority, testAuthority)
+	capability := make([]byte, 24)
+	if _, err := rand.Read(capability); err != nil {
+		listener.Close()
+		return nil, fmt.Errorf("seed capability unavailable: %w", err)
+	}
+	seedToken := hex.EncodeToString(capability)
+	handler, closeStore, err := openConsoleHandlerWithSeed(location, authority, testAuthority, seedToken)
 	if err != nil {
 		listener.Close()
 		return nil, err
@@ -454,7 +573,8 @@ func startConsoleUI(location relay.Location, testAuthority string) (*consoleUI, 
 		_ = server.Serve(listener)
 	}()
 	return &consoleUI{
-		origin: "http://" + authority,
+		origin:    "http://" + authority,
+		seedToken: seedToken,
 		stop: func() error {
 			_ = server.Close()
 			<-done
