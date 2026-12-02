@@ -273,12 +273,17 @@ type exportCharge struct {
 
 func addExportRequest(test *testing.T, fixture *governedFixture, id, alias, state string, prompt, completion, total any, admission *exportAdmission, legacy bool, charges []exportCharge) {
 	test.Helper()
+	addExportRequestAt(test, fixture, id, alias, state, "2026-09-30T23:59:00Z", prompt, completion, total, admission, legacy, charges)
+}
+
+func addExportRequestAt(test *testing.T, fixture *governedFixture, id, alias, state, at string, prompt, completion, total any, admission *exportAdmission, legacy bool, charges []exportCharge) {
+	test.Helper()
 	transaction, err := fixture.store.DB.Begin()
 	if err != nil {
 		test.Fatal("export fixture transaction", err)
 	}
 	defer transaction.Rollback()
-	if _, err := transaction.Exec("INSERT INTO requests(id,time,key_id,alias,model,stream,revision,state,error_code,upstream_status,duration_ms,prompt_tokens,completion_tokens,total_tokens) VALUES(?,?,?,?,?,0,1,?,'',200,10,?,?,?)", id, "2026-09-30T23:59:00Z", fixture.keyID, alias, "controlled", state, prompt, completion, total); err != nil {
+	if _, err := transaction.Exec("INSERT INTO requests(id,time,key_id,alias,model,stream,revision,state,error_code,upstream_status,duration_ms,prompt_tokens,completion_tokens,total_tokens) VALUES(?,?,?,?,?,0,1,?,'',200,10,?,?,?)", id, at, fixture.keyID, alias, "controlled", state, prompt, completion, total); err != nil {
 		test.Fatal("export fixture request", err)
 	}
 	if admission != nil {
@@ -730,6 +735,281 @@ SELECT 'bulk-'||printf('%05d',n),'2026-09-01T00:00:00Z',?,'governed','controlled
 	}
 }
 
+func totalsNumber(value any) int64 {
+	switch item := value.(type) {
+	case float64:
+		return int64(item)
+	case int64:
+		return item
+	case string:
+		parsed, _ := strconv.ParseInt(item, 10, 64)
+		return parsed
+	}
+	return 0
+}
+
+// usageTotals reads the usage response and returns the decoded totals map so
+// each case asserts the published contract, not internal counters.
+func usageTotals(test *testing.T, client *consoleClient, path string) (int, map[string]any) {
+	test.Helper()
+	status, response := client.call("GET", path, nil, "")
+	if status != 200 {
+		return status, nil
+	}
+	totals, _ := response["totals"].(map[string]any)
+	return status, totals
+}
+
+func usageItemsFee(items []any) (requests, fee int64) {
+	for _, item := range items {
+		row := item.(map[string]any)
+		requests += totalsNumber(row["requests"])
+		fee += totalsNumber(row["fee_micro_usd"])
+	}
+	return requests, fee
+}
+
+// TestConsoleSummariesUsageTotalsBoundaries pins the inclusive UTC time window
+// and the pagination-independent scope of the usage totals (AC-1, AC-2).
+func TestConsoleSummariesUsageTotalsBoundaries(test *testing.T) {
+	test.Parallel()
+	fixture := governedInstallation(test, false)
+	addExportRequestAt(test, fixture, "bound-start", "governed", "success", "2026-09-01T00:00:00Z", 1, 1, 2,
+		&exportAdmission{period: "2026-09"}, false, []exportCharge{{ordinal: 1, revision: 1, input: 1, output: 1, cost: 2, fee: 3}})
+	addExportRequestAt(test, fixture, "bound-middle", "governed", "success", "2026-09-01T12:00:00Z", 1, 1, 2,
+		&exportAdmission{period: "2026-09"}, false, []exportCharge{{ordinal: 1, revision: 1, input: 1, output: 1, cost: 2, fee: 5}})
+	addExportRequestAt(test, fixture, "bound-outside", "governed", "success", "2026-09-02T00:00:00Z", 1, 1, 2,
+		&exportAdmission{period: "2026-09"}, false, []exportCharge{{ordinal: 1, revision: 1, input: 1, output: 1, cost: 2, fee: 7}})
+	scope := "tenant=" + fixture.tenant
+	cases := []struct {
+		name      string
+		from, to  string
+		requests  int64
+		fee, cost int64
+	}{
+		{"closed window includes both boundaries", "2026-09-01T00:00:00Z", "2026-09-01T23:59:59Z", 2, 8, 4},
+		{"from just inside excludes the start row", "2026-09-01T00:00:01Z", "2026-09-01T23:59:59Z", 1, 5, 2},
+		{"to just before the middle excludes it", "2026-09-01T00:00:00Z", "2026-09-01T11:59:59Z", 1, 3, 2},
+		{"only from", "2026-09-01T12:00:00Z", "", 2, 12, 4},
+		{"only to", "", "2026-09-01T00:00:00Z", 1, 3, 2},
+		{"offset equivalent of the same instant", "2026-09-01T08:00:00+08:00", "2026-09-01T23:59:59Z", 2, 8, 4},
+	}
+	for _, item := range cases {
+		query := scope
+		if item.from != "" {
+			query += "&from=" + url.QueryEscape(item.from)
+		}
+		if item.to != "" {
+			query += "&to=" + url.QueryEscape(item.to)
+		}
+		status, totals := usageTotals(test, &fixture.admin, "usage?"+query)
+		if status != 200 || totals == nil {
+			test.Fatalf("usage totals %s: status=%d", item.name, status)
+		}
+		if totalsNumber(totals["requests"]) != item.requests || totalsNumber(totals["fee_micro_usd"]) != item.fee || totalsNumber(totals["cost_micro_usd"]) != item.cost || totalsNumber(totals["confirmed_requests"]) != item.requests {
+			test.Fatalf("usage totals %s: %v", item.name, totals)
+		}
+		status, response := fixture.admin.call("GET", "usage?"+query, nil, "")
+		if status != 200 {
+			test.Fatalf("usage items %s: status=%d", item.name, status)
+		}
+		requests, fee := usageItemsFee(response["items"].([]any))
+		if requests != item.requests || fee != item.fee {
+			test.Fatalf("usage groups must sum to totals %s: groups=%d/%d totals=%d/%d", item.name, requests, fee, item.requests, item.fee)
+		}
+	}
+	// Leading/trailing whitespace is trimmed before parsing and echoed in the
+	// applied window; pagination parameters never narrow the totals.
+	query := scope + "&from=" + url.QueryEscape(" 2026-09-01T00:00:00Z ") + "&to=" + url.QueryEscape(" 2026-09-01T23:59:59Z ") + "&page=2&page_size=5"
+	status, response := fixture.admin.call("GET", "usage?"+query, nil, "")
+	if status != 200 {
+		test.Fatal("trimmed usage totals", status)
+	}
+	totals := response["totals"].(map[string]any)
+	applied := response["applied_time"].(map[string]any)
+	if totalsNumber(totals["requests"]) != 2 || applied["from"] != "2026-09-01T00:00:00Z" || applied["to"] != "2026-09-01T23:59:59Z" {
+		test.Fatalf("trimmed window must be applied and echoed: totals=%v applied=%v", totals, applied)
+	}
+	status, _ = fixture.admin.call("GET", "usage?"+scope+"&from=not-a-time", nil, "")
+	if status != 400 {
+		test.Fatal("invalid time filter must fail the usage read", status)
+	}
+}
+
+// TestConsoleSummariesUsageTotalsStatusAndReconciliation pins the single fee
+// classification shared with the export, the real-zero definition, exact
+// amounts above 2^53, and the reconciliation against CSV rows and the ledger
+// (AC-3, AC-4).
+func TestConsoleSummariesUsageTotalsStatusAndReconciliation(test *testing.T) {
+	test.Parallel()
+	fixture := governedInstallation(test, false)
+	addExportRequestAt(test, fixture, "totals-confirmed", "governed", "success", "2026-09-01T00:00:00Z", 1, 1, 2,
+		&exportAdmission{period: "2026-09"}, false, []exportCharge{{ordinal: 1, revision: 1, input: 1, output: 1, cost: 4, fee: 12}})
+	addExportRequestAt(test, fixture, "totals-zero", "governed", "success", "2026-09-01T00:00:00Z", 0, 0, 0,
+		&exportAdmission{period: "2026-09"}, false, nil)
+	addExportRequestAt(test, fixture, "totals-not-charged", "governed", "rejected", "2026-09-01T00:00:00Z", nil, nil, nil, nil, false, nil)
+	addExportRequestAt(test, fixture, "totals-partial", "governed", "success", "2026-09-01T00:00:00Z", 1, 2, 3,
+		&exportAdmission{period: "2026-09", pending: 1, feeReserved: 5}, false, nil)
+	addExportRequestAt(test, fixture, "totals-legacy", "governed", "success", "2026-09-01T00:00:00Z", 1, 1, 2,
+		&exportAdmission{period: "2026-09"}, true, nil)
+	addExportRequestAt(test, fixture, "totals-big", "governed", "success", "2026-09-01T00:00:00Z", 1, 1, 2,
+		&exportAdmission{period: "2026-09"}, false, []exportCharge{{ordinal: 1, revision: 1, input: 1, output: 1, cost: 1, fee: 9007199254740993}})
+	scope := "tenant=" + fixture.tenant
+	status, totals := usageTotals(test, &fixture.admin, "usage?"+scope)
+	if status != 200 || totals == nil {
+		test.Fatal("usage totals", status)
+	}
+	want := map[string]int64{
+		"requests":             6,
+		"fee_micro_usd":        9007199254741005,
+		"cost_micro_usd":       5,
+		"reserved_micro_usd":   5,
+		"pending":              1,
+		"confirmed_requests":   3,
+		"pending_requests":     2,
+		"not_charged_requests": 1,
+		"zero_fee_requests":    2,
+	}
+	for name, value := range want {
+		if got := totalsNumber(totals[name]); got != value {
+			test.Fatalf("usage totals %s: got %d want %d (%v)", name, got, value, totals)
+		}
+	}
+	if totals["fee_micro_usd"] != "9007199254741005" {
+		test.Fatalf("amounts above 2^53 must stay exact decimal strings, got %#v", totals["fee_micro_usd"])
+	}
+	if confirmed, pending, notCharged := totalsNumber(totals["confirmed_requests"]), totalsNumber(totals["pending_requests"]), totalsNumber(totals["not_charged_requests"]); confirmed+pending+notCharged != totalsNumber(totals["requests"]) {
+		test.Fatal("every request must fall into exactly one fee status")
+	}
+	// The same filtered scope reconciles row by row with the export CSV.
+	status, _, body := exportCSV(test, fixture, &fixture.admin, scope)
+	if status != 200 {
+		test.Fatal("usage reconciliation export", status)
+	}
+	rows, _ := parseExport(test, body)
+	var csvFee, csvCost int64
+	for _, row := range rows {
+		csvFee += totalsNumber(row["fee_micro_usd"])
+		csvCost += totalsNumber(row["cost_micro_usd"])
+	}
+	if int64(len(rows)) != totalsNumber(totals["requests"]) || csvFee != totalsNumber(totals["fee_micro_usd"]) || csvCost != totalsNumber(totals["cost_micro_usd"]) {
+		test.Fatalf("CSV rows must reconcile with totals: rows=%d fee=%d cost=%d totals=%v", len(rows), csvFee, csvCost, totals)
+	}
+	var ledgerFee, ledgerCost int64
+	if err := fixture.store.DB.QueryRow("SELECT coalesce(sum(fee),0),coalesce(sum(cost),0) FROM charge_entries").Scan(&ledgerFee, &ledgerCost); err != nil {
+		test.Fatal("direct ledger sum", err)
+	}
+	if ledgerFee != totalsNumber(totals["fee_micro_usd"]) || ledgerCost != totalsNumber(totals["cost_micro_usd"]) {
+		test.Fatalf("persistent ledger must reconcile with totals: ledger=%d/%d totals=%v", ledgerFee, ledgerCost, totals)
+	}
+	// The usage page exports through usage/export; it is the same capability.
+	status, exported := fixture.admin.raw("GET", "usage/export?"+scope)
+	if status != 200 || !strings.Contains(exported, "fee_status") || strings.Contains(exported, "totals-big") == false {
+		test.Fatalf("usage/export must publish the same row set: status=%d", status)
+	}
+}
+
+// TestConsoleSummariesUsageTotalsScope pins that totals never widen the
+// resolved tenant/developer visibility used by the rows and the export (AC-5).
+func TestConsoleSummariesUsageTotalsScope(test *testing.T) {
+	test.Parallel()
+	fixture := governedInstallation(test, false)
+	addExportRequestAt(test, fixture, "scope-own", "governed", "success", "2026-09-01T00:00:00Z", 1, 1, 2,
+		&exportAdmission{period: "2026-09"}, false, []exportCharge{{ordinal: 1, revision: 1, input: 1, output: 1, cost: 1, fee: 3}})
+	status, other := fixture.admin.call("POST", "tenants", map[string]any{"name": "Other usage team"}, "")
+	if status != 201 {
+		test.Fatal("other usage tenant", status)
+	}
+	otherTenant := other["id"].(string)
+	if _, err := fixture.store.DB.Exec("INSERT INTO app_keys(id,name,digest,hint,enabled,created) VALUES('usage-other-key','controlled other key',x'02','hint',1,'2026-09-01T00:00:00Z')"); err != nil {
+		test.Fatal("usage other key fixture", err)
+	}
+	if _, err := fixture.store.DB.Exec("INSERT INTO key_controls(key_id,tenant_id,application,expires,revoked,revision,legacy) VALUES('usage-other-key',?,'tests',NULL,0,1,0)", otherTenant); err != nil {
+		test.Fatal("usage other key control fixture", err)
+	}
+	addExportRequestAt(test, fixture, "scope-other", "governed", "success", "2026-09-01T00:00:00Z", 1, 1, 2,
+		&exportAdmission{period: "2026-09"}, false, []exportCharge{{ordinal: 1, revision: 1, input: 1, output: 1, cost: 1, fee: 4}})
+	if _, err := fixture.store.DB.Exec("UPDATE requests SET key_id='usage-other-key' WHERE id='scope-other'"); err != nil {
+		test.Fatal("usage other request key fixture", err)
+	}
+	if _, err := fixture.store.DB.Exec("UPDATE admissions SET key_id='usage-other-key' WHERE request_id='scope-other'"); err != nil {
+		test.Fatal("usage other admission key fixture", err)
+	}
+	status, all := usageTotals(test, &fixture.admin, "usage")
+	if status != 200 || totalsNumber(all["requests"]) != 2 || totalsNumber(all["fee_micro_usd"]) != 7 {
+		test.Fatalf("platform all-tenant totals: status=%d totals=%v", status, all)
+	}
+	status, own := usageTotals(test, &fixture.admin, "usage?tenant="+fixture.tenant)
+	if status != 200 || totalsNumber(own["requests"]) != 1 || totalsNumber(own["fee_micro_usd"]) != 3 {
+		test.Fatalf("platform selected-tenant totals: status=%d totals=%v", status, own)
+	}
+	people := map[string]*consoleClient{}
+	for _, role := range []string{"administrator", "finance", "developer"} {
+		account := role + "@usage.example.test"
+		status, invitation := fixture.admin.call("POST", "tenants/"+fixture.tenant+"/invitations", map[string]any{"account": account, "role": role}, "")
+		if status != 201 {
+			test.Fatal("usage invitation", role, status)
+		}
+		person := &consoleClient{test: test, server: fixture.server}
+		if status, _ := person.call("POST", "invitations/accept", map[string]any{"token": invitation["acceptance_token"], "password": "controlled-usage-password"}, ""); status != 200 {
+			test.Fatal("usage acceptance", role, status)
+		}
+		if status, _ := person.call("POST", "login", map[string]any{"account": account, "password": "controlled-usage-password"}, ""); status != 200 {
+			test.Fatal("usage login", role, status)
+		}
+		people[role] = person
+	}
+	for _, role := range []string{"administrator", "finance"} {
+		status, totals := usageTotals(test, people[role], "usage?tenant="+fixture.tenant)
+		if status != 200 || totalsNumber(totals["requests"]) != 1 || totalsNumber(totals["fee_micro_usd"]) != 3 {
+			test.Fatalf("tenant %s totals: status=%d totals=%v", role, status, totals)
+		}
+		if status, _ := people[role].call("GET", "usage?tenant="+otherTenant, nil, ""); status != 404 {
+			test.Fatalf("tenant %s cross-tenant totals: status=%d", role, status)
+		}
+	}
+	status, developer := usageTotals(test, people["developer"], "usage?tenant="+fixture.tenant)
+	if status != 200 || totalsNumber(developer["requests"]) != 0 || totalsNumber(developer["fee_micro_usd"]) != 0 {
+		test.Fatalf("developer must not see totals for unassigned keys: status=%d totals=%v", status, developer)
+	}
+	if status, _ := people["developer"].call("GET", "usage?tenant="+otherTenant, nil, ""); status != 404 {
+		test.Fatal("developer cross-tenant totals", status)
+	}
+	if status, _ := people["finance"].call("GET", "usage", nil, ""); status != 400 {
+		test.Fatal("non-platform totals without a tenant", status)
+	}
+	anonymous := &consoleClient{test: test, server: fixture.server}
+	if status, _ := anonymous.call("GET", "usage?tenant="+fixture.tenant, nil, ""); status != 401 {
+		test.Fatal("unauthenticated totals", status)
+	}
+}
+
+// TestConsoleSummariesUsageTotalsFailures pins the empty scope, invalid time
+// and storage failure results (AC-6).
+func TestConsoleSummariesUsageTotalsFailures(test *testing.T) {
+	test.Parallel()
+	fixture := governedInstallation(test, false)
+	status, response := fixture.admin.call("GET", "usage?tenant="+fixture.tenant, nil, "")
+	if status != 200 {
+		test.Fatal("empty usage totals", status)
+	}
+	totals := response["totals"].(map[string]any)
+	if totalsNumber(totals["requests"]) != 0 || totals["fee_micro_usd"] != "0" || totalsNumber(totals["zero_fee_requests"]) != 0 || len(response["items"].([]any)) != 0 {
+		test.Fatalf("empty scope must report zero requests without inventing fees: %v", response)
+	}
+	if status, _ := fixture.admin.call("GET", "usage?tenant="+fixture.tenant+"&to=2026-13-01T00:00:00Z", nil, ""); status != 400 {
+		test.Fatal("invalid time must fail before any total", status)
+	}
+	broken := governedInstallation(test, false)
+	if _, err := broken.store.DB.Exec("DROP TABLE charge_entries"); err != nil {
+		test.Fatal("usage storage failure fixture", err)
+	}
+	status, failureBody := broken.admin.call("GET", "usage?tenant="+broken.tenant, nil, "")
+	if status != 503 || failureBody["error"].(map[string]any)["code"] != "storage_unavailable" {
+		test.Fatalf("storage failure must be a JSON 503: status=%d body=%v", status, failureBody)
+	}
+}
+
 // TestConsoleSummariesExportOwnershipContract pins the single owning module of
 // the call-ledger export (architecture review: module_responsibilities).
 // ledger_export.go owns the fee finality rule, the typed export scope, its
@@ -746,6 +1026,9 @@ func TestConsoleSummariesExportOwnershipContract(test *testing.T) {
 		"type requestLedgerExportScope struct",
 		"func (scope requestLedgerExportScope) predicate(",
 		"func requestLedgerExport(transaction *sql.Tx",
+		"func requestLedgerTotals(transaction *sql.Tx",
+		"func requestLedgerUsage(transaction *sql.Tx",
+		"requestLedgerSettlementProjection",
 		"var requestLedgerExportColumns =",
 		"feeStatusConfirmed",
 		"feeStatusPending",
@@ -778,7 +1061,26 @@ func TestConsoleSummariesExportOwnershipContract(test *testing.T) {
 	if !strings.Contains(text, "requestLedgerExport(transaction") {
 		test.Fatal("the call-detail export adapter must delegate to the owning module")
 	}
-	if strings.Contains(text, "AS admission_running") {
-		test.Fatal("the adapter must not rebuild the export projection")
+	if !strings.Contains(text, "requestLedgerUsage(transaction") {
+		test.Fatal("the usage adapter must delegate both groups and totals to the owning module")
+	}
+	if strings.Contains(text, "AS admission_running") || strings.Contains(text, `"confirmed_requests"`) || strings.Contains(text, "GROUP BY r.alias") || strings.Contains(text, "coalesce(sum(a.fee_reserved)") {
+		test.Fatal("the adapter must not rebuild the export projection, usage groups or totals classification")
+	}
+	// The export and the totals must both compose the one settlement
+	// projection: a second inline SQL copy would silently diverge. The constant
+	// declaration plus one use in each read model is the minimum.
+	owner, err := os.ReadFile("ledger_export.go")
+	if err != nil {
+		test.Fatal("read owner", err)
+	}
+	ownerText := string(owner)
+	for _, function := range []string{"func requestLedgerExport(transaction *sql.Tx", "func requestLedgerTotals(transaction *sql.Tx"} {
+		if !strings.Contains(ownerText, function) {
+			test.Fatal("the owning module must keep both ledger read models", function)
+		}
+	}
+	if strings.Count(ownerText, "requestLedgerSettlementProjection") < 3 {
+		test.Fatal("export and totals must share one settlement projection instead of inline SQL copies")
 	}
 }

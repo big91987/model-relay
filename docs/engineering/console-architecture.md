@@ -64,7 +64,7 @@ make console-test     tests/errorcodes → tsc --noEmit → vitest run
 
 视频能力的模块归属（架构返工两轮后的落点）：`video_store.go` 是 `video_tasks`/`video_images` 全部存储语句的唯一归属（API 只做传输与事务编排、worker 只做调度与厂商 seam、policy 只做冻结规则，契约测试 `TestVideoStorageOwnershipContract` 钉死）；`video_policy.go` 持有每 kind 能力元数据表（catalog 投影引用，不再内联协议字面量）、`videoKindSchema` 门槛级别、创建上下文解耦规则 `videoCreateContext`（客户端断连不决定创建结果，任务落真实厂商结论，刷新可查回）与轮询停机中断语义 `videoShutdownInterrupt`（停机不是厂商裁决，标注原因并保持状态）；轮询 worker 生命周期由 `videoPollWorker` 组件完整持有——stop 自取消派生 loop context 后等待在途轮询，`serve` 在启动点以 `defer` 注册 stop，任何返回路径（含 Serve 错误）先于 defer 的 store 关闭解开 worker（`cmd` 源码契约 + `TestVideoWorkerLifecycle` 运行时契约双重钉死）。
 
-调用明细账本导出的归属：`internal/relay/ledger_export.go` 是调用明细导出的唯一归属模块，持有显式 `requestLedgerExportScope`（嵌入 `reportVisibility` 并复用同一可见范围谓词）、费用定稿规则 `feeStatus`、导出谓词与读模型、以及 CSV 列清单 `requestLedgerExportColumns`；`console_reports.go` 只把查询参数映射为 scope、检查 10,000 行上限、设置 `X-Export-Rows` 并序列化返回行，`accounting.go` 只保留结算与受理规则。契约测试 `TestConsoleSummariesExportOwnershipContract` 禁止其他文件复制该规则或投影。本能力仍在既有 `relay` 模块内，未新增包或跨模块依赖，`architecture.json` 不变。
+调用明细账本导出的归属：`internal/relay/ledger_export.go` 是调用明细导出与同范围用量报表的唯一归属模块，持有显式 `requestLedgerExportScope`（嵌入 `reportVisibility` 并复用同一可见范围谓词）、费用定稿规则 `feeStatus`、唯一的结算投影 `requestLedgerSettlementProjection`（导出与合计共同选取，避免二次 SQL 副本）、导出读模型、同范围合计读模型 `requestLedgerTotals`（逐行流式扫描，不把范围全量载入内存）、用量分组与合计的单一入口 `requestLedgerUsage`（同一事务快照内先后读取分组与合计），以及 CSV 列清单 `requestLedgerExportColumns`；`console_reports.go` 只把查询参数映射为 scope、检查 10,000 行上限、设置 `X-Export-Rows` 并序列化返回行与合计，`accounting.go` 只保留结算与受理规则。契约测试 `TestConsoleSummariesExportOwnershipContract` 禁止其他文件复制该规则、投影或合计分类，并钉死导出与合计共用同一结算投影。本能力仍在既有 `relay` 模块内，未新增包或跨模块依赖，`architecture.json` 不变。
 
 ### 7.1 调用明细导出响应契约
 
@@ -75,6 +75,16 @@ make console-test     tests/errorcodes → tsc --noEmit → vitest run
 - 超过 10,000 行：`413` JSON `export_requires_narrower_filter`，不产生 CSV 或部分文件；非法时间 `400`；范围不可用 `400/404`；存储失败 `503`。错误响应均为 JSON，不带 `X-Export-Rows`。
 - 账单导出 `GET /admin/api/bills/{bill_id}/export` 不设置 `X-Export-Rows`，保持其既有列与转义契约，不因本契约改变。
 - 传输归属：`X-Export-Rows` 由 relay 适配器在调用账本导出能力后设置；`web/src/shared/api.ts` 的 `downloadReport` 是前端唯一解析该头的实现，返回声明的 `ReportDownload` 变体（`file` / `empty`），features 只消费变体，不直接读取响应头。
+
+### 7.2 用量分析范围合计响应契约
+
+`GET /admin/api/usage`（`workspace/usage` 归一后同路由）在既有 `items` 分组之外，以同一事务快照、同一筛选谓词返回整个筛选范围的合计。前端页面不得自行累加 `items`、也不得按当前可见分组或页码估算合计：
+
+- `totals.requests` 为范围内请求总数；`fee_micro_usd`、`cost_micro_usd`、`reserved_micro_usd` 汇总与导出同名金额列完全同口径（整数微美元，以十进制字符串返回，保证超过 2^53 仍精确）；`pending` 为待确认尝试数。
+- `totals.confirmed_requests`、`pending_requests`、`not_charged_requests` 来自与导出相同的 `feeStatus` 单次分类，三者之和等于 `requests`。`zero_fee_requests` 为 `not_charged` 加上已定稿且 `charge_entries.fee` 合计为 0 的请求，是跨状态子集，待确认请求不计为真实零费用。
+- `applied_time.from` / `applied_time.to` 回显去首尾空白后的实际起止，空串表示未设置；时间口径为 UTC、起止均包含（`julianday(r.time) >= / <=`）。非法时间整次读取返回 `400 invalid_time_filter`，存储失败返回 `503 storage_unavailable`，不返回部分响应。
+- `totals` 与 `page`、`page_size`、别名分组及页面内搜索无关；同一时间、租户与筛选下翻页前后合计不变。范围与角色沿用 `resolveReportVisibility`，合计不会宽于明细行或导出。
+- 传输归属：分组与合计由 `ledger_export.go` 的单一能力调用 `requestLedgerUsage` 在同一事务快照内读取（合计内部为 `requestLedgerTotals`），relay 适配器只序列化；前端 `web/src/features/usage.tsx` 只渲染服务端合计，金额用共享 `money()`（BigInt，6 位小数）展示。
 
 ## 8. 主题契约
 

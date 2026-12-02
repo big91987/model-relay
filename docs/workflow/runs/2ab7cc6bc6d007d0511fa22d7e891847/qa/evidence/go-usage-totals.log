@@ -1,0 +1,22 @@
+=== RUN   TestConsoleSummariesUsageTotalsBoundaries
+=== PAUSE TestConsoleSummariesUsageTotalsBoundaries
+=== RUN   TestConsoleSummariesUsageTotalsStatusAndReconciliation
+=== PAUSE TestConsoleSummariesUsageTotalsStatusAndReconciliation
+=== RUN   TestConsoleSummariesUsageTotalsScope
+=== PAUSE TestConsoleSummariesUsageTotalsScope
+=== RUN   TestConsoleSummariesUsageTotalsFailures
+=== PAUSE TestConsoleSummariesUsageTotalsFailures
+=== RUN   TestConsoleSummariesExportOwnershipContract
+=== PAUSE TestConsoleSummariesExportOwnershipContract
+=== CONT  TestConsoleSummariesUsageTotalsBoundaries
+=== CONT  TestConsoleSummariesUsageTotalsFailures
+=== CONT  TestConsoleSummariesExportOwnershipContract
+=== CONT  TestConsoleSummariesUsageTotalsScope
+=== CONT  TestConsoleSummariesUsageTotalsStatusAndReconciliation
+--- PASS: TestConsoleSummariesExportOwnershipContract (0.02s)
+--- PASS: TestConsoleSummariesUsageTotalsBoundaries (0.33s)
+--- PASS: TestConsoleSummariesUsageTotalsStatusAndReconciliation (0.34s)
+--- PASS: TestConsoleSummariesUsageTotalsFailures (0.63s)
+--- PASS: TestConsoleSummariesUsageTotalsScope (1.07s)
+PASS
+ok  	model-relay/internal/relay	1.937s

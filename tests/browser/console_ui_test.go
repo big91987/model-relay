@@ -142,3 +142,83 @@ func TestConsoleUIAdmitsControlledLoopbackUpstream(test *testing.T) {
 		test.Fatal(err)
 	}
 }
+
+// TestConsoleUsageSeededFixture pins the harness-only usage fixture writer: it
+// must be unreachable without the per-run capability, write only to the
+// isolated installation, and produce the exact scope totals the browser
+// journey asserts.
+func TestConsoleUsageSeededFixture(test *testing.T) {
+	root := test.TempDir()
+	database := filepath.Join(root, "relay.db")
+	keyFile := filepath.Join(root, "relay.key")
+	location, err := relay.ResolveLocation("data", keyFile, database, false)
+	if err != nil {
+		test.Fatal(err)
+	}
+	password, err := relay.InitConsoleAt(location)
+	if err != nil {
+		test.Fatal(err)
+	}
+	const authority = "127.0.0.1:5544"
+	const seedToken = "controlled-seed-capability"
+	handler, closeStore, err := openConsoleHandlerWithSeed(location, authority, "", seedToken)
+	if err != nil {
+		test.Fatal(err)
+	}
+	defer closeStore()
+
+	seed := func(token string) (int, map[string]any) {
+		request := httptest.NewRequest("POST", "http://"+authority+"/test/seed-usage", nil)
+		request.Header.Set("X-Test-Seed-Token", token)
+		writer := httptest.NewRecorder()
+		handler.ServeHTTP(writer, request)
+		value := map[string]any{}
+		_ = json.Unmarshal(writer.Body.Bytes(), &value)
+		return writer.Code, value
+	}
+	if status, _ := seed("wrong-capability"); status != 404 {
+		test.Fatalf("usage seed must require the capability, status %d", status)
+	}
+	status, seeded := seed(seedToken)
+	if status != 200 {
+		test.Fatalf("usage seed status %d", status)
+	}
+	tenant, _ := seeded["tenant"].(string)
+	if tenant == "" {
+		test.Fatal("usage seed did not return its tenant")
+	}
+
+	session := &consoleHTTPSession{test: test, handler: handler, authority: authority}
+	session.login(password)
+	usage := session.call("GET", "/admin/api/usage?tenant="+tenant, nil, 200)
+	totals, _ := usage["totals"].(map[string]any)
+	want := map[string]any{
+		"requests":             float64(26),
+		"fee_micro_usd":        "9007199254762203",
+		"cost_micro_usd":       "2311",
+		"reserved_micro_usd":   "777",
+		"pending":              float64(1),
+		"confirmed_requests":   float64(23),
+		"pending_requests":     float64(1),
+		"not_charged_requests": float64(2),
+		"zero_fee_requests":    float64(3),
+	}
+	for name, value := range want {
+		if totals[name] != value {
+			test.Fatalf("seeded totals %s: got %#v want %#v (%v)", name, totals[name], value, totals)
+		}
+	}
+	items, _ := usage["items"].([]any)
+	if len(items) != 26 {
+		test.Fatalf("seeded alias groups: got %d", len(items))
+	}
+	window := session.call("GET", "/admin/api/usage?tenant="+tenant+"&from=2026-09-01T00%3A00%3A00Z&to=2026-09-01T23%3A59%3A59Z", nil, 200)
+	windowTotals, _ := window["totals"].(map[string]any)
+	if windowTotals["requests"] != float64(25) || windowTotals["fee_micro_usd"] != "21210" || windowTotals["confirmed_requests"] != float64(22) {
+		test.Fatalf("seeded inclusive window totals: %v", windowTotals)
+	}
+	applied, _ := window["applied_time"].(map[string]any)
+	if applied["from"] != "2026-09-01T00:00:00Z" || applied["to"] != "2026-09-01T23:59:59Z" {
+		test.Fatalf("seeded window echo: %v", applied)
+	}
+}

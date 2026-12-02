@@ -1,0 +1,132 @@
+package relay
+
+import (
+	"strconv"
+	"testing"
+)
+
+// Independent QA reconciliation: per-alias usage rows vs the request-level CSV
+// of the same filter, plus scope totals vs direct ledger sums. Temporary
+// overlay test; it is not committed to the candidate.
+func TestQAUsagePerAliasReconciliation(t *testing.T) {
+	t.Parallel()
+	fixture := governedInstallation(t, false)
+	at := "2026-09-01T12:00:00Z"
+	// alias alpha: confirmed entry + pending admission with a confirmed part.
+	addExportRequestAt(t, fixture, "qa-a1", "alpha", "success", at, 1, 1, 2,
+		&exportAdmission{period: "2026-09"}, false, []exportCharge{{ordinal: 1, revision: 1, input: 1, output: 1, cost: 4, fee: 12}})
+	addExportRequestAt(t, fixture, "qa-a2", "alpha", "success", at, 1, 2, 3,
+		&exportAdmission{period: "2026-09", pending: 1, feeReserved: 7}, false, []exportCharge{{ordinal: 1, revision: 1, input: 1, output: 2, cost: 1, fee: 2}})
+	// alias beta: a not-charged rejection and a confirmed true-zero request.
+	addExportRequestAt(t, fixture, "qa-b1", "beta", "rejected", at, nil, nil, nil, nil, false, nil)
+	addExportRequestAt(t, fixture, "qa-b2", "beta", "success", at, 0, 0, 0,
+		&exportAdmission{period: "2026-09"}, false, nil)
+	// alias gamma: amount above 2^53.
+	addExportRequestAt(t, fixture, "qa-g1", "gamma", "success", at, 1, 1, 2,
+		&exportAdmission{period: "2026-09"}, false, []exportCharge{{ordinal: 1, revision: 1, input: 1, output: 1, cost: 1, fee: 9007199254740993}})
+	// Out-of-window row that must not enter any page or total.
+	addExportRequestAt(t, fixture, "qa-out", "alpha", "success", "2026-10-01T00:00:00Z", 1, 1, 2,
+		&exportAdmission{period: "2026-10"}, false, []exportCharge{{ordinal: 1, revision: 1, input: 1, output: 1, cost: 9, fee: 100}})
+
+	scope := "tenant=" + fixture.tenant + "&from=2026-09-01T00:00:00Z&to=2026-09-01T23:59:59Z"
+	status, usage := fixture.admin.call("GET", "usage?"+scope, nil, "")
+	if status != 200 {
+		t.Fatalf("usage status %d", status)
+	}
+	totals := usage["totals"].(map[string]any)
+
+	type agg struct{ requests, fee, cost, pending, reserved int64 }
+	fromCSV := map[string]*agg{}
+	status, _, body := exportCSV(t, fixture, &fixture.admin, scope)
+	if status != 200 {
+		t.Fatalf("csv status %d", status)
+	}
+	rows, _ := parseExport(t, body)
+	var csvFee, csvCost, csvReserved, csvPending, zero, confirmed, pendingCount, notCharged int64
+	for _, row := range rows {
+		a := fromCSV[row["alias"]]
+		if a == nil {
+			a = &agg{}
+			fromCSV[row["alias"]] = a
+		}
+		fee := totalsNumber(row["fee_micro_usd"])
+		cost := totalsNumber(row["cost_micro_usd"])
+		reserved := totalsNumber(row["fee_reserved"])
+		pending := totalsNumber(row["pending"])
+		a.requests++
+		a.fee += fee
+		a.cost += cost
+		a.reserved += reserved
+		a.pending += pending
+		csvFee += fee
+		csvCost += cost
+		csvReserved += reserved
+		csvPending += pending
+		switch row["fee_status"] {
+		case "confirmed":
+			confirmed++
+			if fee == 0 {
+				zero++
+			}
+		case "pending":
+			pendingCount++
+		case "not_charged":
+			notCharged++
+			zero++
+		}
+	}
+	if int64(len(rows)) != totalsNumber(totals["requests"]) || csvFee != totalsNumber(totals["fee_micro_usd"]) ||
+		csvCost != totalsNumber(totals["cost_micro_usd"]) || csvReserved != totalsNumber(totals["reserved_micro_usd"]) ||
+		csvPending != totalsNumber(totals["pending"]) {
+		t.Fatalf("totals vs CSV: rows=%d fee=%d cost=%d reserved=%d pending=%d totals=%v", len(rows), csvFee, csvCost, csvReserved, csvPending, totals)
+	}
+	if confirmed != totalsNumber(totals["confirmed_requests"]) || pendingCount != totalsNumber(totals["pending_requests"]) ||
+		notCharged != totalsNumber(totals["not_charged_requests"]) || zero != totalsNumber(totals["zero_fee_requests"]) {
+		t.Fatalf("status vs CSV: confirmed=%d pending=%d not_charged=%d zero=%d totals=%v", confirmed, pendingCount, notCharged, zero, totals)
+	}
+	var ledgerFee, ledgerCost int64
+	if err := fixture.store.DB.QueryRow("SELECT coalesce(sum(fee),0),coalesce(sum(cost),0) FROM charge_entries e JOIN requests r ON r.id=e.request_id WHERE r.time>='2026-09-01T00:00:00Z' AND r.time<='2026-09-01T23:59:59Z'").Scan(&ledgerFee, &ledgerCost); err != nil {
+		t.Fatalf("ledger sum %v", err)
+	}
+	if ledgerFee != csvFee || ledgerCost != csvCost {
+		t.Fatalf("ledger vs CSV: ledger=%d/%d csv=%d/%d", ledgerFee, ledgerCost, csvFee, csvCost)
+	}
+	// Every rendered alias row must equal the CSV aggregate for that alias.
+	items := usage["items"].([]any)
+	if int64(len(items)) != int64(len(fromCSV)) {
+		t.Fatalf("alias groups: items=%d csv=%d", len(items), len(fromCSV))
+	}
+	var sumReq, sumFee, sumCost, sumPending, sumReserved int64
+	for _, item := range items {
+		row := item.(map[string]any)
+		alias, _ := row["alias"].(string)
+		a := fromCSV[alias]
+		if a == nil {
+			t.Fatalf("usage alias %q absent from CSV", alias)
+		}
+		got := agg{
+			requests: totalsNumber(row["requests"]), fee: totalsNumber(row["fee_micro_usd"]),
+			cost: totalsNumber(row["cost_micro_usd"]), pending: totalsNumber(row["pending"]),
+			reserved: totalsNumber(row["reserved_micro_usd"]),
+		}
+		if got != *a {
+			t.Fatalf("alias %q row %+v != csv %+v", alias, got, *a)
+		}
+		sumReq += got.requests
+		sumFee += got.fee
+		sumCost += got.cost
+		sumPending += got.pending
+		sumReserved += got.reserved
+	}
+	if sumReq != totalsNumber(totals["requests"]) || sumFee != totalsNumber(totals["fee_micro_usd"]) ||
+		sumCost != totalsNumber(totals["cost_micro_usd"]) || sumPending != totalsNumber(totals["pending"]) ||
+		sumReserved != totalsNumber(totals["reserved_micro_usd"]) {
+		t.Fatalf("sum(items) %d/%d/%d/%d/%d != totals %v", sumReq, sumFee, sumCost, sumPending, sumReserved, totals)
+	}
+	if totals["fee_micro_usd"] != strconv.FormatInt(9007199254740993+12+2, 10) {
+		t.Fatalf("2^53 precision: %#v", totals["fee_micro_usd"])
+	}
+	if csvFee != 9007199254741007 {
+		t.Fatalf("csv precision: %d", csvFee)
+	}
+}
