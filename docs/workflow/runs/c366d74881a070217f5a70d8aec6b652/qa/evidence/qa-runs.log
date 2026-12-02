@@ -1,0 +1,92 @@
+QA independent verification log
+Run c366d74881a070217f5a70d8aec6b652 · node qa · execution 13 · 2026-12-02
+Branch workflow/c366d74881a070217f5a70d8aec6b652 · base/head 0a6874c (main)
+Mode: incremental/short-round acceptance for Issue #92 (request-id exact query)
+
+[1] Candidate version pin (before QA artifacts were added)
+$ go run ./tests/evidence
+{"files":246,"go":"go1.27.4","head":"0a6874c5169f900d76115d27734326015f79a704",
+ "working_tree_sha256":"e3269a9c43d676c60837d27cfcf82a81156957805748aedbc3fc2fa97df35204"}
+=> exact match with the fixed-test receipt source_before/source_after
+   (test-results/verification/20261202T071530Z-2301343782/state.json).
+   Both receipts in this round were therefore produced on the same input as QA.
+
+[2] Independent Go in-process rerun (AC-1..AC-6 server behaviour)
+$ go test ./internal/relay -run 'TestConsoleRequestIDQueryInProcess' -count=1 -v
+=== RUN   TestConsoleRequestIDQueryInProcess
+--- PASS: TestConsoleRequestIDQueryInProcess (0.95s)
+PASS
+ok  	model-relay/internal/relay	1.483s
+
+[3] Independent Go actual-HTTP attempt (AC-1..AC-6 real listener)
+$ go test ./internal/relay -run 'TestConsoleRequestIDQueryActualHTTP' -count=1 -v
+    console_request_id_query_test.go:87: real HTTP listener unavailable:
+    listen tcp 127.0.0.1:0: bind: operation not permitted
+--- FAIL: TestConsoleRequestIDQueryActualHTTP (0.18s)
+=> Environment limitation only: this QA sandbox has local port binding disabled.
+   Same-version host receipt (execution 11) ran the same case green:
+   --- PASS: TestConsoleRequestIDQueryActualHTTP (12.53s)
+   --- PASS: TestConsoleRequestIDQueryInProcess (12.55s)
+   Not a candidate failure and not counted as an independent actual-HTTP pass.
+
+[4] Independent focused component rerun (AC-2/AC-5/AC-6 frontend)
+$ ./node_modules/.bin/vitest run --config web/vite.config.ts web/tests/records-request-id.test.tsx
+Test Files  1 passed (1)
+     Tests  8 passed (8)
+
+[5] Independent AC-2 invalid-time probe (QA-only, removed after the run)
+$ ./node_modules/.bin/vitest run --config web/vite.config.ts web/tests/qa-invalid-time-tmp.test.tsx
+Test Files  1 passed (1)
+     Tests  1 passed (1)
+Probe assertions and observed behaviour:
+  - 400 invalid_time_filter renders "读取失败：时间筛选无效" and no stale rows: PASS
+  - Filter inputs ("Request ID", "起始UTC时间") and the "筛选" button are absent
+    from the DOM in the error state: CONFIRMED (they are removed with the page body)
+  - "重试读取" re-issues the same invalid from=not-a-time query: CONFIRMED
+  - "改回合法值后查询恢复" is not achievable on the page: FAIL (AC-2 recovery clause)
+Probe source archived as qa-invalid-time-probe.test.tsx; the file was deleted from
+web/tests afterwards and the fingerprint below was restored.
+
+[6] Project browser run through the configured tool (independent UI journey)
+scope 390:  BROWSER_CONSOLE_SETUP width=390  schema=6 sqlite=custom serve=in-process-production-handler
+            {"suite":"console-real-go-ui","width":390,"result":"passed",
+             "provider":"controlled_http_not_supplier",
+             "coverage":"... + records request-id exact query with empty state"}
+            BROWSER_CONSOLE width=390 result=passed
+scope 1280: BROWSER_CONSOLE_SETUP width=1280 schema=6 sqlite=custom serve=in-process-production-handler
+            {"suite":"console-real-go-ui","width":1280,"result":"passed",
+             "provider":"controlled_http_not_supplier",
+             "coverage":"... + records request-id exact query with empty state"}
+            BROWSER_CONSOLE width=1280 result=passed
+The journey covered: full ID -> exactly one row; padded full ID -> still one row;
+row "详情 / 核对" -> #detail-title contains the ID; 8-char prefix -> zero rows plus
+the ID-specific empty copy. Screenshots archived in this directory.
+
+[7] Reused same-version fixed regression (execution 11, host)
+gate_exit=0 · exit_code=0 · source_unchanged=true · candidate_unchanged=true
+groups: core (format-check/vet/build) exit=0; go-relay-reports exit=0;
+        node-frontend 70/70 exit=0; node-react-components 99/99 exit=0;
+        browser-console-quick 1280/1440/390 all passed exit=0
+No "--- FAIL" line in the 825478-byte receipt log; log_sha256
+28aae6a98ffe01a5e02a11917a7d33ab0331476a541ff927443ae0ab5ea964de.
+TestConsoleRequestIDQueryActualHTTP and InProcess both PASS in this receipt.
+
+[8] Reused same-version code review (execution 12)
+exit_code=0 · review_mode=incremental · base 0a6874c · candidate 7e04e05
+source_unchanged=true · source_inventory_sha256 a837cea6...
+architecture_model_status=no_findings · model_called=true · model_batches 1/1
+baseline_findings=0 · regressions=0 · advisories=0 · unresolved=0 · archcheck exit=0
+The review candidate commit contains exactly the current tracked product/test
+content; docs-only untracked additions aside, no code delta.
+
+[9] Candidate restored after the QA probe
+$ go run ./tests/evidence
+working_tree_sha256 e3269a9c43d676c60837d27cfcf82a81156957805748aedbc3fc2fa97df35204
+=> identical to [1] and to the fixed-test receipt. QA did not change product or
+   test source; only this qa/ documentation tree was added afterwards.
+
+[10] Visual evidence review
+Read (native image open): development/evidence/before|after/records-prefix-empty-1280.png
+and -390.png, plus this run's independent records-*.png.
+Before: generic "当前范围暂无数据"; after: ID-specific copy; same page, scenario,
+viewport and theme; only empty-state copy changed. No secret/password residue.

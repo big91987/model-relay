@@ -1,0 +1,72 @@
+{
+  "mode": "incremental",
+  "base_snapshot": "2111280a58a09673f60a2341c15a80d16437a7874866eef54803158f6d757ca5",
+  "candidate_snapshot": "ea75b274f14ebfac52e024aa966396f0fbde40fcd086b5504d508178f7600beb",
+  "changed_paths": [
+    "internal/relay/console_reports.go",
+    "web/src/features/records.tsx",
+    "web/src/shared/ui.tsx"
+  ],
+  "model_called": true,
+  "static_regressions": 0,
+  "findings": [],
+  "model_batch_count": 1,
+  "model_batches": [
+    {
+      "paths": [
+        "internal/relay/console_reports.go",
+        "web/src/features/records.tsx",
+        "web/src/shared/ui.tsx"
+      ],
+      "status": "complete",
+      "response": {
+        "type": "json_object",
+        "reviewed_paths": [
+          "internal/relay/console_reports.go",
+          "web/src/features/records.tsx",
+          "web/src/shared/ui.tsx"
+        ],
+        "blockers": [],
+        "findings": [],
+        "reviewer": {
+          "model": "deepseek-flash",
+          "usage": {
+            "prompt_tokens": 4257,
+            "completion_tokens": 54,
+            "total_tokens": 4311,
+            "prompt_tokens_details": {
+              "cached_tokens": 128
+            },
+            "prompt_cache_hit_tokens": 128,
+            "prompt_cache_miss_tokens": 4129
+          },
+          "duration_seconds": 0.914
+        }
+      }
+    }
+  ],
+  "model_response": {
+    "type": "json_object",
+    "reviewed_paths": [
+      "internal/relay/console_reports.go",
+      "web/src/features/records.tsx",
+      "web/src/shared/ui.tsx"
+    ],
+    "blockers": [],
+    "findings": [],
+    "reviewer": {
+      "model": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 4257,
+        "completion_tokens": 54,
+        "total_tokens": 4311,
+        "prompt_tokens_details": {
+          "cached_tokens": 128
+        },
+        "prompt_cache_hit_tokens": 128,
+        "prompt_cache_miss_tokens": 4129
+      },
+      "duration_seconds": 0.914
+    }
+  }
+}

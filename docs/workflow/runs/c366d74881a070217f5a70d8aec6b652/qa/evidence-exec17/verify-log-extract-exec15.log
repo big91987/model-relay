@@ -1,0 +1,18 @@
+# 同版固定回归回执摘录（执行 15，脱敏）
+# 来源: test-results/verification/20261202T073643Z-3153027430/state.json 与保留命令日志 seq=15
+verification_receipt=test-results/verification/20261202T073643Z-3153027430
+base_commit=0a6874c5169f900d76115d27734326015f79a704
+working_tree_sha256_before=c0d1ffe0e182d8a2a5da234265008be3878224d389a747a317f609c7c1fa3c8d
+working_tree_sha256_after=c0d1ffe0e182d8a2a5da234265008be3878224d389a747a317f609c7c1fa3c8d
+source_unchanged=true candidate_unchanged=true gate_exit=0 exit_code=0
+COMMAND_END stage=core: make format-check exit=0
+COMMAND_END stage=core: make vet exit=0
+COMMAND_END stage=core: make build exit=0
+--- PASS: TestConsoleRequestIDQueryInProcess (11.07s)
+--- PASS: TestConsoleRequestIDQueryActualHTTP (11.08s)
+COMMAND_END stage=go-relay-reports: make verify-relay-module MODULE=reports exit=0 execute_ms=91890
+COMMAND_END stage=node-frontend: node --test tests/browser/*.test.mjs exit=0
+COMMAND_END stage=node-react-components: make console-test exit=0 (20 files / 100 tests)
+COMMAND_END stage=browser-console-quick: go run ./tests/browser -quick exit=0 (1280/1440/390 passed)
+GATE_END exit=0 cancelled=false failed_commands=0
+CLEAN_END gate_exit=0 source_unchanged=true NODE_PATH=unset
