@@ -72,7 +72,20 @@
       "post": {
         "requires_env": "REALPROVIDER_SPEECH_ENV_FILE",
         "report_env": "REALPROVIDER_SPEECH_REPORT",
-        "report_name": "real-speech.md"
+        "report_name": "real-speech.md",
+        "default_path": "test-results/private/minimax-tts.env"
+      }
+    },
+    "real-seedance-private": {
+      "commands": [
+        ["go", "test", "-race", "-count=1", "-v", "-timeout=50m", "./tests/realprovider", "-run", "^TestRealProviderSeedanceVideo$"]
+      ],
+      "budget_ms": 3300000,
+      "post": {
+        "requires_env": "REALPROVIDER_ARK_VIDEO_ENV_FILE",
+        "report_env": "REALPROVIDER_ARK_VIDEO_REPORT",
+        "report_name": "real-seedance.md",
+        "default_path": "test-results/private/ark-seedance.env"
       }
     },
     "node-react-components": {

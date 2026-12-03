@@ -51,8 +51,8 @@ type Location struct {
 | 命令 | 前置 | 成功结果 | 失败与清理 |
 |---|---|---|---|
 | `init` | 目标不存在；密钥不存在；默认布局数据目录为空 | 打印一次性管理员密码；数据库/密钥/锁 0600 | 只清理本次创建的临时文件、密钥、空数据目录与锁；不覆盖既有数据库或密钥 |
-| `serve` | 数据库为普通文件；密钥匹配；schema 8 | 监听 loopback，`/healthz` 报告实际 schema；schema 6 以上启动服务端视频轮询 worker（启动点即以 defer 注册 stop；stop 自取消派生 context 后等待在途轮询，任何返回路径先于 store 关闭解开 worker） | 缺失/非普通文件/密钥不匹配/非 schema 8/锁冲突/监听失败均非零退出，安装保留；worker 收尾由 defer 兜住，不留轮询 goroutine |
-| `upgrade` | 数据库存在；`--output` 为新文件 | schema 1/2/3/4/5/6/7→8，返回 `migrated` 或 `already_current` | 先备份；单事务迁移（7→8、6→7 与 5→6 的 models 重建在事务外以连接级 pragma 关闭外键，提交后恢复）；失败回滚、源数据与备份保留 |
+| `serve` | 数据库为普通文件；密钥匹配；schema 9 | 监听 loopback，`/healthz` 报告实际 schema；schema 9 启动服务端视频轮询 worker（启动点即以 defer 注册 stop；stop 自取消派生 context 后等待在途轮询，任何返回路径先于 store 关闭解开 worker） | 缺失/非普通文件/密钥不匹配/非 schema 9/锁冲突/监听失败均非零退出，安装保留；worker 收尾由 defer 兜住，不留轮询 goroutine |
+| `upgrade` | 数据库存在；`--output` 为新文件 | schema 1/2/3/4/5/6/7/8→9，返回 `migrated` 或 `already_current` | 先备份；单事务迁移（8→9 仅三条 ALTER，7→8、6→7 与 5→6 的 models 重建在事务外以连接级 pragma 关闭外键，提交后恢复）；失败回滚、源数据与备份保留 |
 | `backup` | 数据库存在；`--output` 新文件 | checkpoint(TRUNCATE) 后生成含 manifest 与 sha256 的 tar，0600 | 锁冲突/输出已存在/checkpoint 未完成即失败，删除本次输出 |
 | `restore` | 归档有效；目标不存在（默认布局要求空目录）；密钥匹配归档 | 校验条目、大小、checksum、schema 与管理员后原子发布 | 校验失败不发布；清理临时目录；绝不覆盖既有目标 |
 | `reset-password` | `--password-stdin`；数据库存在；密钥匹配 | 事务内替换管理员密码盐/哈希 | 输入为空/超长/锁冲突/密钥不匹配即失败，不回显密码 |
@@ -61,7 +61,7 @@ type Location struct {
 
 ## 6. 初始化与恢复的原子发布
 
-- `init`：校验后取锁 → 0600 独占创建密钥 → 在同目录以 `journal_mode=DELETE` 创建 `<database>.init-<random>.tmp` 并写入完整 schema 8 → 提交后 `fsync` 数据库与目录 → `os.Link(temp, target)` 原子独占发布 → 删除临时文件。任一步失败回滚并清理本次产物。
+- `init`：校验后取锁 → 0600 独占创建密钥 → 在同目录以 `journal_mode=DELETE` 创建 `<database>.init-<random>.tmp` 并写入完整 schema 9 → 提交后 `fsync` 数据库与目录 → `os.Link(temp, target)` 原子独占发布 → 删除临时文件。任一步失败回滚并清理本次产物。
 - `restore`：校验归档结构与 checksum → 解压到目标父目录内临时目录 → 用目标密钥打开临时库校验 schema 与管理员 → 自定义布局用同目录硬链接发布，默认布局用目录重命名发布。不支持原子独占发布的文件系统明确失败，不降级为覆盖写。
 - 进程被杀后临时文件可能残留，但目标要么不存在、要么是完整安装；下次运行不会把残留临时文件当作安装。
 
@@ -71,11 +71,11 @@ type Location struct {
 解析坐标 → 取锁 → 打开并校验当前 schema/material
   → 已是最新：integrity_check 后返回 already_current（不写备份）
   → 需要迁移：要求 --output 新文件 → 先 backup（archive + manifest + sha256）
-  → 单事务逐级执行 schema 1→2→3→4→5→6→7 中缺失的级 → 校验 material/console/routing/integrity(+foreign_key_check)
+  → 单事务逐级执行 schema 1→2→3→4→5→6→7→8→9 中缺失的级 → 校验 material/console/routing/integrity(+foreign_key_check)
   → 提交；失败回滚并保留源数据库与备份
 ```
 
-`serve` 从不隐式升级；schema≠8 明确要求 `upgrade`。升级保留旧管理员、应用 Key、模型/路由（含 kind 能力域）、预算、日志、用量与账单。schema 6 引入 `video_tasks`/`video_images`（视频任务、厂商关联与产物字节 BLOB）并把 `models.kind` 域扩为 `chat|embeddings|video`（官方十二步表重建：新建同形表→复制→删旧→改名，重建期间外键关闭并在提交后恢复，逐表计数守恒断言）。schema 7 引入稳定模型身份：`models.model_id`（`mdl_` + 24 位小写十六进制，列默认表达式生成、`UNIQUE NOT NULL`、不复用）、`models.display_name`（空串表示等同当前公共别名）与 `requests.model_id`/`requests.model_display_name` 受理时快照；`models` 按同一十二步重建，子表计数守恒包含 `video_tasks`，随后一次性、幂等回溯仅别名精确命中现存模型的既有请求，其余保持未知；迁移前备份、单事务、失败保留源数据。schema 8 引入语音合成：`models.kind` 域扩为 `chat|embeddings|video|speech`（同一十二步重建，并显式携带 schema 7 的 `model_id`/`display_name`，子表计数守恒含 `video_tasks`）；`prices`/`request_prices` 增加可空字符费率 `cost_characters`/`tenant_characters`，`charge_entries.characters`（默认 0），`requests.usage_unit`（`tokens|characters`，默认 tokens）与 `usage_characters`；新增 `speech_syntheses`（含音频 BLOB、音色、字符用量、保留期与状态）与 `speech_reconciliations`。音频默认保留 24 小时，`serve --speech-retention` 注入，启动与周期清理只把过期行置为 `expired` 并清空 BLOB，不改请求/费用/受理；读取时刻到期即返回 410。语音 SQL 的单一归属：schema 8 由 `speech_schema.go` 的单一步骤 `applySpeechSchema` 持有（DDL、结构/域探针，并经 `model_identity_schema.go` 的共享 `rebuildModelsKind` 扩 `models.kind` 域），`store.go` 的新装路径与 `upgrade.go` 的 1–7→8 路径都只调用这一入口、不持有语音 SQL；`models` 表在 schema 5–8 的每一步重建，升级的外键 pragma 由同一 owner 的 `modelsRebuilt(from,target)` 按实际重建步骤判定。`speech_syntheses`/`speech_reconciliations` 以及生效字符价解析、`request_prices` 费率快照、请求生命周期与 `charge_entries` 读取等运行期 SQL 全部在 `speech_store.go`；`admissions` 与 `generation_operations` 的写入由共享的 `admitReservation`/`claimGenerationOperation`（`accounting.go`）持有；字符计费金额与日志投影规则在 `speech_accounting.go`，该文件不持有 SQL；字符预留适配与共享的预留金额规则 `admitCharacterReservation`/`reservationFee` 在 `accounting.go`。清理周期的产品默认只由保留工作组件 `speech_worker.go` 解析，服务端构造只透传配置。
+`serve` 从不隐式升级；schema≠9 明确要求 `upgrade`。升级保留旧管理员、应用 Key、模型/路由（含 kind 能力域）、预算、日志、用量与账单。schema 6 引入 `video_tasks`/`video_images`（视频任务、厂商关联与产物字节 BLOB）并把 `models.kind` 域扩为 `chat|embeddings|video`（官方十二步表重建：新建同形表→复制→删旧→改名，重建期间外键关闭并在提交后恢复，逐表计数守恒断言）。schema 7 引入稳定模型身份：`models.model_id`（`mdl_` + 24 位小写十六进制，列默认表达式生成、`UNIQUE NOT NULL`、不复用）、`models.display_name`（空串表示等同当前公共别名）与 `requests.model_id`/`requests.model_display_name` 受理时快照；`models` 按同一十二步重建，子表计数守恒包含 `video_tasks`，随后一次性、幂等回溯仅别名精确命中现存模型的既有请求，其余保持未知；迁移前备份、单事务、失败保留源数据。schema 8 引入语音合成：`models.kind` 域扩为 `chat|embeddings|video|speech`（同一十二步重建，并显式携带 schema 7 的 `model_id`/`display_name`，子表计数守恒含 `video_tasks`）；`prices`/`request_prices` 增加可空字符费率 `cost_characters`/`tenant_characters`，`charge_entries.characters`（默认 0），`requests.usage_unit`（`tokens|characters`，默认 tokens）与 `usage_characters`；新增 `speech_syntheses`（含音频 BLOB、音色、字符用量、保留期与状态）与 `speech_reconciliations`。音频默认保留 24 小时，`serve --speech-retention` 注入，启动与周期清理只把过期行置为 `expired` 并清空 BLOB，不改请求/费用/受理；读取时刻到期即返回 410。语音 SQL 的单一归属：schema 8 由 `speech_schema.go` 的单一步骤 `applySpeechSchema` 持有（DDL、结构/域探针，并经 `model_identity_schema.go` 的共享 `rebuildModelsKind` 扩 `models.kind` 域），`store.go` 的新装路径与 `upgrade.go` 的 1–7→8 路径都只调用这一入口、不持有语音 SQL；`models` 表在 schema 5–8 的每一步重建，升级的外键 pragma 由同一 owner 的 `modelsRebuilt(from,target)` 按实际重建步骤判定。`speech_syntheses`/`speech_reconciliations` 以及生效字符价解析、`request_prices` 费率快照、请求生命周期与 `charge_entries` 读取等运行期 SQL 全部在 `speech_store.go`；`admissions` 与 `generation_operations` 的写入由共享的 `admitReservation`/`claimGenerationOperation`（`accounting.go`）持有；字符计费金额与日志投影规则在 `speech_accounting.go`，该文件不持有 SQL；字符预留适配与共享的预留金额规则 `admitCharacterReservation`/`reservationFee` 在 `accounting.go`。清理周期的产品默认只由保留工作组件 `speech_worker.go` 解析，服务端构造只透传配置。 schema 9 引入视频厂商归属：三条 `ALTER TABLE ADD COLUMN` 增加 `upstream.provider`（`minimax|seedance`，默认 minimax）、`video_tasks.provider`（提交时绑定，默认 minimax）与 `video_tasks.usage_tokens`（Seedance 输出 token，MiniMax 继续用 `usage_seconds`）；旧上游与旧任务按 MiniMax 解释，无需重建或重新授权。schema 9 不重建 `models`，因此 `modelsRebuilt` 仍只覆盖 5–8，`upgrade.go` 的 8→9 步骤由 `video_schema.go` 的单一 `applyVideoProviderSchema` 持有，新装路径调用同一入口；两次 `provider` 列的域探针与 `usage_tokens` 可空非负检查由 `validateVideoProviderSchema` 承担。视频运行面以 `videoProviderSchemaLevel = 9` 为门槛，`currentSchema` 为 9。
 
 ## 8. 重启守恒
 

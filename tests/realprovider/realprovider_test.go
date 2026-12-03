@@ -17,14 +17,22 @@
 //	PROVIDER_SPEECH_BASE_URL   HTTPS base URL of the MiniMax speech API (v1 surface)
 //	PROVIDER_SPEECH_TOKEN      MiniMax API key for T2A v2/get_voice (never committed)
 //	PROVIDER_SPEECH_MODEL      the account's actually available text-to-speech model name
+//	PROVIDER_ARK_VIDEO_BASE_URL HTTPS Ark API base URL, e.g. https://ark.cn-beijing.volces.com/api/v3
+//	PROVIDER_ARK_VIDEO_TOKEN    Ark API key for Seedance video generation (never committed)
 //
 // Optional:
 //
 //	REALPROVIDER_REPORT        absolute output path for the embeddings report
 //	REALPROVIDER_CHAT_REPORT   absolute output path for the chat report
-//	REALPROVIDER_VIDEO_REPORT  absolute output path for the video report
+//	REALPROVIDER_VIDEO_REPORT  absolute output path for the MiniMax video report
 //	REALPROVIDER_SPEECH_REPORT absolute output path for the speech report
 //	PROVIDER_SPEECH_VOICE      optional system voice_id; defaults to the first listed
+//	REALPROVIDER_ARK_VIDEO_REPORT absolute output path for the Ark Seedance report
+//	REALPROVIDER_ARK_VIDEO_ENV_FILE private KEY=VALUE file holding
+//	                          PROVIDER_ARK_VIDEO_BASE_URL and PROVIDER_ARK_VIDEO_TOKEN
+//
+// The Seedance remote model is fixed at doubao-seedance-2-0-260128 and is
+// deliberately not an environment input.
 //
 // With references present each test builds the real binary, initializes an
 // isolated temporary installation, serves it on a loopback ephemeral port,
@@ -61,6 +69,50 @@ import (
 	"model-relay/internal/relay"
 )
 
+// moduleRoot resolves the Go module root that owns this package. The Go test
+// binary runs with its working directory set to the package directory
+// (tests/realprovider), so package patterns such as ./cmd/model-relay must be
+// resolved from the module root instead of the test's own directory.
+func moduleRoot(test *testing.T) string {
+	test.Helper()
+	output, err := exec.Command("go", "env", "GOMOD").Output()
+	if err != nil {
+		test.Fatalf("go env GOMOD failed: %v", err)
+	}
+	goMod := strings.TrimSpace(string(output))
+	if goMod == "" || goMod == os.DevNull {
+		test.Fatal("real-provider build needs a Go module; none was found from the test directory")
+	}
+	root := filepath.Dir(goMod)
+	if info, err := os.Stat(filepath.Join(root, "cmd", "model-relay")); err != nil || !info.IsDir() {
+		test.Fatalf("module root %s does not contain the cmd/model-relay package", root)
+	}
+	return root
+}
+
+// buildRealBinary compiles the shipped binary from the module root so the
+// entry works regardless of the test binary's working directory.
+func buildRealBinary(test *testing.T, destination string) {
+	test.Helper()
+	command := exec.Command("go", "build", "-o", destination, "./cmd/model-relay")
+	command.Dir = moduleRoot(test)
+	if output, err := command.CombinedOutput(); err != nil {
+		test.Fatalf("real binary build failed: %s", output)
+	}
+}
+
+// TestRealProviderBinaryBuildResolvesModuleRoot pins the regression where the
+// build pattern was resolved from the package directory and failed before any
+// provider request. It only compiles the shipped binary; no service starts and
+// no provider is called.
+func TestRealProviderBinaryBuildResolvesModuleRoot(test *testing.T) {
+	destination := filepath.Join(test.TempDir(), "model-relay")
+	buildRealBinary(test, destination)
+	if info, err := os.Stat(destination); err != nil || info.Size() == 0 {
+		test.Fatalf("built real binary missing: %v", err)
+	}
+}
+
 // startRealService builds the real binary, initializes an isolated temporary
 // installation, serves it on a loopback ephemeral port and returns the origin
 // with a logged-in admin client.
@@ -68,9 +120,7 @@ func startRealService(test *testing.T) (string, adminClient) {
 	test.Helper()
 	root := test.TempDir()
 	binary := filepath.Join(root, "model-relay")
-	if output, err := exec.Command("go", "build", "-o", binary, "./cmd/model-relay").CombinedOutput(); err != nil {
-		test.Fatalf("real binary build failed: %s", output)
-	}
+	buildRealBinary(test, binary)
 	data := filepath.Join(root, "data")
 	key := filepath.Join(root, "relay.key")
 	init := exec.Command(binary, "init", "--data-dir", data, "--key-file", key)
@@ -415,6 +465,23 @@ func redact(value string) string {
 	return value[:8] + "…[redacted]"
 }
 
+// boundedBody renders an admin error response for a failure message. The
+// console error shape carries only a code and a message, never credentials;
+// the result is still flattened and bounded so an unexpected payload cannot
+// flood the log.
+func boundedBody(data []byte) string {
+	const limit = 200
+	text := strings.Join(strings.Fields(string(data)), " ")
+	if text == "" {
+		return "[empty]"
+	}
+	runes := []rune(text)
+	if len(runes) > limit {
+		return string(runes[:limit]) + "…"
+	}
+	return text
+}
+
 type adminClient struct {
 	origin    string
 	csrf      string
@@ -423,18 +490,55 @@ type adminClient struct {
 	operation int
 }
 
-func (client *adminClient) login(test *testing.T, password string) (string, *http.Cookie) {
-	request, _ := http.NewRequest("POST", client.origin+"/admin/api/login", strings.NewReader(fmt.Sprintf(`{"password":%q}`, password)))
+// loginRequest builds the administrator login POST. The console admin surface
+// rejects every write whose Origin is not the server's own authority, so the
+// login request must carry that Origin exactly like the admin.call helper.
+func (client *adminClient) loginRequest(password string) (*http.Request, error) {
+	request, err := http.NewRequest("POST", client.origin+"/admin/api/login", strings.NewReader(fmt.Sprintf(`{"password":%q}`, password)))
+	if err != nil {
+		return nil, err
+	}
 	request.Header.Set("Content-Type", "application/json")
+	request.Header.Set("Origin", client.origin)
+	return request, nil
+}
+
+// TestAdminLoginRequestCarriesTrustedOrigin pins the regression where the
+// real-provider login POST omitted Origin, so the shipped binary answered
+// 403 untrusted_origin (reported only as "admin login failed: <nil>") before
+// any provider request. It inspects the request only; no socket is opened.
+func TestAdminLoginRequestCarriesTrustedOrigin(test *testing.T) {
+	client := adminClient{origin: "http://127.0.0.1:5544"}
+	request, err := client.loginRequest("controlled-password")
+	if err != nil {
+		test.Fatalf("login request build failed: %v", err)
+	}
+	if got := request.Header.Get("Origin"); got != client.origin {
+		test.Fatalf("admin login must send the server's own Origin, got %q", got)
+	}
+	if got := request.Header.Get("Content-Type"); got != "application/json" {
+		test.Fatalf("admin login must send JSON, got %q", got)
+	}
+}
+
+func (client *adminClient) login(test *testing.T, password string) (string, *http.Cookie) {
+	test.Helper()
+	request, err := client.loginRequest(password)
+	if err != nil {
+		test.Fatalf("admin login request failed: %v", err)
+	}
 	response, err := http.DefaultClient.Do(request)
-	if err != nil || response.StatusCode != 200 {
+	if err != nil {
 		test.Fatalf("admin login failed: %v", err)
+	}
+	data, _ := io.ReadAll(response.Body)
+	response.Body.Close()
+	if response.StatusCode != 200 {
+		test.Fatalf("admin login returned HTTP %d: %s", response.StatusCode, boundedBody(data))
 	}
 	var body struct {
 		CSRF string `json:"csrf"`
 	}
-	data, _ := io.ReadAll(response.Body)
-	response.Body.Close()
 	if json.Unmarshal(data, &body) != nil {
 		test.Fatal("admin login payload")
 	}
@@ -579,6 +683,188 @@ func TestRealProviderVideo(test *testing.T) {
 	}
 }
 
+// TestRealProviderSeedanceVideo performs the AC-8 Ark Seedance 2.0 account
+// verification: one real text-to-video and one real first-frame image-to-video
+// generation through the shipped binary, using the account's actually granted
+// access to the fixed model. Without injected references the real-account part
+// is reported as Blocked and the controlled journey remains separate evidence
+// (AC-8.2/8.3).
+// arkVideoPrivateReference is the two-field private reference for the
+// authorized Ark account. Values are read only inside the verification process
+// and are never printed, logged, written to a report or persisted.
+type arkVideoPrivateReference struct {
+	Base  string
+	Token string
+}
+
+// loadArkVideoPrivateReference accepts either the explicit PROVIDER_ARK_VIDEO_*
+// variables or a private KEY=VALUE file named by REALPROVIDER_ARK_VIDEO_ENV_FILE
+// (the workspace keeps it under the Git-ignored test-results/private). Only the
+// two declared keys are consumed; unknown keys and every value stay in memory
+// for this process.
+func loadArkVideoPrivateReference(test *testing.T) (arkVideoPrivateReference, []string) {
+	test.Helper()
+	reference := arkVideoPrivateReference{
+		Base:  strings.TrimRight(os.Getenv("PROVIDER_ARK_VIDEO_BASE_URL"), "/"),
+		Token: os.Getenv("PROVIDER_ARK_VIDEO_TOKEN"),
+	}
+	if path := os.Getenv("REALPROVIDER_ARK_VIDEO_ENV_FILE"); path != "" && (reference.Base == "" || reference.Token == "") {
+		data, err := os.ReadFile(arkVideoReferencePath(test, path))
+		if err != nil {
+			test.Fatalf("private Ark reference could not be read inside the test process; no values were printed")
+		}
+		for _, line := range strings.Split(string(data), "\n") {
+			line = strings.TrimSpace(line)
+			if line == "" || strings.HasPrefix(line, "#") {
+				continue
+			}
+			key, value, found := strings.Cut(line, "=")
+			if !found {
+				continue
+			}
+			value = strings.Trim(strings.TrimSpace(value), `"'`)
+			switch strings.TrimSpace(key) {
+			case "PROVIDER_ARK_VIDEO_BASE_URL":
+				if reference.Base == "" {
+					reference.Base = strings.TrimRight(value, "/")
+				}
+			case "PROVIDER_ARK_VIDEO_TOKEN":
+				if reference.Token == "" {
+					reference.Token = value
+				}
+			}
+		}
+	}
+	missing := []string{}
+	if reference.Base == "" {
+		missing = append(missing, "PROVIDER_ARK_VIDEO_BASE_URL")
+	}
+	if reference.Token == "" {
+		missing = append(missing, "PROVIDER_ARK_VIDEO_TOKEN")
+	}
+	return reference, missing
+}
+
+// arkVideoReferencePath resolves a private reference path. Relative paths
+// resolve from the module root, matching how an operator runs the entry from the
+// repository root; the test process itself runs in the package directory.
+func arkVideoReferencePath(test *testing.T, path string) string {
+	test.Helper()
+	if filepath.IsAbs(path) {
+		return path
+	}
+	return filepath.Join(moduleRoot(test), path)
+}
+
+// TestArkVideoPrivateReferenceFile pins the fixed-regression entry: the post
+// group names the private file through REALPROVIDER_ARK_VIDEO_ENV_FILE, and the
+// loader consumes only the two declared keys. Dummy values only; no provider
+// call is made.
+func TestArkVideoPrivateReferenceFile(test *testing.T) {
+	test.Setenv("PROVIDER_ARK_VIDEO_BASE_URL", "")
+	test.Setenv("PROVIDER_ARK_VIDEO_TOKEN", "")
+	path := filepath.Join(test.TempDir(), "ark-seedance.env")
+	content := "# private reference\nPROVIDER_ARK_VIDEO_BASE_URL=\"https://ark.example.invalid/api/v3/\"\nPROVIDER_ARK_VIDEO_TOKEN=test-token\nUNRELATED_KEY=ignored\n"
+	if err := os.WriteFile(path, []byte(content), 0600); err != nil {
+		test.Fatal(err)
+	}
+	test.Setenv("REALPROVIDER_ARK_VIDEO_ENV_FILE", path)
+	reference, missing := loadArkVideoPrivateReference(test)
+	if len(missing) != 0 || reference.Base != "https://ark.example.invalid/api/v3" || reference.Token != "test-token" {
+		test.Fatalf("private Ark reference file not consumed as declared: missing=%v base=%q token=%q", missing, redact(reference.Base), redact(reference.Token))
+	}
+	relative := filepath.Join("test-results", "private", "ark-seedance.env")
+	if resolved := arkVideoReferencePath(test, relative); resolved != filepath.Join(moduleRoot(test), relative) {
+		test.Fatalf("relative private reference must resolve from the module root: %q", resolved)
+	}
+}
+
+func TestRealProviderSeedanceVideo(test *testing.T) {
+	reference, missing := loadArkVideoPrivateReference(test)
+	base, token := reference.Base, reference.Token
+	const model = "doubao-seedance-2-0-260128"
+	if len(missing) > 0 {
+		report := &strings.Builder{}
+		fmt.Fprintf(report, "# 真实方舟 Seedance 2.0 账号核验（AC-8）\n\n- 执行时间：%s\n- 结论：**Blocked — 真实方舟部分未验证**\n- 缺少的受支持私有配置：%s\n- 固定模型：%s（不入环境变量、不由客户端改写）\n- 补齐入口：经部署侧注入上述环境变量后执行本核验；受控旅程结果不充当真实厂商结论（AC-8.2/8.3）。\n", time.Now().UTC().Format(time.RFC3339), strings.Join(missing, ", "), model)
+		if destination := os.Getenv("REALPROVIDER_ARK_VIDEO_REPORT"); destination != "" {
+			if err := os.WriteFile(destination, []byte(report.String()), 0600); err != nil {
+				test.Fatalf("blocked seedance report write failed: %v", err)
+			}
+		}
+		test.Skipf("real Ark video references not provided (missing %s); real Seedance verification stays Blocked per AC-8.2", strings.Join(missing, ", "))
+	}
+	if !strings.HasPrefix(base, "https://") {
+		test.Fatalf("PROVIDER_ARK_VIDEO_BASE_URL must be HTTPS, got %q", redact(base))
+	}
+
+	origin, admin := startRealService(test)
+	admin.call(test, "POST", "upstreams", map[string]any{"name": "real ark seedance video", "url": base, "token": token, "enabled": true, "source_kind": "provider", "provider": "seedance"}, "")
+	admin.call(test, "POST", "tenants", map[string]any{"name": "real seedance verification"}, "")
+	for _, alias := range []string{"seedance-t2v", "seedance-i2v"} {
+		admin.call(test, "POST", "models", map[string]any{"alias": alias, "kind": "video", "enabled": true, "candidates": []map[string]any{{"upstream_id": 1, "remote_model": model, "enabled": true, "priority": 0, "weight": 1}}}, "")
+		admin.call(test, "PUT", "models/"+alias+"/tenant-grants", map[string]any{"tenants": []string{admin.tenant}}, "")
+	}
+
+	report := &strings.Builder{}
+	fmt.Fprintf(report, "# 真实方舟 Seedance 2.0 账号核验（AC-8）\n\n- 执行时间：%s\n- 服务：真实 model-relay 二进制，临时安装目录，回环临时端口，服务端轮询 worker 按默认节拍推进\n- 私有引用：已注入（脱敏执行）；固定模型 %s\n\n", time.Now().UTC().Format(time.RFC3339), model)
+	passed := true
+
+	created := admin.call(test, "POST", "video-tasks?tenant="+admin.tenant, map[string]any{"alias": "seedance-t2v", "prompt": "一只橘猫在窗台上看雨，写实风格，短片"}, "real-seedance-t2v")
+	taskID, _ := created["id"].(string)
+	terminal, facts := waitForRealVideoTask(test, origin, admin, taskID, 20*time.Minute)
+	fmt.Fprintf(report, "## 文生视频（%s）\n%s", model, facts)
+	if terminal != "succeeded" {
+		passed = false
+	}
+
+	image := realVideoImage(test)
+	form := &bytes.Buffer{}
+	writer := multipart.NewWriter(form)
+	part, _ := writer.CreateFormFile("image", "first-frame.jpeg")
+	part.Write(image)
+	writer.Close()
+	uploadRequest, _ := http.NewRequest("POST", origin+"/admin/api/video-images?tenant="+admin.tenant+"&provider=seedance", form)
+	uploadRequest.Header.Set("Content-Type", writer.FormDataContentType())
+	uploadRequest.Header.Set("Origin", origin)
+	uploadRequest.Header.Set("X-CSRF-Token", admin.csrf)
+	uploadRequest.AddCookie(admin.cookie)
+	uploadResponse, err := http.DefaultClient.Do(uploadRequest)
+	if err != nil {
+		test.Fatalf("seedance image upload failed: %v", err)
+	}
+	uploadBody, _ := io.ReadAll(uploadResponse.Body)
+	uploadResponse.Body.Close()
+	var uploaded struct {
+		ID string `json:"id"`
+	}
+	if uploadResponse.StatusCode != 201 || json.Unmarshal(uploadBody, &uploaded) != nil || uploaded.ID == "" {
+		passed = false
+		fmt.Fprintf(report, "## 首帧图生视频（%s）\n- 图片上传失败 HTTP %d（脱敏）\n", model, uploadResponse.StatusCode)
+	} else {
+		created := admin.call(test, "POST", "video-tasks?tenant="+admin.tenant, map[string]any{"alias": "seedance-i2v", "prompt": "镜头缓缓推进这幅静景，光线渐变", "image_id": uploaded.ID}, "real-seedance-i2v")
+		taskID, _ := created["id"].(string)
+		terminal, facts := waitForRealVideoTask(test, origin, admin, taskID, 20*time.Minute)
+		fmt.Fprintf(report, "## 首帧图生视频（%s）\n%s", model, facts)
+		if terminal != "succeeded" {
+			passed = false
+		}
+	}
+	verdict := "Pass"
+	if !passed {
+		verdict = "Fail"
+	}
+	fmt.Fprintf(report, "\n## 结论\n\n方舟 Seedance 2.0 真实核验 %s（真实请求、真实响应摘要；凭据、完整提示词、图片原文与带签名链接不入报告）。受控旅程结果与此结论分开陈述。\n", verdict)
+	if destination := os.Getenv("REALPROVIDER_ARK_VIDEO_REPORT"); destination != "" {
+		if err := os.WriteFile(destination, []byte(report.String()), 0600); err != nil {
+			test.Fatalf("seedance report write failed: %v", err)
+		}
+	}
+	test.Log(report.String())
+	if !passed {
+		test.Fatal("real Ark Seedance video verification did not pass")
+	}
+}
+
 // waitForRealVideoTask polls the console video API until the task reaches a
 // terminal state or the deadline passes, returning the terminal state and a
 // redacted report paragraph.
@@ -586,7 +872,9 @@ func waitForRealVideoTask(test *testing.T, origin string, admin adminClient, tas
 	test.Helper()
 	started := time.Now()
 	var terminal string
-	var providerTaskID, providerState, usage, artifactState, errorCode string
+	var providerTaskID, providerState, artifactState, errorCode string
+	var usageSeconds, usageTokens *int64
+	var provider, providerModel string
 	interval := time.Duration(0)
 	for elapsed := time.Duration(0); elapsed < deadline; elapsed = time.Since(started) {
 		response, err := adminVideoRead(origin, admin, "video-tasks/"+taskID+"?tenant="+admin.tenant)
@@ -596,9 +884,12 @@ func waitForRealVideoTask(test *testing.T, origin string, admin adminClient, tas
 		}
 		var detail struct {
 			State          string `json:"state"`
+			Provider       string `json:"provider"`
+			ProviderModel  string `json:"provider_model"`
 			ProviderTaskID string `json:"provider_task_id"`
 			ProviderState  string `json:"provider_state"`
 			UsageSeconds   *int64 `json:"usage_seconds"`
+			UsageTokens    *int64 `json:"usage_tokens"`
 			ArtifactState  string `json:"artifact_state"`
 			ErrorCode      string `json:"error_code"`
 		}
@@ -607,9 +898,8 @@ func waitForRealVideoTask(test *testing.T, origin string, admin adminClient, tas
 			continue
 		}
 		providerTaskID, providerState, artifactState, errorCode = detail.ProviderTaskID, detail.ProviderState, detail.ArtifactState, detail.ErrorCode
-		if detail.UsageSeconds != nil {
-			usage = fmt.Sprintf("%d", *detail.UsageSeconds)
-		}
+		provider, providerModel = detail.Provider, detail.ProviderModel
+		usageSeconds, usageTokens = detail.UsageSeconds, detail.UsageTokens
 		switch detail.State {
 		case "succeeded", "failed", "cancelled":
 			terminal = detail.State
@@ -622,9 +912,15 @@ func waitForRealVideoTask(test *testing.T, origin string, admin adminClient, tas
 		}
 		time.Sleep(interval)
 	}
+	usage := "未知（厂商未实报）"
+	if provider == "seedance" && usageTokens != nil {
+		usage = fmt.Sprintf("%d token", *usageTokens)
+	} else if provider != "seedance" && usageSeconds != nil {
+		usage = fmt.Sprintf("%d 秒", *usageSeconds)
+	}
 	report := &strings.Builder{}
 	fmt.Fprintf(report, "- HTTP 提交成功，本地任务 %s…（厂商任务 ID 已落库：%t）\n", taskID[:min(8, len(taskID))], providerTaskID != "")
-	fmt.Fprintf(report, "- 终态 %s；厂商原始状态 %q；产物状态 %s；实报秒数 %s\n", terminalOrUnknown(terminal), providerState, artifactState, unknownIfEmpty(usage))
+	fmt.Fprintf(report, "- 厂商 %s；实际模型 %s；终态 %s；厂商原始状态 %q；产物状态 %s；实报用量 %s\n", provider, providerModel, terminalOrUnknown(terminal), providerState, artifactState, usage)
 	if errorCode != "" {
 		fmt.Fprintf(report, "- 产品错误码 %s（失败原因映射自厂商码）\n", errorCode)
 	}

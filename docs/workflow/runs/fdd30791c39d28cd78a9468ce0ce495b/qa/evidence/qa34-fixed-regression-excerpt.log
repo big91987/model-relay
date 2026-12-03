@@ -1,0 +1,29 @@
+# QA34 fixed regression excerpt (host make verify-change, QA read-only)
+# receipt=test-results/verification/20261203T044601Z-1487083989
+# log_sha256=df75417faf357599dd84abd82fd5171b1b7c192598223068c1186ec8f31c79a2 bytes=1112776
+
+CHANGE_SELECTION {"status":"widened","groups":[{"id":"full-quick","reason":"rule cmd-entry via cmd/model-relay/deployment_test.go (+4 more trigger paths)","commands":[["make","verify-quick-gates"]],"needs_node_deps":true,"budget_ms":1500000},{"id":"go-tests-browser","reason":"rule browser-harness-go via tests/browser/console.go (+3 more trigger paths)","commands":[["go","test","-race","-count=1","./tests/browser"]],"budget_ms":300000},{"id":"go-tests-realprovider","reason":"rule realprovider-harness via tests/realprovider/realprovider_test.go","commands":[["go","test","-race","-count=1","./tests/realprovider"]],"budget_ms":600000},{"id":"go-relay","reason":"rule relay-go-local via internal/relay/configuration.go (+20 more trigger paths)","commands":[["go","test","-race","-count=1","-v","-timeout=0","./internal/relay","-parallel=4"]],"uncapped":true,"budget_ms":0}],"outside_rules":["tests/errorcodes/main.go"],"widenings":[{"to":"full-quick","reason":"有规则之外的改动，运行整套快测：tests/errorcodes/main.go"},{"to":"full-quick","reason":"full quick gate already runs: go-tests-verify, node-frontend, node-react-components, browser-console-quick"}],"test_group_count":4}
+{"files":276,"go":"go1.27.4","head":"e2993eaf02d033fa2aab982c3f6abfb5f1efc558","scope":"product + tests + build locks + project contracts + historical/current acceptance/design + Trellis specs + React sources; excludes console build output, dependencies and runtime material to avoid self-reference","working_tree_sha256":"9db010d201f83e1b39b0b38ebf25d8e5717df44394e5985bff16b2b43c037c0d"}
+{"files":276,"go":"go1.27.4","head":"e2993eaf02d033fa2aab982c3f6abfb5f1efc558","scope":"product + tests + build locks + project contracts + historical/current acceptance/design + Trellis specs + React sources; excludes console build output, dependencies and runtime material to avoid self-reference","working_tree_sha256":"9db010d201f83e1b39b0b38ebf25d8e5717df44394e5985bff16b2b43c037c0d"}
+GATE_START timeout_ms=0 started_utc=2026-12-03T04:46:11.705926Z groups=4 uncapped=1 commands=change-selection
+COMMAND_START stage=full-quick: make verify-quick-gates started_utc=2026-12-03T04:46:20.275438Z budget_ms=1499999
+ok  	model-relay/internal/relay	18.871s
+ok  	model-relay/tests/verify	41.553s
+COMMAND_END stage=full-quick: make verify-quick-gates exit=0 cancelled=false execute_ms=337976 group_check_ms=0
+COMMAND_START stage=go-tests-browser: go test -race -count=1 ./tests/browser started_utc=2026-12-03T04:51:58.256278Z budget_ms=299999
+ok  	model-relay/tests/browser	17.571s
+COMMAND_END stage=go-tests-browser: go test -race -count=1 ./tests/browser exit=0 cancelled=false execute_ms=20160 group_check_ms=0
+COMMAND_START stage=go-tests-realprovider: go test -race -count=1 ./tests/realprovider started_utc=2026-12-03T04:52:18.417237Z budget_ms=599999
+ok  	model-relay/tests/realprovider	2.662s
+COMMAND_END stage=go-tests-realprovider: go test -race -count=1 ./tests/realprovider exit=0 cancelled=false execute_ms=3949 group_check_ms=0
+COMMAND_START stage=go-relay: go test -race -count=1 -v -timeout=0 ./internal/relay -parallel=4 started_utc=2026-12-03T04:52:22.367336Z budget_ms=0 uncapped=true
+ok  	model-relay/internal/relay	669.424s
+COMMAND_END stage=go-relay: go test -race -count=1 -v -timeout=0 ./internal/relay -parallel=4 exit=0 cancelled=false execute_ms=670145 group_check_ms=0
+REAL_SEEDANCE status=not_run reason=private_config_absent group=real-seedance-private
+REAL_SPEECH status=not_run reason=private_config_absent group=real-speech-private
+GATE_END exit=0 cancelled=false failed_commands=0 finished_utc=2026-12-03T05:03:32.551213Z
+{"files":276,"go":"go1.27.4","head":"e2993eaf02d033fa2aab982c3f6abfb5f1efc558","scope":"product + tests + build locks + project contracts + historical/current acceptance/design + Trellis specs + React sources; excludes console build output, dependencies and runtime material to avoid self-reference","working_tree_sha256":"9db010d201f83e1b39b0b38ebf25d8e5717df44394e5985bff16b2b43c037c0d"}
+{"files":276,"go":"go1.27.4","head":"e2993eaf02d033fa2aab982c3f6abfb5f1efc558","scope":"product + tests + build locks + project contracts + historical/current acceptance/design + Trellis specs + React sources; excludes console build output, dependencies and runtime material to avoid self-reference","working_tree_sha256":"9db010d201f83e1b39b0b38ebf25d8e5717df44394e5985bff16b2b43c037c0d"}
+CLEAN_END gate_exit=0 source_unchanged=true NODE_PATH=unset
+
+# counts: PASS=728 FAIL=0 SKIP=1

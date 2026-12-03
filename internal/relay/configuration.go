@@ -25,6 +25,10 @@ type Upstream struct {
 	Check                *CheckResult `json:"check"`
 	Encrypted            []byte       `json:"-"`
 	SourceKind           string       `json:"source_kind,omitempty"`
+	// Provider is the video generation protocol this upstream speaks
+	// (minimax|seedance). It defaults to minimax for legacy rows so an
+	// upgraded installation keeps its existing MiniMax routes (AC-1.1).
+	Provider string `json:"provider"`
 }
 
 type CheckResult struct {
@@ -37,30 +41,6 @@ type CheckResult struct {
 	Code              string  `json:"error_code"`
 	Status            *int    `json:"upstream_status"`
 	Applicable        bool    `json:"applicable"`
-}
-
-func (store *Store) upstreamByID(id int64) (Upstream, error) {
-	var value Upstream
-	err := store.DB.QueryRow("SELECT id,name,url,enabled,revision,execution_revision,token FROM upstream WHERE id=?", id).Scan(&value.ID, &value.Name, &value.URL, &value.Enabled, &value.Revision, &value.ExecutionRevision, &value.Encrypted)
-	value.CredentialConfigured = len(value.Encrypted) > 0
-	if err != nil {
-		return value, err
-	}
-	if store.Schema >= 3 {
-		if err := store.DB.QueryRow("SELECT source_kind FROM service_profiles WHERE upstream_id=?", id).Scan(&value.SourceKind); err != nil {
-			return value, err
-		}
-	}
-	var check CheckResult
-	err = store.DB.QueryRow("SELECT id,execution_revision,state,started_at,finished_at,duration_ms,error_code,upstream_status FROM upstream_checks WHERE upstream_id=? ORDER BY id DESC LIMIT 1", id).Scan(&check.ID, &check.ExecutionRevision, &check.State, &check.Started, &check.Finished, &check.Duration, &check.Code, &check.Status)
-	if err == nil {
-		check.Applicable = check.ExecutionRevision == value.ExecutionRevision
-		value.Check = &check
-	}
-	if err == sql.ErrNoRows {
-		err = nil
-	}
-	return value, err
 }
 
 func pageLimit(request *http.Request) (int, bool) {
@@ -197,6 +177,7 @@ func (server *Server) upstreams(writer http.ResponseWriter, request *http.Reques
 		Enabled    *bool  `json:"enabled"`
 		Expected   *int64 `json:"expected_revision"`
 		SourceKind string `json:"source_kind"`
+		Provider   string `json:"provider"`
 	}
 	if jsonInput(writer, request, &input) != nil || input.Enabled == nil || !validName(strings.TrimSpace(input.Name)) || len(input.Token) > 8192 || strings.ContainsAny(input.Token, "\r\n\x00") || !creating && input.Expected == nil {
 		failure(writer, 400, "invalid_request", "")
@@ -204,6 +185,18 @@ func (server *Server) upstreams(writer http.ResponseWriter, request *http.Reques
 	}
 	if input.SourceKind != "" && input.SourceKind != "provider" && input.SourceKind != "self_hosted" && input.SourceKind != "unspecified" {
 		failure(writer, 400, "invalid_source_kind", "")
+		return
+	}
+	// A declared provider is explicit configuration, never silently dropped:
+	// before the provider-ownership schema only the MiniMax default is
+	// representable, so seedance asks for the explicit storage upgrade
+	// (AC-9.1).
+	if input.Provider != "" && !validVideoProvider(input.Provider) {
+		failure(writer, 400, "invalid_video_provider", "")
+		return
+	}
+	if input.Provider == videoProviderSeedance && server.Store.Schema < videoProviderSchemaLevel {
+		failure(writer, 410, "storage_schema_required", "")
 		return
 	}
 	normalized, err := server.Config.Policy.URL(request.Context(), input.URL)
@@ -250,19 +243,28 @@ func (server *Server) upstreams(writer http.ResponseWriter, request *http.Reques
 	}
 	revision := current.Revision + 1
 	execution := current.ExecutionRevision
+	provider := current.Provider
 	if creating {
-		result, err := transaction.Exec("INSERT INTO upstream(name,url,token,enabled,revision,execution_revision) VALUES(?,?,?, ?,1,1)", strings.TrimSpace(input.Name), normalized, []byte{}, *input.Enabled)
-		if err != nil {
-			failure(writer, 503, "storage_unavailable", "")
-			return
-		}
-		id, err = result.LastInsertId()
+		provider = videoProviderMinimax
+	}
+	if input.Provider != "" {
+		provider = input.Provider
+	}
+	if creating {
+		id, err = server.Store.insertUpstream(transaction, upstreamInsert{
+			name:     strings.TrimSpace(input.Name),
+			url:      normalized,
+			enabled:  *input.Enabled,
+			provider: provider,
+		})
 		if err != nil {
 			failure(writer, 503, "storage_unavailable", "")
 			return
 		}
 		execution = 1
-	} else if normalized != current.URL || input.Token != "" {
+	} else if normalized != current.URL || input.Token != "" || provider != current.Provider {
+		// A provider change is a configuration change: it invalidates existing
+		// verification evidence and changes which protocol new tasks speak.
 		execution++
 	}
 	encrypted := current.Encrypted
@@ -273,7 +275,16 @@ func (server *Server) upstreams(writer http.ResponseWriter, request *http.Reques
 			return
 		}
 	}
-	if _, err = transaction.Exec("UPDATE upstream SET name=?,url=?,token=?,enabled=?,revision=?,execution_revision=? WHERE id=?", strings.TrimSpace(input.Name), normalized, encrypted, *input.Enabled, revision, execution, id); err != nil {
+	if err = server.Store.updateUpstream(transaction, upstreamUpdate{
+		id:        id,
+		name:      strings.TrimSpace(input.Name),
+		url:       normalized,
+		token:     encrypted,
+		enabled:   *input.Enabled,
+		revision:  revision,
+		execution: execution,
+		provider:  provider,
+	}); err != nil {
 		failure(writer, 503, "storage_unavailable", "")
 		return
 	}
@@ -321,6 +332,17 @@ type Candidate struct {
 	ExecutionRevision int64   `json:"execution_revision,omitempty"`
 	GenerationHealth  string  `json:"generation_health,omitempty"`
 	CooldownUntil     *string `json:"cooldown_until,omitempty"`
+}
+
+// modelCandidateInput is the write-side candidate shape as the route editor
+// decodes it; the write-gate operation (video_configuration.go) takes the
+// transport-neutral form.
+type modelCandidateInput struct {
+	UpstreamID  int64  `json:"upstream_id"`
+	RemoteModel string `json:"remote_model"`
+	Enabled     *bool  `json:"enabled"`
+	Priority    *int   `json:"priority"`
+	Weight      *int   `json:"weight"`
 }
 
 func (server *Server) describeModel(value *RouteModel) error {
@@ -464,18 +486,12 @@ func (server *Server) routeModels(writer http.ResponseWriter, request *http.Requ
 		return
 	}
 	var input struct {
-		Alias      string  `json:"alias"`
-		Kind       *string `json:"kind"`
-		Strategy   *string `json:"routing_strategy"`
-		Enabled    *bool   `json:"enabled"`
-		Expected   *int64  `json:"expected_revision"`
-		Candidates *[]struct {
-			UpstreamID  int64  `json:"upstream_id"`
-			RemoteModel string `json:"remote_model"`
-			Enabled     *bool  `json:"enabled"`
-			Priority    *int   `json:"priority"`
-			Weight      *int   `json:"weight"`
-		} `json:"candidates"`
+		Alias      string                 `json:"alias"`
+		Kind       *string                `json:"kind"`
+		Strategy   *string                `json:"routing_strategy"`
+		Enabled    *bool                  `json:"enabled"`
+		Expected   *int64                 `json:"expected_revision"`
+		Candidates *[]modelCandidateInput `json:"candidates"`
 	}
 	if jsonInput(writer, request, &input) != nil || input.Enabled == nil || input.Candidates == nil || len(*input.Candidates) > 100 || !creating && (input.Expected == nil || input.Alias != "") {
 		failure(writer, 400, "invalid_request", "")
@@ -489,9 +505,10 @@ func (server *Server) routeModels(writer http.ResponseWriter, request *http.Requ
 		failure(writer, 400, "invalid_model_kind", "")
 		return
 	}
-	// The video capability needs the schema 6 kind domain (the level is owned
-	// by video_policy.go); chat/embeddings keep their schema 5 gate.
-	if input.Kind != nil && (server.Store.Schema < 5 || (*input.Kind == endpointVideo && server.Store.Schema < videoKindSchema) || (*input.Kind == endpointSpeech && server.Store.Schema < speechKindSchema)) {
+	// The video capability needs the provider-ownership storage level (declared
+	// in video_schema.go); speech needs its own kind level. Chat/embeddings
+	// keep their schema 5 gate.
+	if input.Kind != nil && (server.Store.Schema < 5 || (*input.Kind == endpointVideo && server.Store.Schema < videoProviderSchemaLevel) || (*input.Kind == endpointSpeech && server.Store.Schema < speechKindSchema)) {
 		failure(writer, 400, "invalid_model_kind", "")
 		return
 	}
@@ -535,6 +552,28 @@ func (server *Server) routeModels(writer http.ResponseWriter, request *http.Requ
 		}
 		if !exists {
 			failure(writer, 400, "invalid_route_candidate", "")
+			return
+		}
+	}
+	// A video alias must resolve to exactly one provider and, for Seedance, the
+	// fixed remote model. The write-side gate is one application operation
+	// (video_configuration.go) so this handler only maps transport input to it;
+	// the submit path repeats the rule as the final server boundary (R1/R2,
+	// AC-1.4).
+	effectiveKind := current.Kind
+	if creating {
+		effectiveKind = endpointChat
+	}
+	if input.Kind != nil {
+		effectiveKind = *input.Kind
+	}
+	if effectiveKind == endpointVideo && len(*input.Candidates) > 0 {
+		writeCandidates := make([]videoModelWriteCandidate, 0, len(*input.Candidates))
+		for _, candidate := range *input.Candidates {
+			writeCandidates = append(writeCandidates, videoModelWriteCandidate{upstreamID: candidate.UpstreamID, remoteModel: candidate.RemoteModel})
+		}
+		if code := videoModelWriteGate(server.Store, writeCandidates); code != "" {
+			failure(writer, 400, code, "")
 			return
 		}
 	}
@@ -859,6 +898,16 @@ func (server *Server) importOneModel(currentSession session, id int64, remote, a
 	if !validName(remote) {
 		return entry, "failed"
 	}
+	if kind == endpointVideo {
+		// The same write-side operation the route editor calls: a batch targets
+		// one upstream, so its single candidate is the whole submitted
+		// configuration and the operation's provider-agreement rule is trivially
+		// satisfied while the per-candidate rule still applies.
+		if code := videoModelWriteGate(server.Store, []videoModelWriteCandidate{{upstreamID: id, remoteModel: remote}}); code != "" {
+			entry["code"] = code
+			return entry, "failed"
+		}
+	}
 	var existing string
 	err := server.Store.DB.QueryRow("SELECT m.alias FROM route_candidates c JOIN models m ON m.alias=c.alias WHERE c.upstream_id=? AND c.remote_model=?", id, remote).Scan(&existing)
 	if err == nil {
@@ -947,8 +996,9 @@ func (server *Server) importUpstreamModels(writer http.ResponseWriter, request *
 	}
 	// The capability is chosen for the whole batch and defaults to chat, the
 	// same default as the manual editor. Validation matches routeModels: an
-	// unknown value, embeddings below schema 5 or video below schema 6 rejects
-	// the entire batch before any transaction or shared-state write.
+	// unknown value, embeddings below schema 5 or video below provider
+	// ownership rejects the entire batch before any transaction or shared-state
+	// write.
 	kind := endpointChat
 	if input.Kind != nil {
 		kind = *input.Kind
@@ -957,7 +1007,7 @@ func (server *Server) importUpstreamModels(writer http.ResponseWriter, request *
 		failure(writer, 400, "invalid_model_kind", "")
 		return
 	}
-	if (kind != endpointChat && server.Store.Schema < 5) || (kind == endpointVideo && server.Store.Schema < videoKindSchema) {
+	if (kind != endpointChat && server.Store.Schema < 5) || (kind == endpointVideo && server.Store.Schema < videoProviderSchemaLevel) {
 		failure(writer, 400, "invalid_model_kind", "")
 		return
 	}

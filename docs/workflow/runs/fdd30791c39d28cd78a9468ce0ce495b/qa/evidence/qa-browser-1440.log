@@ -1,0 +1,10 @@
+# 独立 QA 浏览器复验（脱敏）：本项目浏览器工具 run，scope=1440
+# Run fdd30791c39d28cd78a9468ce0ce495b / 节点 qa 执行 25 / 候选 working tree 20a90c14… / schema 9
+BROWSER_PHASE name=console state=start utc=2026-12-03T03:38:10.993155Z
+BROWSER_CONSOLE_SETUP width=1440 schema=9 sqlite=custom serve=in-process-production-handler policy=controlled-loopback video_poll=1s
+{"suite":"console-editor-interruption","width":1440,"result":"passed","controlled_get_hold":true,"new_editor_save_enabled":true,"service_posts":1,"canceled_editor_posts":0}
+{"suite":"console-faults","width":1440,"result":"passed","cases":[{"case":"issuance-lost-response","mutations":1,"reads":3,"committed_status":201,"read_statuses":[503,404,200],"secret_replayed":false,"result":"passed"},{"case":"rotation-lost-response","mutations":1,"reads":3,"committed_status":200,"read_statuses":[503,404,200],"secret_replayed":false,"stacked_transition_status":409,"result":"passed"},{"case":"double-normal","proxy_posts":1,"admissions":1,"attempts":1,"actual_upstream_dispatches":1,"input_tokens":3,"output_tokens":4,"result":"passed"},{"case":"double-sse","proxy_posts":1,"admissions":1,"attempts":1,"actual_upstream_dispatches":1,"input_tokens":3,"output_tokens":4,"result":"passed"}]}
+{"suite":"console-theme","width":1440,"result":"passed"}
+{"suite":"console-real-go-ui","width":1440,"result":"passed","provider":"controlled_http_not_supplier","coverage":"twelve-pages + video text/first-frame submit idempotent-success-preview-download-failure-correction-refresh + keys list search filter and clear recovery + scoped issuance/call/ledger/limit rejection + dialog keyboard + secret cleanup + playground multi-turn streaming context usage refresh-clear and recovery + markdown export order/privacy/pending-stopped-failed states and empty-failure-recovery + records request-id exact query with empty state and invalid-time recovery"}
+BROWSER_CONSOLE width=1440 result=passed provider=controlled_http_not_supplier
+BROWSER_PHASE name=console state=end utc=2026-12-03T03:39:20.877183Z elapsed_ms=69883 ok=true

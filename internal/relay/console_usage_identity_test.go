@@ -259,7 +259,7 @@ func TestModelIdentityMigrationBackfill(test *testing.T) {
 	}
 	store.Close()
 	result, err := UpgradeConsoleAt(location, root+"/before.tar")
-	if err != nil || result.Result != "migrated" || result.FromSchema != 6 || result.Schema != 8 {
+	if err != nil || result.Result != "migrated" || result.FromSchema != 6 || result.Schema != 9 {
 		test.Fatalf("identity migration: %+v %v", result, err)
 	}
 	upgraded, err := OpenAt(location)
@@ -288,7 +288,7 @@ func TestModelIdentityMigrationBackfill(test *testing.T) {
 	upgraded.Close()
 	// A second upgrade is a no-op and never reassigns or duplicates identity.
 	repeat, err := UpgradeConsoleAt(location, root+"/repeat.tar")
-	if err != nil || repeat.Result != "already_current" || repeat.Schema != 8 {
+	if err != nil || repeat.Result != "already_current" || repeat.Schema != 9 {
 		test.Fatalf("identity upgrade must be idempotent: %+v %v", repeat, err)
 	}
 }

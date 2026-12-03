@@ -52,6 +52,10 @@ type changePost struct {
 	RequiresEnv string `json:"requires_env"`
 	ReportEnv   string `json:"report_env,omitempty"`
 	ReportName  string `json:"report_name,omitempty"`
+	// DefaultPath is the workspace-relative private file used when the
+	// declared environment variable is not set. An empty value falls back to
+	// the historical speech reference path.
+	DefaultPath string `json:"default_path,omitempty"`
 }
 
 type changeRule struct {
@@ -114,10 +118,11 @@ type changeSelection struct {
 	TestGroupCount int              `json:"test_group_count"`
 }
 
-// realSpeechReceipt is the post-group receipt: never a substitute for the
-// controlled regression, but an explicit record of whether the authorized real
+// changePostReceipt is one post-group receipt: never a substitute for the
+// controlled regression, but an explicit record of whether an authorized real
 // supplier case ran, its exit code and the desensitized report path.
-type realSpeechReceipt struct {
+type changePostReceipt struct {
+	Group        string `json:"group"`
 	Status       string `json:"status"` // ran | failed | not_run
 	Reason       string `json:"reason,omitempty"`
 	ConfigSource string `json:"config_source,omitempty"`
@@ -379,6 +384,12 @@ func validateChangeRules(rules *changeRulesFile) error {
 				return fmt.Errorf("post group %q report_name must be a plain file name", id)
 			}
 		}
+		if value := group.Post.DefaultPath; value != "" {
+			cleaned := path.Clean(filepath.ToSlash(value))
+			if filepath.IsAbs(value) || cleaned != filepath.ToSlash(value) || cleaned == "." || cleaned == ".." || strings.HasPrefix(cleaned, "../") {
+				return fmt.Errorf("post group %q default_path must be a clean workspace-relative path", id)
+			}
+		}
 	}
 	return nil
 }
@@ -449,11 +460,12 @@ func changeGroupRank(id string) int {
 }
 
 // runChangePostGroups executes the private real-supplier groups after every
-// selected controlled group succeeded. The private configuration path is taken
-// from the declared environment variable, or from this workspace's ignored
-// private file, and is passed only to the child test process. Values are never
-// read here, logged, copied into the candidate or written to the receipt.
-func runChangePostGroups(ctx context.Context, source, temporary, output string, rules *changeRulesFile, environment []string, redaction io.Writer, state *receipt, failures *[]string) *realSpeechReceipt {
+// selected controlled group succeeded. Each post group is independent: its
+// private configuration path is taken from the declared environment variable,
+// or from its declared default inside this workspace, and is passed only to the
+// child test process. Values are never read here, logged, copied into the
+// candidate or written to the receipt.
+func runChangePostGroups(ctx context.Context, source, temporary, output string, rules *changeRulesFile, environment []string, redaction io.Writer, state *receipt, failures *[]string) []changePostReceipt {
 	var ids []string
 	for id, group := range rules.Groups {
 		if group.Post != nil {
@@ -464,15 +476,18 @@ func runChangePostGroups(ctx context.Context, source, temporary, output string, 
 		return nil
 	}
 	sort.Strings(ids)
-	receiptValue := &realSpeechReceipt{Status: "not_run"}
+	receipts := make([]changePostReceipt, 0, len(ids))
 	for _, id := range ids {
 		group := rules.Groups[id]
 		post := group.Post
-		configPath, configSource, explicit := changePostConfig(source, post.RequiresEnv)
+		receiptValue := changePostReceipt{Group: id, Status: "not_run"}
+		prefix := changePostLogPrefix(id)
+		configPath, configSource, explicit := changePostConfig(source, post.RequiresEnv, post.DefaultPath)
 		if configPath == "" {
 			receiptValue.Reason = "private_config_absent"
-			fmt.Fprintf(redaction, "REAL_SPEECH status=not_run reason=private_config_absent group=%s\n", id)
-			return receiptValue
+			fmt.Fprintf(redaction, "%s status=not_run reason=private_config_absent group=%s\n", prefix, id)
+			receipts = append(receipts, receiptValue)
+			continue
 		}
 		if info, err := os.Stat(configPath); err != nil || !info.Mode().IsRegular() {
 			receiptValue.Reason = "private_config_invalid"
@@ -481,13 +496,15 @@ func runChangePostGroups(ctx context.Context, source, temporary, output string, 
 				// configuration error, never a silent skip.
 				*failures = append(*failures, id+": private configuration invalid")
 			}
-			fmt.Fprintf(redaction, "REAL_SPEECH status=not_run reason=private_config_invalid group=%s explicit=%t\n", id, explicit)
-			return receiptValue
+			fmt.Fprintf(redaction, "%s status=not_run reason=private_config_invalid group=%s explicit=%t\n", prefix, id, explicit)
+			receipts = append(receipts, receiptValue)
+			continue
 		}
 		if len(*failures) > 0 {
 			receiptValue.Reason = "controlled_regression_failed"
-			fmt.Fprintf(redaction, "REAL_SPEECH status=not_run reason=controlled_regression_failed group=%s\n", id)
-			return receiptValue
+			fmt.Fprintf(redaction, "%s status=not_run reason=controlled_regression_failed group=%s\n", prefix, id)
+			receipts = append(receipts, receiptValue)
+			continue
 		}
 		reportName := post.ReportName
 		if reportName == "" {
@@ -515,23 +532,36 @@ func runChangePostGroups(ctx context.Context, source, temporary, output string, 
 			receiptValue.Exit = 1
 			*failures = append(*failures, id+": desensitized report missing")
 		}
-		fmt.Fprintf(redaction, "REAL_SPEECH status=%s exit=%d config_source=%s report=%s group=%s\n", receiptValue.Status, receiptValue.Exit, configSource, reportName, id)
-		return receiptValue
+		fmt.Fprintf(redaction, "%s status=%s exit=%d config_source=%s report=%s group=%s\n", prefix, receiptValue.Status, receiptValue.Exit, configSource, reportName, id)
+		receipts = append(receipts, receiptValue)
 	}
-	return receiptValue
+	return receipts
+}
+
+// changePostLogPrefix keeps the historical REAL_SPEECH marker for the speech
+// group while giving every declared post group its own marker.
+func changePostLogPrefix(id string) string {
+	name := strings.TrimSuffix(strings.TrimPrefix(id, "real-"), "-private")
+	if name == "" || name == id {
+		return "REAL_" + strings.ToUpper(strings.ReplaceAll(id, "-", "_"))
+	}
+	return "REAL_" + strings.ToUpper(strings.ReplaceAll(name, "-", "_"))
 }
 
 // changePostConfig resolves the private configuration explicitly named by the
-// declared variable, or this workspace's ignored private file. Values are not
-// inspected.
-func changePostConfig(source, envName string) (string, string, bool) {
+// declared variable, or the group's declared default inside this workspace.
+// Values are not inspected.
+func changePostConfig(source, envName, defaultPath string) (string, string, bool) {
 	if value := strings.TrimSpace(os.Getenv(envName)); value != "" {
 		if !filepath.IsAbs(value) {
 			value = filepath.Join(source, value)
 		}
 		return filepath.Clean(value), "env", true
 	}
-	candidate := filepath.Join(source, filepath.FromSlash(defaultRealSpeechConfig))
+	if defaultPath == "" {
+		defaultPath = defaultRealSpeechConfig
+	}
+	candidate := filepath.Join(source, filepath.FromSlash(defaultPath))
 	if info, err := os.Stat(candidate); err == nil && info.Mode().IsRegular() {
 		return candidate, "workspace", false
 	}
@@ -890,7 +920,7 @@ func runChangeVerification(ctx context.Context, baseFlag string) (result error) 
 			}
 		}
 	}
-	state.RealSpeech = runChangePostGroups(ctx, source, temporary, output, rules, environment, redaction, &state, &failures)
+	state.PostGroups = runChangePostGroups(ctx, source, temporary, output, rules, environment, redaction, &state, &failures)
 	state.GateFinishedUTC = time.Now().UTC().Format(time.RFC3339Nano)
 	state.GateCancelled = ctx.Err() != nil
 	if len(failures) == 0 {

@@ -9,13 +9,15 @@ import { ConsoleContext, type ConsoleContextValue } from '../src/shared/context'
 // 纠正呈现与轮询节拍。全部 HTTP 走 ApiClient 桩；不注入演示数据。
 
 const catalog = [
-  { alias: 'video-a', enabled: true, kind: 'video' },
-  { alias: 'chat-b', enabled: true, kind: 'chat' },
-  { alias: 'video-off', enabled: false, kind: 'video' },
+  { alias: 'video-a', enabled: true, kind: 'video', provider: 'minimax' },
+  { alias: 'video-seedance', enabled: true, kind: 'video', provider: 'seedance' },
+  { alias: 'video-mixed', enabled: true, kind: 'video', provider: '' },
+  { alias: 'chat-b', enabled: true, kind: 'chat', provider: '' },
+  { alias: 'video-off', enabled: false, kind: 'video', provider: 'minimax' },
 ];
 
-const runningTask = { id: 'task-r', alias: 'video-a', mode: 'text_to_video', state: 'running', artifact_state: 'none', usage_seconds: null, created_at: '2026-12-01T00:00:00Z', query_expired: false };
-const doneTask = { id: 'task-d', alias: 'video-a', mode: 'first_frame', state: 'succeeded', artifact_state: 'ready', usage_seconds: 6, created_at: '2026-11-30T00:00:00Z', query_expired: false };
+const runningTask = { id: 'task-r', alias: 'video-a', provider: 'minimax', mode: 'text_to_video', state: 'running', artifact_state: 'none', usage_seconds: null, created_at: '2026-12-01T00:00:00Z', query_expired: false };
+const doneTask = { id: 'task-d', alias: 'video-a', provider: 'minimax', mode: 'first_frame', state: 'succeeded', artifact_state: 'ready', usage_seconds: 6, created_at: '2026-11-30T00:00:00Z', query_expired: false };
 
 interface DetailHost {
   host: HTMLDivElement;
@@ -100,13 +102,15 @@ describe('视频模型目录', () => {
     const options = [...screen.getByLabelText('视频模型').querySelectorAll('option')].map(option => option.value);
     expect(options).toEqual(['video-a']);
     expect((screen.getByLabelText('视频模型') as HTMLSelectElement).value).toBe('video-a');
+    // 混配/未配置厂商的模型不可选，并给出可读提示（AC-1.3/1.4）。
+    await screen.findByText(/有 1 个视频模型因厂商混配、未配置或远端模型不符合固定值而不可选/);
   });
 
   it('无视频模型时如实待配置，提交不可用', async () => {
-    const empty = consoleStub({ list: [catalog[1]] });
+    const empty = consoleStub({ list: catalog.filter(entry => entry.kind !== 'video') });
     await readyVideos(empty);
     expect((empty.value.collection as ReturnType<typeof vi.fn>).mock.calls[0][0]).toContain('catalog');
-    await screen.findByText(/待配置：请先在模型托管中创建 kind=video 模型并授权本租户/);
+    await screen.findByText(/待配置：请先在模型托管中创建 kind=video 模型、为其配置可用厂商并授权本租户/);
     expect(screen.getByRole('button', { name: '提交视频任务' })).toBeDisabled();
   });
 
@@ -121,6 +125,58 @@ describe('视频模型目录', () => {
     await screen.findByText(/读取模型目录失败：存储暂时不可用/);
     fireEvent.click(screen.getByRole('button', { name: '重新读取目录' }));
     await waitFor(() => expect(screen.getByLabelText('视频模型').textContent).toContain('video-a'));
+  });
+});
+
+describe('厂商选择与按厂商参数', () => {
+  it('厂商下拉过滤模型并显示当前厂商；切换清空厂商专属参数', async () => {
+    const stub = await readyVideos();
+    const providerSelect = screen.getByLabelText('厂商') as HTMLSelectElement;
+    const providerOptions = [...providerSelect.querySelectorAll('option')].map(option => option.value);
+    expect(providerOptions).toEqual(['minimax', 'seedance']);
+    // 混配/空厂商的模型不会出现在任何厂商的可选列表。
+    const modelOptions = [...screen.getByLabelText('视频模型').querySelectorAll('option')].map(option => option.value);
+    expect(modelOptions).toEqual(['video-a']);
+    fireEvent.change(screen.getByLabelText('提示词'), { target: { value: 'provider switch' } });
+    fireEvent.change(screen.getByLabelText('分辨率（可留空）'), { target: { value: '768P' } });
+    fireEvent.change(screen.getByLabelText('宽高比 W:H（可留空）'), { target: { value: '16:9' } });
+    fireEvent.change(providerSelect, { target: { value: 'seedance' } });
+    expect((screen.getByLabelText('视频模型') as HTMLSelectElement).value).toBe('video-seedance');
+    expect((screen.getByLabelText('分辨率（可留空）') as HTMLSelectElement).value).toBe('');
+    const ratio = screen.getByLabelText('宽高比（可留空）') as HTMLSelectElement;
+    expect(ratio.value).toBe('');
+    const seedanceResolutions = [...screen.getByLabelText('分辨率（可留空）').querySelectorAll('option')].map(option => option.value);
+    expect(seedanceResolutions).toEqual(['', '480p', '720p', '1080p', '4k']);
+    expect(screen.getByText(/官方建议约 500 汉字/)).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('分辨率（可留空）'), { target: { value: '4k' } });
+    fireEvent.change(ratio, { target: { value: 'adaptive' } });
+    fireEvent.click(screen.getByRole('button', { name: '提交视频任务' }));
+    await waitFor(() => expect(postCalls(stub).length).toBe(1));
+    expect(postCalls(stub)[0][2]).toEqual({ alias: 'video-seedance', prompt: 'provider switch', resolution: '4k', ratio: 'adaptive' });
+  });
+
+  it('两厂商的参数域互不串用：MiniMax 拒绝 adaptive，Seedance 只提供枚举比例与小写分辨率', async () => {
+    const stub = await readyVideos();
+    fireEvent.change(screen.getByLabelText('提示词'), { target: { value: 'ratio check' } });
+    fireEvent.change(screen.getByLabelText('宽高比 W:H（可留空）'), { target: { value: 'adaptive' } });
+    fireEvent.click(screen.getByRole('button', { name: '提交视频任务' }));
+    await screen.findByText('宽高比需为 W:H 格式，例如 16:9');
+    fireEvent.change(screen.getByLabelText('厂商'), { target: { value: 'seedance' } });
+    const resolutions = [...screen.getByLabelText('分辨率（可留空）').querySelectorAll('option')].map(option => option.value);
+    expect(resolutions).not.toContain('768P');
+    expect(resolutions).not.toContain('2K');
+    const ratios = [...(screen.getByLabelText('宽高比（可留空）') as HTMLSelectElement).querySelectorAll('option')].map(option => option.value);
+    expect(ratios).toContain('adaptive');
+    expect(ratios).toContain('21:9');
+    expect(postCalls(stub)).toHaveLength(0);
+  });
+
+  it('Seedance 按 token 展示用量，MiniMax 按秒展示', async () => {
+    const seedanceTask = { ...doneTask, id: 'task-s', alias: 'video-seedance', provider: 'seedance', usage_seconds: null, usage_tokens: 1234 };
+    const stub = consoleStub({ tasks: [{ data: [doneTask, seedanceTask] }] });
+    await readyVideos(stub);
+    await screen.findByText('6 秒');
+    expect(screen.getByText('1234 token')).toBeTruthy();
   });
 });
 
@@ -178,7 +234,7 @@ describe('提交本地校验与幂等', () => {
     fireEvent.click(screen.getByRole('button', { name: '提交视频任务' }));
     await waitFor(() => expect(postCalls(stub).length).toBe(2));
     expect(postCalls(stub)[1][2].image_id).toBe('image-1');
-    expect((stub.value.api.upload as ReturnType<typeof vi.fn>).mock.calls[0][0]).toBe('scoped:video-images');
+    expect((stub.value.api.upload as ReturnType<typeof vi.fn>).mock.calls[0][0]).toBe('scoped:video-images?provider=minimax');
   });
 
   it('客户端预检拒绝非支持格式与超限大小，不发起上传', async () => {
@@ -204,7 +260,8 @@ describe('任务列表与详情呈现', () => {
     // 列表费用恒为「未知」：表单外的行内费用与用量各按数据展示。
     expect(screen.getAllByText('未知').length).toBeGreaterThanOrEqual(2);
     expect(screen.getByText('成功')).toBeTruthy();
-    expect(screen.getByText('6')).toBeTruthy();
+    expect(screen.getByText('6 秒')).toBeTruthy();
+    expect(screen.getAllByText('MiniMax').length).toBeGreaterThan(0);
     expect(screen.queryByText('0')).toBeNull();
   });
 

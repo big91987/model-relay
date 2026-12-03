@@ -855,7 +855,7 @@ func TestKindRateUnitDerivesFromCapabilities(t *testing.T) {
 		t.Fatal("kindRateUnit body is malformed")
 	}
 	body := source[start : start+end]
-	if !strings.Contains(body, "kindCapabilities(kind)") {
+	if !strings.Contains(body, `kindCapabilities(kind, "")`) {
 		t.Fatal("the finance rate unit must derive from the single kind-capability table")
 	}
 	if strings.Contains(body, `return "micro_usd_per_million_characters"`) {

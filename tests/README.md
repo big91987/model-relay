@@ -44,12 +44,12 @@ Relay 模块组使用 `make verify-relay-module MODULE=<模块>`，在同一 Go 
 
 在输出的 `verification_receipt` 目录打开 `state.json` 和 `verify.log`，查看比较起点、改动文件、选测原因、实际执行命令、退出码和耗时。选测结果覆盖回执里实际执行的检查。
 
-## 私有真实供应商用例（语音）
+## 私有真实供应商用例（语音与 Seedance 视频）
 
-`tests/change-rules.json` 的 `real-speech-private` 组带 `post` 标记：它不参与普通选测，只在所有已选受控检查成功后运行，并且只在明确提供私有配置时运行。
+`tests/change-rules.json` 中带 `post` 标记的组（`real-speech-private`、`real-seedance-private`）不参与普通选测：只在所有已选受控检查成功后运行，并且只在提供私有配置时运行。每个 post 组独立判定，互不抑制。
 
-- 私有配置来源：环境变量 `REALPROVIDER_SPEECH_ENV_FILE`（可给相对工作区的路径），或本工作区被 Git 忽略的 `test-results/private/minimax-tts.env`。文件只由测试进程读取；选择器不读取、不打印、不复制其内容，也不把它写入回执。
-- 没有私有配置（常规 CI、其他工作区）时，回执 `real_speech.status=not_run`、`reason=private_config_absent`，固定回归照常通过。
-- 受控检查失败时不启动真实用例（`reason=controlled_regression_failed`），避免无意义计费。
-- 真实用例只做一次系统音色查询和一次短文本合成，无自动计费重试；失败时回执 `real_speech.status=failed`、`exit=1`，并在回执目录写脱敏报告 `real-speech.md`（仅模型、音色、字符用量、格式、字节、耗时、费用/成本与产品错误码）。
+- 私有配置来源：组声明的环境变量（可给相对工作区的路径），或该组 `post.default_path` 指向的本工作区 Git 忽略文件——语音为 `REALPROVIDER_SPEECH_ENV_FILE` / `test-results/private/minimax-tts.env`，Seedance 为 `REALPROVIDER_ARK_VIDEO_ENV_FILE` / `test-results/private/ark-seedance.env`。文件只由测试进程读取；选择器不读取、不打印、不复制其内容，也不把它写入回执。
+- 没有私有配置（常规 CI、其他工作区）时，回执 `post_groups` 中该组为 `status=not_run`、`reason=private_config_absent`，固定回归照常通过。
+- 受控检查失败时不启动任何真实用例（`reason=controlled_regression_failed`），避免无意义计费。
+- 语音真实用例只做一次系统音色查询和一次短文本合成；Seedance 真实用例对固定模型 `doubao-seedance-2-0-260128` 做一次文生视频和一次首帧图生视频，包级 `-timeout=50m` 覆盖两段轮询。两者都无自动重试；失败时回执该组 `status=failed`、`exit=1`，并在回执目录写脱敏报告 `real-speech.md` / `real-seedance.md`。
 - 安全边界：不关闭出站策略、不指定自定义 IP、不放宽重定向或私网规则；授权、余额、网络或协议错误直接留证并停止。

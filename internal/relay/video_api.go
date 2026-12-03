@@ -36,6 +36,7 @@ type VideoTask struct {
 	CreatedBy       string  `json:"created_by"`
 	Alias           string  `json:"alias"`
 	UpstreamID      int64   `json:"upstream_id"`
+	Provider        string  `json:"provider"`
 	ProviderModel   string  `json:"provider_model"`
 	Mode            string  `json:"mode"`
 	Prompt          string  `json:"prompt,omitempty"`
@@ -50,6 +51,7 @@ type VideoTask struct {
 	ArtifactState   string  `json:"artifact_state"`
 	ArtifactSHA256  string  `json:"artifact_sha256"`
 	UsageSeconds    *int64  `json:"usage_seconds"`
+	UsageTokens     *int64  `json:"usage_tokens"`
 	QueryExpired    bool    `json:"query_expired"`
 	LastPollError   string  `json:"last_poll_error"`
 	CreatedAt       string  `json:"created_at"`
@@ -59,7 +61,7 @@ type VideoTask struct {
 }
 
 func (server *Server) videoRequired(writer http.ResponseWriter) bool {
-	if server.Store.Schema >= videoKindSchema {
+	if server.Store.Schema >= videoProviderSchemaLevel {
 		return true
 	}
 	failure(writer, 410, "storage_schema_required", "")
@@ -144,17 +146,24 @@ func (server *Server) videoCreate(writer http.ResponseWriter, request *http.Requ
 	var referenced *videoImageRecord
 	if input.ImageID != "" {
 		record, recordErr := videoImageByID(transaction, input.ImageID)
-		if recordErr != nil {
+		// A first frame from another tenant is indistinguishable from a missing
+		// one: the reference never crosses the tenant boundary (R4/AC-6.1).
+		if recordErr != nil || record.tenantID != tenantID {
 			failure(writer, 400, "invalid_image_reference", "")
 			return
 		}
 		referenced = &record
 	}
-	if code := validateVideoInput(input, referenced); code != "" {
-		failure(writer, 400, code, "")
+	facts, factsCode := videoAuthorizationFactsFor(transaction, tenantID, input.Alias)
+	if factsCode != "" {
+		if factsCode == "storage_unavailable" {
+			failure(writer, 503, factsCode, "")
+		} else {
+			failure(writer, 400, factsCode, "")
+		}
 		return
 	}
-	authorized, code := videoAuthorizedModel(transaction, tenantID, input.Alias)
+	authorized, code := videoAuthorizedModel(facts)
 	if !authorized {
 		if code == "storage_unavailable" {
 			failure(writer, 503, code, "")
@@ -165,11 +174,27 @@ func (server *Server) videoCreate(writer http.ResponseWriter, request *http.Requ
 		}
 		return
 	}
-	upstreamID, remoteModel, hasCandidate := videoCandidate(transaction, input.Alias)
-	if !hasCandidate {
-		failure(writer, 400, "route_candidate_required", "")
+	// Resolve the route (and therefore the provider) before input validation:
+	// the same alias must never accept MiniMax values while configured for
+	// Seedance or the other way round (R4, AC-7.1). A mixed/misconfigured
+	// model is refused here even if the configuration write gate was bypassed.
+	candidates, candidatesErr := videoUsableCandidates(transaction, input.Alias)
+	if candidatesErr != nil {
+		failure(writer, 503, "storage_unavailable", "")
 		return
 	}
+	route, routeCode := videoRouteFor(candidates)
+	if routeCode != "" {
+		// The read already failed above with storage_unavailable; every route
+		// code from the pure rule is a client-correctable input problem.
+		failure(writer, 400, routeCode, "")
+		return
+	}
+	if code := validateVideoInput(input, referenced, route.provider); code != "" {
+		failure(writer, 400, code, "")
+		return
+	}
+	upstreamID, remoteModel := route.upstreamID, route.remoteModel
 	mode := videoTaskMode(input)
 	params, err := canonicalVideoParams(input)
 	if err != nil {
@@ -204,6 +229,7 @@ func (server *Server) videoCreate(writer http.ResponseWriter, request *http.Requ
 		createdBy:     principal.ID,
 		alias:         input.Alias,
 		upstreamID:    upstreamID,
+		provider:      route.provider,
 		providerModel: remoteModel,
 		mode:          mode,
 		prompt:        input.Prompt,
@@ -232,7 +258,7 @@ func (server *Server) videoCreate(writer http.ResponseWriter, request *http.Requ
 		Resolution:    input.Resolution,
 		Ratio:         input.Ratio,
 		GenerateAudio: input.GenerateAudio,
-	}, upstreamID)
+	}, upstreamID, route.provider)
 	if !server.settleVideoCreate(taskID, outcome) {
 		server.storageFailure()
 	}
@@ -247,9 +273,9 @@ func (server *Server) videoCreate(writer http.ResponseWriter, request *http.Requ
 // dispatchVideoCreate performs the provider create call and classifies the
 // outcome: accepted, definitely-rejected, or unknown (timeout/network). It
 // holds only the videoProvider seam — no adapter construction here.
-func (server *Server) dispatchVideoCreate(ctx context.Context, input videoCreateInput, upstreamID int64) videoCreateOutcome {
+func (server *Server) dispatchVideoCreate(ctx context.Context, input videoCreateInput, upstreamID int64, providerName string) videoCreateOutcome {
 	var outcome videoCreateOutcome
-	provider, err := server.videoProviderFor(upstreamID)
+	provider, err := server.videoProviderFor(upstreamID, providerName)
 	if err != nil {
 		outcome.unknown = err.Error()
 		return outcome
@@ -434,6 +460,18 @@ func (server *Server) videoImageUpload(writer http.ResponseWriter, request *http
 	if !server.videoRequired(writer) {
 		return
 	}
+	// The upload is validated against the provider the user has selected. The
+	// stored image is re-checked against the final model's provider at submit
+	// time, because an upload that is legal for Seedance may exceed MiniMax's
+	// bounds (R4, AC-3.1).
+	provider := request.URL.Query().Get("provider")
+	if provider == "" {
+		provider = videoProviderMinimax
+	}
+	if !validVideoProvider(provider) {
+		failure(writer, 400, "invalid_video_provider", "")
+		return
+	}
 	principal, err := server.Store.principal(current.UserID)
 	if err != nil {
 		failure(writer, 401, "unauthorized", "")
@@ -494,7 +532,8 @@ func (server *Server) videoImageUpload(writer http.ResponseWriter, request *http
 		failure(writer, 400, "image_format_invalid", "")
 		return
 	}
-	if width < videoSideMin || width > videoSideMax || height < videoSideMin || height > videoSideMax {
+	sideMin, sideMax := videoSideBounds(provider)
+	if width < sideMin || width > sideMax || height < sideMin || height > sideMax {
 		failure(writer, 400, "image_dimensions_invalid", "")
 		return
 	}

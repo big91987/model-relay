@@ -201,6 +201,11 @@ CREATE TABLE admin(salt BLOB NOT NULL, hash BLOB NOT NULL);
 CREATE TABLE app_keys(id TEXT PRIMARY KEY, name TEXT NOT NULL, digest BLOB UNIQUE NOT NULL, hint TEXT NOT NULL, enabled INTEGER NOT NULL, created TEXT NOT NULL);
 CREATE TABLE requests(id TEXT PRIMARY KEY, time TEXT NOT NULL, key_id TEXT, alias TEXT, model TEXT, stream INTEGER NOT NULL, revision INTEGER, state TEXT NOT NULL, error_code TEXT NOT NULL, upstream_status INTEGER, duration_ms INTEGER, prompt_tokens INTEGER, completion_tokens INTEGER, total_tokens INTEGER);` + configurationSchema + requestUpgrade + evidenceSchema
 
+// currentSchema is the newest storage version this binary creates or upgrades
+// to. It advances with the newest migration and is independent of any single
+// capability's milestone (the video levels are declared in video_schema.go).
+const currentSchema = 9
+
 func Init(directory, keyFile string) (string, error) {
 	location, err := ResolveLocation(directory, keyFile, "", false)
 	if err != nil {
@@ -214,13 +219,13 @@ func InitConsole(directory, keyFile string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return initSchemaAt(location, 8)
+	return initSchemaAt(location, currentSchema)
 }
 
 // InitConsoleAt initializes an installation at an already resolved location.
 // Custom locations must point at a database file that does not exist yet.
 func InitConsoleAt(location Location) (string, error) {
-	return initSchemaAt(location, 8)
+	return initSchemaAt(location, currentSchema)
 }
 
 func initSchemaAt(location Location, version int) (string, error) {
@@ -301,7 +306,7 @@ func initSchemaAt(location Location, version int) (string, error) {
 	// not rewrite child REFERENCES clauses, so connection-level foreign keys
 	// stay off for the whole initialization transaction. The database is empty
 	// during creation, and foreign_key_check runs after the commit below.
-	if version >= 6 {
+	if version >= videoKindSchemaLevel {
 		if _, err = db.Exec("PRAGMA foreign_keys=OFF"); err != nil {
 			db.Close()
 			cleanup()
@@ -363,7 +368,7 @@ func initSchemaAt(location Location, version int) (string, error) {
 			return "", err
 		}
 	}
-	if version >= 6 {
+	if version >= videoKindSchemaLevel {
 		if err = rebuildModelsForVideo(transaction); err != nil {
 			transaction.Rollback()
 			db.Close()
@@ -395,6 +400,16 @@ func initSchemaAt(location Location, version int) (string, error) {
 			return "", err
 		}
 	}
+	if version >= videoProviderSchemaLevel {
+		// Schema 9 is the same ALTER set the explicit upgrade executes; one
+		// source keeps fresh installs and migrated installs identical.
+		if err = applyVideoProviderSchema(transaction); err != nil {
+			transaction.Rollback()
+			db.Close()
+			cleanup()
+			return "", err
+		}
+	}
 	if err = routingExtension(transaction, true); err != nil {
 		transaction.Rollback()
 		db.Close()
@@ -406,7 +421,7 @@ func initSchemaAt(location Location, version int) (string, error) {
 		cleanup()
 		return "", err
 	}
-	if version >= 6 {
+	if version >= videoKindSchemaLevel {
 		// Restore the connection contract and prove the rebuild kept the
 		// foreign-key graph consistent before the database is published.
 		if _, err = db.Exec("PRAGMA foreign_keys=ON"); err != nil {
@@ -533,7 +548,7 @@ func openLocation(location Location, allowLegacy bool) (*Store, error) {
 	}
 	var version int
 	var sentinel []byte
-	if err = db.QueryRow("SELECT version,sentinel FROM meta").Scan(&version, &sentinel); err != nil || (version != 1 && version != 2 && version != 3 && version != 4 && version != 5 && version != 6 && version != 7 && version != 8) {
+	if err = db.QueryRow("SELECT version,sentinel FROM meta").Scan(&version, &sentinel); err != nil || (version != 1 && version != 2 && version != 3 && version != 4 && version != 5 && version != 6 && version != 7 && version != 8 && version != 9) {
 		store.Close()
 		return nil, errors.New("unsupported or invalid database version")
 	}
@@ -572,7 +587,7 @@ func openLocation(location Location, allowLegacy bool) (*Store, error) {
 			return nil, err
 		}
 	}
-	if version >= 6 {
+	if version >= videoKindSchemaLevel {
 		if err = store.recoverVideoTasks(); err != nil {
 			store.Close()
 			return nil, err

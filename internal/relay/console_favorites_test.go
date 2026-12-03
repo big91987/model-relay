@@ -257,14 +257,14 @@ func TestModelFavoritesMigrationFromConsoleSchemas(t *testing.T) {
 				}
 			}
 			result, err := UpgradeConsole(directory, keyFile, filepath.Join(t.TempDir(), "backup.tar"))
-			if err != nil || result.Result != "migrated" || result.Schema != 8 || result.FromSchema != version {
+			if err != nil || result.Result != "migrated" || result.Schema != 9 || result.FromSchema != version {
 				t.Fatal("favorites migration", result, err)
 			}
 			store, err := Open(directory, keyFile)
 			if err != nil {
 				t.Fatal("migrated open", err)
 			}
-			if store.Schema != 8 {
+			if store.Schema != 9 {
 				t.Fatal("migrated schema", store.Schema)
 			}
 			if version == 3 {
@@ -292,7 +292,7 @@ func TestModelFavoritesMigrationFromConsoleSchemas(t *testing.T) {
 			}
 			store.Close()
 			repeat, err := UpgradeConsole(directory, keyFile, filepath.Join(t.TempDir(), "repeat.tar"))
-			if err != nil || repeat.Result != "already_current" || repeat.Schema != 8 {
+			if err != nil || repeat.Result != "already_current" || repeat.Schema != 9 {
 				t.Fatal("repeat migration must be idempotent", repeat, err)
 			}
 		})

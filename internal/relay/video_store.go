@@ -5,13 +5,15 @@ import (
 	"time"
 )
 
-// The single owning storage module for the video capability's tables
-// (architecture review: module_responsibilities). Every SQL statement that
-// reads or writes video_tasks or video_images lives in this file; the worker
-// owns scheduling and the provider seam (video_worker.go), the API owns
-// transport and transaction sequencing (video_api.go), and the policy owns
-// the frozen business rules (video_policy.go) — none of them embed storage
-// statements. Self-contained helpers open their own short transaction over
+// The single owning storage module for the video capability
+// (architecture review: module_responsibilities, dependency_direction). Every
+// SQL statement that reads or writes video_tasks or video_images lives in this
+// file, as does the usable-candidate read the video capability resolves its
+// route from; the worker owns scheduling and the provider seam
+// (video_worker.go), the API owns transport and transaction sequencing
+// (video_api.go), and the policy owns the frozen business rules
+// (video_policy.go) — none of them embed storage statements or reinterpret a
+// provider rule. Self-contained helpers open their own short transaction over
 // the single SQLite connection; the create-path insert joins the caller's
 // transaction so task row, idempotency record and commit stay atomic.
 
@@ -29,6 +31,7 @@ type videoTaskInsert struct {
 	createdBy     string
 	alias         string
 	upstreamID    int64
+	provider      string
 	providerModel string
 	mode          string
 	prompt        string
@@ -40,7 +43,7 @@ type videoTaskInsert struct {
 
 // insertVideoTask writes the creating row inside the caller's transaction.
 func insertVideoTask(transaction *sql.Tx, row videoTaskInsert) error {
-	_, err := transaction.Exec("INSERT INTO video_tasks(id,tenant_id,created_by,alias,upstream_id,provider_model,mode,prompt,params,image_id,operation,state,created_at,state_changed_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,'creating',?,?,?)", row.id, row.tenantID, row.createdBy, row.alias, row.upstreamID, row.providerModel, row.mode, row.prompt, row.params, row.imageID, row.operation, row.now, row.now, row.now)
+	_, err := transaction.Exec("INSERT INTO video_tasks(id,tenant_id,created_by,alias,upstream_id,provider,provider_model,mode,prompt,params,image_id,operation,state,created_at,state_changed_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,'creating',?,?,?)", row.id, row.tenantID, row.createdBy, row.alias, row.upstreamID, row.provider, row.providerModel, row.mode, row.prompt, row.params, row.imageID, row.operation, row.now, row.now, row.now)
 	return err
 }
 
@@ -50,21 +53,25 @@ func videoTaskFromRow(scanner rowScanner) (VideoTask, error) {
 	return scanVideoTask(scanner)
 }
 
-// scanVideoTask scans the 25-column projection with optional leading
+// scanVideoTask scans the 27-column projection with optional leading
 // destinations (for example the rowid cursor in list queries).
 func scanVideoTask(scanner rowScanner, leading ...any) (VideoTask, error) {
 	var value VideoTask
 	var imageID sql.NullString
 	var usage sql.NullInt64
+	var tokens sql.NullInt64
 	var polled sql.NullString
 	destinations := append([]any{}, leading...)
-	destinations = append(destinations, &value.ID, &value.TenantID, &value.CreatedBy, &value.Alias, &value.UpstreamID, &value.ProviderModel, &value.Mode, &value.Prompt, &value.Params, &imageID, &value.Operation, &value.ProviderTaskID, &value.State, &value.ErrorCode, &value.ProviderState, &value.ProviderMessage, &value.ArtifactState, &value.ArtifactSHA256, &usage, &value.QueryExpired, &value.LastPollError, &value.CreatedAt, &value.StateChangedAt, &value.UpdatedAt, &polled)
+	destinations = append(destinations, &value.ID, &value.TenantID, &value.CreatedBy, &value.Alias, &value.UpstreamID, &value.Provider, &value.ProviderModel, &value.Mode, &value.Prompt, &value.Params, &imageID, &value.Operation, &value.ProviderTaskID, &value.State, &value.ErrorCode, &value.ProviderState, &value.ProviderMessage, &value.ArtifactState, &value.ArtifactSHA256, &usage, &tokens, &value.QueryExpired, &value.LastPollError, &value.CreatedAt, &value.StateChangedAt, &value.UpdatedAt, &polled)
 	err := scanner.Scan(destinations...)
 	if imageID.Valid {
 		value.ImageID = &imageID.String
 	}
 	if usage.Valid {
 		value.UsageSeconds = &usage.Int64
+	}
+	if tokens.Valid {
+		value.UsageTokens = &tokens.Int64
 	}
 	if polled.Valid {
 		value.PolledAt = &polled.String
@@ -207,12 +214,60 @@ func dueVideoTasks(db *sql.DB, cutoff string, batch int) ([]string, error) {
 	return ids, rows.Err()
 }
 
-// videoTaskUpstream resolves the upstream a task is bound to, for the
-// artifact transfer seam.
-func videoTaskUpstream(source videoQueryer, taskID string) (int64, error) {
+// videoTaskUpstream resolves the upstream and the provider a task is bound
+// to, for the artifact transfer seam. The task's provider is authoritative:
+// a later upstream edit must not change how history is interpreted.
+func videoTaskUpstream(source videoQueryer, taskID string) (int64, string, error) {
 	var upstreamID int64
-	err := source.QueryRow("SELECT upstream_id FROM video_tasks WHERE id=?", taskID).Scan(&upstreamID)
-	return upstreamID, err
+	var provider string
+	err := source.QueryRow("SELECT upstream_id,provider FROM video_tasks WHERE id=?", taskID).Scan(&upstreamID, &provider)
+	return upstreamID, provider, err
+}
+
+// videoUsableCandidates reads the candidates that can actually carry a video
+// task: the candidate and its upstream are enabled and the upstream holds a
+// credential. One read serves both submission route resolution and the
+// catalog projection, so the two can never disagree about which rows count.
+func videoUsableCandidates(source videoQueryer, alias string) ([]videoCandidateRow, error) {
+	rows, err := source.Query("SELECT c.upstream_id,c.remote_model,u.provider FROM route_candidates c JOIN upstream u ON u.id=c.upstream_id WHERE c.alias=? AND c.enabled=1 AND u.enabled=1 AND length(u.token)>0 ORDER BY c.priority DESC,c.upstream_id ASC", alias)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	candidates := []videoCandidateRow{}
+	for rows.Next() {
+		var candidate videoCandidateRow
+		if err := rows.Scan(&candidate.upstreamID, &candidate.remoteModel, &candidate.provider); err != nil {
+			return nil, err
+		}
+		candidates = append(candidates, candidate)
+	}
+	return candidates, rows.Err()
+}
+
+// videoAuthorizationFactsFor reads the authorization facts for one alias and
+// tenant. The returned code is the failure classification of the read itself:
+// a missing models/grants read is a storage failure, while a missing tenant
+// row makes the alias invalid (the pre-split behavior is preserved).
+func videoAuthorizationFactsFor(source videoQueryer, tenantID, alias string) (videoAuthorizationFacts, string) {
+	var facts videoAuthorizationFacts
+	if err := source.QueryRow("SELECT count(*) FROM models WHERE alias=? AND enabled=1 AND kind=?", alias, endpointVideo).Scan(&facts.videoModelCount); err != nil {
+		return facts, "storage_unavailable"
+	}
+	if facts.videoModelCount != 1 {
+		_ = source.QueryRow("SELECT kind FROM models WHERE alias=?", alias).Scan(&facts.anyKind)
+		return facts, ""
+	}
+	if err := source.QueryRow("SELECT count(*) FROM tenant_model_grants WHERE tenant_id=? AND alias=?", tenantID, alias).Scan(&facts.granted); err != nil {
+		return facts, "storage_unavailable"
+	}
+	if facts.granted != 1 {
+		return facts, ""
+	}
+	if err := source.QueryRow("SELECT active FROM tenants WHERE id=?", tenantID).Scan(&facts.active); err != nil {
+		return facts, "invalid_model"
+	}
+	return facts, ""
 }
 
 // settleVideoCreateOutcome commits the provider create verdict in one short
@@ -288,14 +343,17 @@ func flagVideoQueryWindow(db *sql.DB, taskID, nowText string) error {
 }
 
 // settleVideoFailureState maps a provider terminal verdict onto the row; the
-// CASE keeps a previously stored error code when the verdict carries none.
-func settleVideoFailureState(db *sql.DB, taskID, state, code, message, nowText string) error {
+// product state and the raw provider state are recorded separately so an
+// expired Seedance task reads as failed + expired instead of losing which
+// side ended it. The CASE keeps a previously stored error code when the
+// verdict carries none.
+func settleVideoFailureState(db *sql.DB, taskID, state, providerState, code, message, nowText string) error {
 	transaction, err := db.Begin()
 	if err != nil {
 		return err
 	}
 	defer transaction.Rollback()
-	if _, err := transaction.Exec("UPDATE video_tasks SET state=?,provider_state=?,provider_message=?,error_code=CASE WHEN ?='' THEN error_code ELSE ? END,polled_at=?,state_changed_at=?,updated_at=?,last_poll_error='' WHERE id=? AND state IN('queued','running','succeeded','creating')", state, state, message, code, code, nowText, nowText, nowText, taskID); err != nil {
+	if _, err := transaction.Exec("UPDATE video_tasks SET state=?,provider_state=?,provider_message=?,error_code=CASE WHEN ?='' THEN error_code ELSE ? END,polled_at=?,state_changed_at=?,updated_at=?,last_poll_error='' WHERE id=? AND state IN('queued','running','succeeded','creating')", state, providerState, message, code, code, nowText, nowText, nowText, taskID); err != nil {
 		return err
 	}
 	return transaction.Commit()
@@ -303,13 +361,15 @@ func settleVideoFailureState(db *sql.DB, taskID, state, code, message, nowText s
 
 // settleVideoSuccessState records the terminal success and pushes the
 // artifact pipeline: none→pending for the worker's download attempt (AC-7.2).
-func settleVideoSuccessState(db *sql.DB, taskID string, usage *int64, nowText string) error {
+// Usage is stored in the adapter's own unit: usage_seconds for MiniMax and
+// usage_tokens for Seedance, never converted across units (R6).
+func settleVideoSuccessState(db *sql.DB, taskID string, usageSeconds, usageTokens *int64, nowText string) error {
 	transaction, err := db.Begin()
 	if err != nil {
 		return err
 	}
 	defer transaction.Rollback()
-	if _, err := transaction.Exec("UPDATE video_tasks SET state='succeeded',provider_state='succeeded',usage_seconds=?,artifact_state=CASE WHEN artifact_state='none' THEN 'pending' ELSE artifact_state END,polled_at=?,state_changed_at=CASE WHEN state!='succeeded' THEN ? ELSE state_changed_at END,updated_at=?,last_poll_error='' WHERE id=?", usage, nowText, nowText, nowText, taskID); err != nil {
+	if _, err := transaction.Exec("UPDATE video_tasks SET state='succeeded',provider_state='succeeded',usage_seconds=COALESCE(?,usage_seconds),usage_tokens=COALESCE(?,usage_tokens),artifact_state=CASE WHEN artifact_state='none' THEN 'pending' ELSE artifact_state END,polled_at=?,state_changed_at=CASE WHEN state!='succeeded' THEN ? ELSE state_changed_at END,updated_at=?,last_poll_error='' WHERE id=?", usageSeconds, usageTokens, nowText, nowText, nowText, taskID); err != nil {
 		return err
 	}
 	return transaction.Commit()

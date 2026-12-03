@@ -10,10 +10,39 @@ import { list } from '../shared/format';
 // 时按 10 秒节拍轮询刷新，服务端 worker 负责真实状态推进。费用没有已核验
 // 来源，恒显示「未知」，供应商实报秒数如实展示（R8）。
 
-const PROMPT_LIMIT = 7000;
 const DURATION_MIN = 4;
 const DURATION_MAX = 15;
 const IMAGE_MAX_BYTES = 30 * 1024 * 1024;
+
+// 厂商化输入契约（与 internal/relay/video_policy.go 的同名冻结值对应；
+// 服务端仍是最终边界）。MiniMax 保持既有 v2 参数，Seedance 使用方舟
+// Seedance 2.0 的分辨率与比例枚举。
+const providers = ['minimax', 'seedance'] as const;
+type Provider = typeof providers[number];
+const providerLabels: Record<string, string> = { minimax: 'MiniMax', seedance: 'Seedance（方舟）' };
+const promptLimits: Record<Provider, number> = { minimax: 7000, seedance: 12000 };
+const resolutionOptions: Record<Provider, string[]> = {
+  minimax: ['480P', '768P', '2K'],
+  seedance: ['480p', '720p', '1080p', '4k'],
+};
+const seedanceRatios = ['16:9', '4:3', '1:1', '3:4', '9:16', '21:9', 'adaptive'];
+const imageHints: Record<Provider, string> = {
+  minimax: '支持 JPEG/PNG/WebP，≤30MiB，单边 256–5760px，宽高比 0.4–2.5。',
+  seedance: '支持 JPEG/PNG/WebP 本地上传，≤30MiB，单边 300–6000px，宽高比 0.4–2.5；Ark 支持的 BMP/TIFF/GIF/HEIC/HEIF 不在本地上传范围。',
+};
+
+function providerLabel(provider: string): string {
+  return providerLabels[provider] ?? `未知（${provider}）`;
+}
+
+function isProvider(value: string): value is Provider {
+  return (providers as readonly string[]).includes(value);
+}
+
+interface VideoModel {
+  alias: string;
+  provider: Provider;
+}
 
 // 任务状态与输入类型的中文映射；未知值保留原码供诊断（与 enumLabel 同约定）。
 const taskStates: Record<string, string> = {
@@ -35,6 +64,8 @@ const corrections: Record<string, string> = {
   provider_auth_failed: '请检查上游凭据配置。',
   provider_rate_limited: '请稍后重试。',
   provider_invalid_params: '请按提示修正参数后重新提交。',
+  provider_model_unavailable: '请检查上游凭据，或确认该账号已开通并获权使用所选模型。',
+  provider_task_expired: '供应商任务已超时；请修改输入后以新的操作标识重新提交。',
   provider_error: '可查看详情中的原始原因；确认后可纠正并重新提交。',
 };
 
@@ -44,6 +75,14 @@ function taskStateLabel(state: string): string {
 
 function artifactReady(task: any): boolean {
   return task?.artifact_state === 'ready';
+}
+
+// 用量按任务绑定的厂商单位展示，不做秒与 token 的换算（R6）。
+function usageLabel(task: any): string {
+  if (task?.provider === 'seedance') return task?.usage_tokens != null ? `${task.usage_tokens} token` : '未知';
+  if (task?.usage_seconds != null) return `${task.usage_seconds} 秒`;
+  if (task?.usage_tokens != null) return `${task.usage_tokens} token`;
+  return '未知';
 }
 
 const terminalStates = new Set(['succeeded', 'failed', 'cancelled']);
@@ -62,9 +101,11 @@ interface ImageSelection {
 
 export function VideosPage() {
   const c = useConsole();
-  const [models, setModels] = useState<string[] | null>(null);
+  const [models, setModels] = useState<VideoModel[] | null>(null);
+  const [unavailableVideo, setUnavailableVideo] = useState(0);
   const [catalogError, setCatalogError] = useState('');
   const [catalogNonce, setCatalogNonce] = useState(0);
+  const [provider, setProvider] = useState<Provider>('minimax');
   const [alias, setAlias] = useState('');
   const [prompt, setPrompt] = useState('');
   const [duration, setDuration] = useState('');
@@ -85,7 +126,7 @@ export function VideosPage() {
   const [schemaRequired, setSchemaRequired] = useState(false);
   const nonce = useRef(0);
 
-  const fingerprint = () => JSON.stringify({ alias, prompt, duration, resolution, ratio, audio, image: image?.id ?? '' });
+  const fingerprint = () => JSON.stringify({ provider, alias, prompt, duration, resolution, ratio, audio, image: image?.id ?? '' });
 
   useEffect(() => {
     let alive = true;
@@ -93,9 +134,19 @@ export function VideosPage() {
     c.collection(c.scoped(c.user.platform ? 'catalog?include_ungranted=true' : 'catalog'))
       .then((values: any[]) => {
         if (!alive) return;
-        const aliases = values.filter(entry => entry.enabled && entry.kind === 'video').map(entry => entry.alias as string);
-        setModels(aliases);
-        if (aliases.length && !aliases.includes(alias)) setAlias(aliases[0]);
+        // A video route is selectable only when the catalog projects a
+        // provider: mixed or misconfigured routes project the empty provider
+        // and are shown as unavailable rather than silently offered (AC-1.3).
+        const list: VideoModel[] = values
+          .filter(entry => entry.enabled && entry.kind === 'video' && isProvider(entry.provider))
+          .map(entry => ({ alias: entry.alias as string, provider: entry.provider as Provider }));
+        setModels(list);
+        setUnavailableVideo(values.filter(entry => entry.enabled && entry.kind === 'video' && !isProvider(entry.provider)).length);
+        const selected = list.find(entry => entry.alias === alias) ?? list[0];
+        if (selected) {
+          setProvider(selected.provider);
+          setAlias(selected.alias);
+        }
       })
       .catch(error => {
         if (!alive) return;
@@ -135,6 +186,26 @@ export function VideosPage() {
     return () => window.clearInterval(timer);
   }, [tasks, readList]);
 
+  const providerModels = (models ?? []).filter(entry => entry.provider === provider);
+  const availableProviders = providers.filter(candidate => (models ?? []).some(entry => entry.provider === candidate));
+  const promptLimit = promptLimits[provider];
+  const resolutions = resolutionOptions[provider];
+
+  // Switching the provider resets provider-specific values so an invalid
+  // MiniMax/Seedance parameter can never be submitted to the other (AC-1.2).
+  // Prompt and first-frame stay; submit re-validates the image against the
+  // newly selected provider (R4).
+  const changeProvider = (next: Provider) => {
+    setProvider(next);
+    const first = (models ?? []).find(entry => entry.provider === next);
+    setAlias(first?.alias ?? '');
+    setDuration('');
+    setResolution('');
+    setRatio('');
+    setAudio('');
+    setFormError('');
+  };
+
   const pickImage = async (file: File | null) => {
     setFormError('');
     if (!file) return;
@@ -155,7 +226,7 @@ export function VideosPage() {
     try {
       const form = new FormData();
       form.append('image', file);
-      const uploaded = await c.api.upload(c.scoped('video-images'), form);
+      const uploaded = await c.api.upload(c.scoped(`video-images?provider=${provider}`), form);
       setImage({ id: uploaded.id, width: uploaded.width, height: uploaded.height, bytes: uploaded.bytes, name: file.name });
     } catch (error) {
       setFormError(`上传失败：${error instanceof Error ? error.message : String(error)}`);
@@ -170,14 +241,16 @@ export function VideosPage() {
     // 本地校验不通过不发起提交，也就不触达供应商（AC-2.1）。
     if (!alias) return setFormError('请先选择视频模型');
     if (!prompt.trim()) return setFormError('请输入提示词');
-    if ([...prompt].length > PROMPT_LIMIT) return setFormError(`提示词超过 ${PROMPT_LIMIT} 字符上限`);
+    if ([...prompt].length > promptLimit) return setFormError(`提示词超过 ${promptLimit} 字符上限`);
     let durationValue: number | undefined;
     if (duration.trim() !== '') {
       if (!/^\d+$/.test(duration.trim())) return setFormError('时长必须是 4–15 的整数秒');
       durationValue = Number(duration.trim());
       if (durationValue < DURATION_MIN || durationValue > DURATION_MAX) return setFormError('时长必须是 4–15 的整数秒');
     }
-    if (ratio.trim() !== '') {
+    if (provider === 'seedance') {
+      if (ratio.trim() !== '' && !seedanceRatios.includes(ratio.trim())) return setFormError('宽高比需从 Seedance 支持的比例中选择');
+    } else if (ratio.trim() !== '') {
       const parts = ratio.trim().split(':');
       if (parts.length !== 2 || !parts.every(part => /^\d+$/.test(part) && Number(part) > 0)) return setFormError('宽高比需为 W:H 格式，例如 16:9');
     }
@@ -227,13 +300,15 @@ export function VideosPage() {
           <dt>任务标识</dt><dd>{value.id}</dd>
           <dt>当前状态</dt><dd data-video-detail-state>{taskStateLabel(value.state)}</dd>
           <dt>输入类型</dt><dd>{taskModes[value.mode] ?? value.mode}</dd>
+          <dt>厂商</dt><dd data-video-provider>{providerLabel(value.provider)}</dd>
           <dt>模型</dt><dd>{value.alias}</dd>
+          <dt>实际远端模型</dt><dd>{value.provider_model || '未知'}</dd>
           <dt>提示词</dt><dd className="video-prompt">{value.prompt || '未知'}</dd>
           {value.image_id ? <><dt>首帧图片</dt><dd>{value.image_id}</dd></> : null}
           <dt>厂商任务 ID</dt><dd>{value.provider_task_id || '未知'}</dd>
           <dt>厂商原始状态</dt><dd>{value.provider_state || '未知'}</dd>
           <dt>费用</dt><dd data-video-fee>未知</dd>
-          <dt>用量秒数</dt><dd>{value.usage_seconds ?? '未知'}</dd>
+          <dt>用量</dt><dd>{usageLabel(value)}</dd>
           <dt>产物</dt><dd>{artifactStates[value.artifact_state] ?? value.artifact_state}</dd>
           <dt>最近状态变更</dt><dd>{value.state_changed_at || '未知'}</dd>
           <dt>操作标识</dt><dd>{value.operation || '未知'}</dd>
@@ -323,7 +398,11 @@ export function VideosPage() {
     } catch {
       // 详情读取失败时按行内已知信息回填，提示词留空可手填。
     }
-    if (models?.includes(full.alias)) setAlias(full.alias);
+    const matched = models?.find(entry => entry.alias === full.alias);
+    if (matched) {
+      setProvider(matched.provider);
+      setAlias(matched.alias);
+    }
     setPrompt(full.prompt ?? '');
     const params = safeParams(full.params);
     setDuration(params.duration !== undefined ? String(params.duration) : '');
@@ -336,11 +415,12 @@ export function VideosPage() {
 
   const columns = [
     { label: '时间', render: (task: any) => task.created_at ?? '未知' },
+    { label: '厂商', render: (task: any) => <span data-video-provider>{providerLabel(task.provider)}</span> },
     { label: '模型', render: (task: any) => task.alias },
     { label: '输入类型', render: (task: any) => taskModes[task.mode] ?? task.mode },
     { label: '状态', render: (task: any) => <span data-video-state={task.state}>{taskStateLabel(task.state)}</span> },
     { label: '费用', render: () => <span data-video-fee>未知</span> },
-    { label: '用量秒数', render: (task: any) => task.usage_seconds ?? '未知' },
+    { label: '用量', render: (task: any) => <span data-video-usage>{usageLabel(task)}</span> },
     { label: '详情', render: (task: any) => <button type="button" onClick={() => void openDetail(task)}>查看</button> },
   ];
 
@@ -355,36 +435,56 @@ export function VideosPage() {
           void submit();
         }}
       >
-        <label htmlFor="video-model">视频模型</label>
-        <select id="video-model" required value={alias} onChange={event => setAlias(event.target.value)} disabled={!models?.length}>
-          {models === null ? (
-            catalogError ? <option value="">目录读取失败</option> : <option value="">正在读取模型目录…</option>
-          ) : models.length === 0 ? (
-            <option value="">待配置：尚无你获准的视频模型</option>
+        <label htmlFor="video-provider">厂商</label>
+        <select id="video-provider" value={provider} onChange={event => changeProvider(event.target.value as Provider)} disabled={!availableProviders.length}>
+          {availableProviders.length === 0 ? (
+            <option value={provider}>{providerLabel(provider)}</option>
           ) : (
-            models.map(option => <option key={option} value={option}>{option}</option>)
+            availableProviders.map(option => <option key={option} value={option}>{providerLabel(option)}</option>)
           )}
         </select>
-        <small>{catalogError ? `读取模型目录失败：${catalogError}` : models?.length ? '仅显示当前范围目录中启用且你已获准的视频模型。' : models === null ? '' : '待配置：请先在模型托管中创建 kind=video 模型并授权本租户。'}</small>
+        <small>{models?.length ? `当前厂商：${providerLabel(provider)}；切换厂商会清空该厂商专属参数。` : ''}</small>
+        <label htmlFor="video-model">视频模型</label>
+        <select id="video-model" required value={alias} onChange={event => setAlias(event.target.value)} disabled={!providerModels.length}>
+          {models === null ? (
+            catalogError ? <option value="">目录读取失败</option> : <option value="">正在读取模型目录…</option>
+          ) : providerModels.length === 0 ? (
+            <option value="">待配置：当前厂商尚无你获准的视频模型</option>
+          ) : (
+            providerModels.map(option => <option key={option.alias} value={option.alias}>{option.alias}</option>)
+          )}
+        </select>
+        <small>{catalogError ? `读取模型目录失败：${catalogError}` : providerModels.length ? '仅显示当前范围目录中启用、已获准且厂商明确的视频模型。' : models === null ? '' : '待配置：请先在模型托管中创建 kind=video 模型、为其配置可用厂商并授权本租户。'}</small>
+        {unavailableVideo > 0 ? <small className="error">有 {unavailableVideo} 个视频模型因厂商混配、未配置或远端模型不符合固定值而不可选；请在模型托管中修正后再试。</small> : null}
         {catalogError ? <button type="button" onClick={() => setCatalogNonce(value => value + 1)}>重新读取目录</button> : null}
         <label htmlFor="video-prompt">提示词</label>
         <textarea id="video-prompt" data-sensitive="true" required value={prompt} onChange={event => setPrompt(event.target.value)} />
-        <small>{[...prompt].length}/{PROMPT_LIMIT} 字符（上限 7000）</small>
+        <small>{[...prompt].length}/{promptLimit} 字符（传输上限）{provider === 'seedance' ? '；官方建议约 500 汉字 / 1000 英文词（建议值，不作为硬拒绝）' : ''}</small>
         <label htmlFor="video-image">首帧图片（可选；留空为文生视频）</label>
         <input id="video-image" type="file" accept="image/jpeg,image/png,image/webp" disabled={imageBusy} onChange={event => { void pickImage(event.target.files?.[0] ?? null); }} />
-        <small>{imageBusy ? '正在上传首帧图片…' : image ? `已上传首帧 ${image.id.slice(0, 10)}…（${image.width}×${image.height}，${image.bytes} 字节）` : '支持 JPEG/PNG/WebP，≤30MiB，单边 256–5760px，宽高比 0.4–2.5。'}</small>
+        <small>{imageBusy ? '正在上传首帧图片…' : image ? `已上传首帧 ${image.id.slice(0, 10)}…（${image.width}×${image.height}，${image.bytes} 字节）` : imageHints[provider]}</small>
         {image ? <button type="button" onClick={() => setImage(null)}>移除首帧图片</button> : null}
         <label htmlFor="video-duration">时长秒（4–15，可留空）</label>
         <input id="video-duration" type="text" inputMode="numeric" autoComplete="off" value={duration} onChange={event => setDuration(event.target.value)} />
         <label htmlFor="video-resolution">分辨率（可留空）</label>
         <select id="video-resolution" value={resolution} onChange={event => setResolution(event.target.value)}>
           <option value="">随供应商默认</option>
-          <option value="480P">480P</option>
-          <option value="768P">768P</option>
-          <option value="2K">2K</option>
+          {resolutions.map(option => <option key={option} value={option}>{option}</option>)}
         </select>
-        <label htmlFor="video-ratio">宽高比 W:H（可留空）</label>
-        <input id="video-ratio" type="text" autoComplete="off" placeholder="16:9" value={ratio} onChange={event => setRatio(event.target.value)} />
+        {provider === 'seedance' ? (
+          <>
+            <label htmlFor="video-ratio">宽高比（可留空）</label>
+            <select id="video-ratio" value={ratio} onChange={event => setRatio(event.target.value)}>
+              <option value="">随供应商默认（adaptive）</option>
+              {seedanceRatios.map(option => <option key={option} value={option}>{option}</option>)}
+            </select>
+          </>
+        ) : (
+          <>
+            <label htmlFor="video-ratio">宽高比 W:H（可留空）</label>
+            <input id="video-ratio" type="text" autoComplete="off" placeholder="16:9" value={ratio} onChange={event => setRatio(event.target.value)} />
+          </>
+        )}
         <label htmlFor="video-audio">生成音频</label>
         <select id="video-audio" value={audio} onChange={event => setAudio(event.target.value)}>
           <option value="">随供应商默认</option>
@@ -393,7 +493,7 @@ export function VideosPage() {
         </select>
         {formError ? <div className="error" data-video-form-error>{formError}</div> : null}
         <div className="actions">
-          <button type="submit" className="primary" data-video-submit data-video-busy={busy ? '1' : '0'} data-video-image-busy={imageBusy ? '1' : '0'} disabled={busy || imageBusy || !models?.length}>提交视频任务</button>
+          <button type="submit" className="primary" data-video-submit data-video-busy={busy ? '1' : '0'} data-video-image-busy={imageBusy ? '1' : '0'} disabled={busy || imageBusy || !providerModels.length}>提交视频任务</button>
         </div>
       </form>
       <h2>任务列表</h2>

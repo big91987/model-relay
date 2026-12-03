@@ -156,7 +156,7 @@ func int64Ptr(value int64) *int64 {
 	return &value
 }
 
-// videoConsole prepares one isolated schema 6 installation with a granted
+// videoConsole prepares one isolated current-schema installation with a granted
 // video model bound to the fixture upstream and a logged-in administrator.
 type videoConsole struct {
 	store     *Store
@@ -398,7 +398,7 @@ func TestVideoSchemaFiveGates(test *testing.T) {
 	if status, _ := admin.call("POST", "login", map[string]any{"password": password}, ""); status != 200 {
 		test.Fatal("login flow", status)
 	}
-	// Kind=video creation stays gated behind schema 6.
+	// Kind=video creation stays gated behind the current schema.
 	if status, _ := admin.call("POST", "models", map[string]any{"alias": "v", "kind": "video", "enabled": true, "candidates": []map[string]any{{"upstream_id": 1, "remote_model": "m", "enabled": true, "priority": 0, "weight": 1}}}, ""); status != 400 {
 		test.Fatal("schema5 video model accepted", status)
 	}
@@ -501,15 +501,15 @@ func TestVideoSchemaSixMigrationConservesData(test *testing.T) {
 		test.Fatal("backup", err)
 	}
 	result, err := UpgradeConsoleAt(location, filepath.Join(root, "upgrade.tar"))
-	if err != nil || result.Result != "migrated" || result.FromSchema != 5 || result.Schema != 8 {
-		test.Fatal("upgrade 5 to 6", result, err)
+	if err != nil || result.Result != "migrated" || result.FromSchema != 5 || result.Schema != 9 {
+		test.Fatal("upgrade 5 to 9", result, err)
 	}
 	store, err := OpenAt(location)
 	if err != nil {
 		test.Fatal("migrated open", err)
 	}
 	defer store.Close()
-	if store.Schema != 8 {
+	if store.Schema != 9 {
 		test.Fatal("migrated schema", store.Schema)
 	}
 	conserved := map[string]int{
@@ -530,9 +530,15 @@ func TestVideoSchemaSixMigrationConservesData(test *testing.T) {
 	if err := store.DB.QueryRow("SELECT count(*) FROM video_tasks").Scan(&videoTasks); err != nil || videoTasks != 0 {
 		test.Fatal("video tables must exist empty", videoTasks, err)
 	}
+	// Schema 9 gives every pre-existing upstream the MiniMax provider; the
+	// legacy video route keeps working without re-authorization (AC-1.1).
+	var provider string
+	if err := store.DB.QueryRow("SELECT provider FROM upstream WHERE id=1").Scan(&provider); err != nil || provider != "minimax" {
+		test.Fatal("legacy upstream provider default", provider, err)
+	}
 	store.Close()
 	repeat, err := UpgradeConsoleAt(location, filepath.Join(root, "repeat.tar"))
-	if err != nil || repeat.Result != "already_current" || repeat.Schema != 8 {
+	if err != nil || repeat.Result != "already_current" || repeat.Schema != 9 {
 		test.Fatal("idempotent upgrade", repeat, err)
 	}
 	store, err = OpenAt(location)
@@ -995,6 +1001,12 @@ func TestVideoTenantIsolation(test *testing.T) {
 	if status, _ := value.admin.call("PUT", "models/"+value.alias+"/tenant-grants", map[string]any{"tenants": []string{value.tenant, secondTenant}}, "second-grant"); status != 200 {
 		test.Fatal("second grant", status)
 	}
+	// 首帧图片同样受租户边界约束：他租户上传的 image_id 不可复用（AC-6.1）。
+	if status, uploaded := value.upload(test, "png", 320, 300); status != 201 {
+		test.Fatal("first tenant image upload", status, uploaded)
+	} else if status, body := memberClient.call("POST", "video-tasks?tenant="+secondTenant, map[string]any{"alias": value.alias, "prompt": "cross tenant image", "image_id": uploaded["id"]}, "cross-tenant-image"); status != 400 || body["error"].(map[string]any)["code"] != "invalid_image_reference" {
+		test.Fatal("cross tenant image reference", status, body)
+	}
 	if status, task := memberClient.call("POST", "video-tasks?tenant="+secondTenant, map[string]any{"alias": value.alias, "prompt": "member task"}, "member-op"); status != 200 {
 		test.Fatal("granted tenant submit", status, task)
 	}
@@ -1317,4 +1329,97 @@ func TestVideoStorageOwnershipContract(test *testing.T) {
 			}
 		}
 	}
+}
+
+// TestVideoPolicyHasNoStorageCalls pins the dependency direction of the
+// architecture review round 3: the policy file makes no storage call, so the
+// frozen business rules cannot silently depend on the SQL schema. Reads
+// belong to video_store.go / upstream_store.go; the policy only interprets
+// the facts they return.
+func TestVideoPolicyHasNoStorageCalls(test *testing.T) {
+	source, err := os.ReadFile("video_policy.go")
+	if err != nil {
+		test.Fatal("read policy", err)
+	}
+	text := string(source)
+	for _, marker := range []string{".QueryRow(", ".Query(", ".Exec(", "database/sql"} {
+		if strings.Contains(text, marker) {
+			test.Fatal("video policy must not touch storage", marker)
+		}
+	}
+}
+
+// TestVideoRouteGateOwnership pins the architecture review findings for the
+// route gates. The model-write gate and the submission gate decide different
+// questions over different fact sets, and the write gate's provider read plus
+// policy evaluation is one application operation (video_configuration.go), not
+// sequencing inside the HTTP handler and not a second copy in the import path.
+// Write validation must call the configured-route rule and must not reuse the
+// submission resolver with a caller-built candidate subset; both gates must
+// share the frozen per-candidate and provider agreement rules rather than
+// restating them.
+func TestVideoRouteGateOwnership(test *testing.T) {
+	configuration, err := os.ReadFile("configuration.go")
+	if err != nil {
+		test.Fatal("read configuration", err)
+	}
+	// The handler file owns transport only: it must not read provider facts or
+	// evaluate the route rule itself (architecture review: saas_responsibilities).
+	if strings.Contains(string(configuration), "upstreamProvider(") || strings.Contains(string(configuration), "videoConfiguredRouteCode(") {
+		test.Fatal("configuration handler must delegate the write gate to the owning operation")
+	}
+	for name, signature := range map[string]string{
+		"route editor":   "func (server *Server) routeModels(",
+		"service import": "func (server *Server) importOneModel(",
+	} {
+		if body := goFunctionSource(string(configuration), signature); !strings.Contains(body, "videoModelWriteGate(") {
+			test.Fatal(name, "must call the single write-gate operation", body)
+		}
+	}
+	writeOperation, err := os.ReadFile("video_configuration.go")
+	if err != nil {
+		test.Fatal("read video configuration", err)
+	}
+	writeGate := goFunctionSource(string(writeOperation), "func videoModelWriteGate(")
+	if !strings.Contains(writeGate, "upstreamProvider(") || !strings.Contains(writeGate, "videoConfiguredRouteCode(") {
+		test.Fatal("write operation must compose the storage provider read with the configured-route rule", writeGate)
+	}
+	if strings.Contains(writeGate, "videoRouteFor(") {
+		test.Fatal("write gate must not reuse the submission resolver", writeGate)
+	}
+	api, err := os.ReadFile("video_api.go")
+	if err != nil {
+		test.Fatal("read video api", err)
+	}
+	if !strings.Contains(string(api), "videoRouteFor(candidates)") {
+		test.Fatal("submission path must resolve the storage-loaded candidate set")
+	}
+	policy, err := os.ReadFile("video_policy.go")
+	if err != nil {
+		test.Fatal("read policy", err)
+	}
+	for name, signature := range map[string]string{
+		"submission gate": "func videoRouteFor(",
+		"write gate rule": "func videoConfiguredRouteCode(",
+	} {
+		body := goFunctionSource(string(policy), signature)
+		if !strings.Contains(body, "videoCandidateCode(") || !strings.Contains(body, "videoAgreeOnProvider(") {
+			test.Fatal(name, "must share the frozen route rules", body)
+		}
+	}
+}
+
+// goFunctionSource returns the source of one top-level function, from its
+// signature through its closing brace line, so a contract test can assert
+// which rule owner it calls.
+func goFunctionSource(source, signature string) string {
+	start := strings.Index(source, signature)
+	if start < 0 {
+		return ""
+	}
+	end := strings.Index(source[start:], "\n}\n")
+	if end < 0 {
+		return source[start:]
+	}
+	return source[start : start+end+3]
 }

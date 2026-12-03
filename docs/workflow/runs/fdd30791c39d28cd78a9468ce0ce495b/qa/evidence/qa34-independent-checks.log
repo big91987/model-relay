@@ -1,0 +1,89 @@
+# QA34 independent checks on the frozen candidate (qa execution 34, 2026-12-03)
+# Candidate: branch workflow/fdd30791c39d28cd78a9468ce0ce495b, base/HEAD e2993eaf02d033fa2aab982c3f6abfb5f1efc558
+
+## 1. Version / identity
+$ go run ./tests/evidence
+{"files":276,"go":"go1.27.4","head":"e2993eaf02d033fa2aab982c3f6abfb5f1efc558","working_tree_sha256":"9db010d201f83e1b39b0b38ebf25d8e5717df44394e5985bff16b2b43c037c0d",...}
+=> equals fixed regression (execution 32) source_before/source_after and source 9db010d2.
+
+$ git cat-file -p 2820fddd617f4bdcbbddc5a5842e00dc93831ce7
+tree f815292d8189f2ff47afc68289e144fb3f1a803b  (parent e2993ea)
+$ GIT_INDEX_FILE=<tmp> git read-tree HEAD && git add -A && git write-tree
+f815292d8189f2ff47afc68289e144fb3f1a803b
+=> code review (execution 33) candidate tree == current worktree tree.
+
+## 2. Real-verified candidate attribution
+$ sha256sum test-results/verification/20261203T041055Z-2234906492/real-seedance.md
+a4a01ec142a1b6d9b17a757a606aa6cb59919b29416111c5faaa9ab4fbd5aedb
+$ sha256sum development/evidence/real-seedance-29.md
+a4a01ec142a1b6d9b17a757a606aa6cb59919b29416111c5faaa9ab4fbd5aedb  (byte-identical copy)
+
+$ git archive f869c0da38a242b2a54275e2f7465f2c11c5af78 | tar -x -C <tmp>
+# re-implemented tests/evidence inventory+digest over the extracted tree
+files 275 sha256 0c3400863d1c3dd32d7a1753c812e84fd12d6cf94e793c7fceeed5ce863d4fb3
+=> equals execution 29 receipt source_before/source_after 0c340086 (275 files). Real report belongs to f869c0da.
+
+$ git diff --stat f869c0da -- internal/relay/video_provider.go internal/relay/video_worker.go \
+    internal/relay/video_api.go internal/relay/video_store.go internal/relay/video_schema.go \
+    internal/relay/video_policy.go
+(empty)
+$ git diff --stat f869c0da -- . ':!docs'
+ internal/relay/configuration.go       | 51 ++++++-------------
+ internal/relay/video_configuration.go | 39 ++++++++++++++++
+ internal/relay/video_test.go          | 38 +++++++++++----
+ tests/errorcodes/main.go              |  2 +-
+=> supplier create/query/artifact/usage paths byte-identical; only the video model write gate moved to one operation.
+
+## 3. Focused Go checks (this candidate)
+$ go test ./internal/relay -run '^(TestVideoRouteGateOwnership|TestVideoProviderRuleOwner|TestVideoPolicyHasNoStorageCalls|TestVideoProviderMigrationFromSchemaEight|TestVideoSeedanceExpiredAndFailureMapping|TestVideoSeedanceCreateUnknownAndProviderInputContract)$' -count=1 -v
+--- PASS: TestVideoPolicyHasNoStorageCalls
+--- PASS: TestVideoRouteGateOwnership
+--- PASS: TestVideoProviderRuleOwner
+--- PASS: TestVideoProviderMigrationFromSchemaEight
+--- PASS: TestVideoSeedanceExpiredAndFailureMapping
+--- PASS: TestVideoSeedanceCreateUnknownAndProviderInputContract
+PASS
+ok  model-relay/internal/relay 0.897s
+
+$ go test -count=1 ./cmd/model-relay
+--- FAIL: TestCLIInstallationCommands
+    main_test.go:145: CLI port occupancy verification unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+FAIL (sandbox loopback limitation, not a product failure; see section 5)
+$ go test -count=1 -v ./cmd/model-relay -skip 'TestCLIInstallationCommands'
+--- PASS: TestDeploymentContractAndIdempotentUpgradeCLI (2.24s)
+--- PASS: TestCLIManagementConfigurationContract (0.24s)
+--- PASS: TestCLIServeRejectsLegacySchema (2.79s)
+--- PASS: TestCLISQLitePathLifecycle (2.38s)
+--- PASS: TestCLIServeVideoWorkerShutdownContract (0.00s)
+PASS
+ok  model-relay/cmd/model-relay 8.065s
+
+$ go run ./tests/errorcodes
+error code coverage: 129 codes
+
+$ python3 -I .harness/archcheck/inspect_project.py
+{"status":"conformant","snapshot":"8a5fda4f4a00b893b309b1388414a2e375e5ee3b7cb54fb718729c0f228bac68",...}
+
+## 4. Config path change review (static)
+$ grep -n 'videoModelWriteGate|videoConfiguredRouteCode|upstreamProvider(' internal/relay/configuration.go
+internal/relay/configuration.go:575  videoModelWriteGate(server.Store, writeCandidates)
+internal/relay/configuration.go:906  videoModelWriteGate(server.Store, []videoModelWriteCandidate{{upstreamID: id, remoteModel: remote}})
+=> handler no longer reads provider or applies the write rule itself; both editor and import call the single operation.
+
+## 5. Sandbox limitation (unchanged from earlier QA round)
+$ (temp Go program) net.Listen("tcp","127.0.0.1:0")
+listen_error: listen tcp 127.0.0.1:0: bind: operation not permitted
+=> loopback-listening Go tests cannot run in this bash session; they were executed by the host fixed regression
+   (execution 32) and by the project browser tool (which starts the real Go service outside this bash sandbox).
+
+## 5.1 Real-provider helper regressions (D-1 fix, no network)
+$ go test -count=1 -v ./tests/realprovider -run '^(TestRealProviderBinaryBuildResolvesModuleRoot|TestArkVideoPrivateReferenceFile|TestAdminLoginRequestCarriesTrustedOrigin)$'
+--- PASS: TestRealProviderBinaryBuildResolvesModuleRoot (3.82s)
+--- PASS: TestAdminLoginRequestCarriesTrustedOrigin (0.00s)
+--- PASS: TestArkVideoPrivateReferenceFile (0.03s)
+PASS
+
+## 6. Private reference state
+$ ls -A test-results/private
+(empty)
+=> real-seedance-private post group status=not_run/private_config_absent in execution 32; no paid request issued in this round.
