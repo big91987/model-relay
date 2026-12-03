@@ -65,7 +65,7 @@ func TestConsoleMigrationConservation(test *testing.T) {
 			}
 			inspect.Close()
 			result, err := UpgradeConsole(directory, keyFile, filepath.Join(test.TempDir(), "upgrade.tar"))
-			if err != nil || result.Schema != 8 || result.FromSchema != version {
+			if err != nil || result.Schema != 9 || result.FromSchema != version {
 				test.Fatal("console upgrade", result, err)
 			}
 			store, err := Open(directory, keyFile)

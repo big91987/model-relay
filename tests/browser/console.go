@@ -36,6 +36,45 @@ const videoArtifactPayload = "controlled-video-artifact-mp4-bytes-for-journey"
 // served for every successful speech synthesis.
 const speechAudioPayload = "ID3\x04\x00\x00\x00\x00\x00\x00controlled-speech-mp3-bytes"
 
+// Controlled Ark Seedance 2.0 surface (design §9.2). It is an explicitly
+// labelled test upstream: the journey proves product behavior, never a real
+// supplier integration. Paths live under /ark/api/v3 so the same fixture
+// process can serve both providers.
+const (
+	seedanceFixtureToken = "controlled-seedance-upstream"
+	seedanceArtifactBase = "/ark/api/v3/artifact/"
+	seedanceModel        = "doubao-seedance-2-0-260128"
+)
+
+// seedanceTask mirrors one controlled Ark task: the ordered query answers and
+// the terminal outcomes the journey asserts (expired, failed).
+type seedanceTask struct {
+	states  []string
+	expired bool
+}
+
+// seedanceFacts is the last create request, redacted to the facts the journey
+// needs (model, content types/roles, parameter domain). Prompts and image
+// bytes are never reported.
+type seedanceFacts struct {
+	Model         string   `json:"model"`
+	Types         []string `json:"types"`
+	Roles         []string `json:"roles"`
+	HasImage      bool     `json:"has_image"`
+	ImagePrefix   string   `json:"image_prefix"`
+	Resolution    string   `json:"resolution"`
+	Ratio         string   `json:"ratio"`
+	Duration      any      `json:"duration"`
+	GenerateAudio any      `json:"generate_audio"`
+}
+
+var (
+	seedanceTasks   = map[string]*seedanceTask{}
+	seedanceCreates atomic.Int64
+	seedanceOrder   atomic.Int64
+	seedanceLast    *seedanceFacts
+)
+
 // videoTask mirrors one controlled MiniMax v2 task: the ordered query answers
 // advance deterministically (queued → running → succeeded) on each poll.
 type videoTask struct {
@@ -71,12 +110,16 @@ const maxLoggedTurns = 20
 func resetVideoFixture() {
 	turnMutex.Lock()
 	videoTasks = map[string]*videoTask{}
+	seedanceTasks = map[string]*seedanceTask{}
+	seedanceLast = nil
 	turnMutex.Unlock()
 	videoCreates.Store(0)
 	videoOrder.Store(0)
 	speechVoices.Store(0)
 	speechSyntheses.Store(0)
 	speechVoiceMode.Store(0)
+	seedanceCreates.Store(0)
+	seedanceOrder.Store(0)
 }
 
 func recordTurn(messages []fixtureMessage) {
@@ -164,6 +207,100 @@ func videoQuery(writer http.ResponseWriter, request *http.Request, taskID string
 	json.NewEncoder(writer).Encode(payload)
 }
 
+// seedanceCreate handles POST /ark/api/v3/contents/generations/tasks on the
+// controlled Ark fixture. It records only redacted request facts (model,
+// content types/roles, parameter domain) and returns the documented id shell.
+func seedanceCreate(writer http.ResponseWriter, request *http.Request) {
+	var input struct {
+		Model   string `json:"model"`
+		Content []struct {
+			Type     string `json:"type"`
+			Text     string `json:"text"`
+			Role     string `json:"role"`
+			ImageURL struct {
+				URL string `json:"url"`
+			} `json:"image_url"`
+		} `json:"content"`
+		Duration      any    `json:"duration"`
+		Resolution    string `json:"resolution"`
+		Ratio         string `json:"ratio"`
+		GenerateAudio any    `json:"generate_audio"`
+	}
+	if err := json.NewDecoder(request.Body).Decode(&input); err != nil || input.Model == "" {
+		writer.Header().Set("Content-Type", "application/json")
+		writer.WriteHeader(400)
+		fmt.Fprint(writer, `{"error":{"code":"InvalidParameter","message":"invalid body"}}`)
+		return
+	}
+	prompt := ""
+	facts := &seedanceFacts{Model: input.Model, Resolution: input.Resolution, Ratio: input.Ratio, Duration: input.Duration, GenerateAudio: input.GenerateAudio}
+	for _, item := range input.Content {
+		facts.Types = append(facts.Types, item.Type)
+		if item.Role != "" {
+			facts.Roles = append(facts.Roles, item.Role)
+		}
+		if item.Type == "text" && item.Text != "" {
+			prompt = item.Text
+		}
+		if item.Type == "image_url" && item.ImageURL.URL != "" {
+			facts.HasImage = true
+			if comma := strings.Index(item.ImageURL.URL, ","); comma > 0 {
+				facts.ImagePrefix = item.ImageURL.URL[:comma+1]
+			}
+		}
+	}
+	turnMutex.Lock()
+	seedanceLast = facts
+	turnMutex.Unlock()
+	answer := func(status int, payload string) {
+		writer.Header().Set("Content-Type", "application/json")
+		writer.WriteHeader(status)
+		fmt.Fprint(writer, payload)
+	}
+	if strings.HasPrefix(prompt, "controlled seedance denied") {
+		answer(403, `{"error":{"code":"AccessDenied","message":"model is not open for this account"}}`)
+		return
+	}
+	if strings.HasPrefix(prompt, "controlled seedance rejected") {
+		answer(422, `{"error":{"code":"ContentRiskDetected","message":"sensitive content"}}`)
+		return
+	}
+	turnMutex.Lock()
+	id := fmt.Sprintf("fixture-ark-%d", seedanceOrder.Add(1))
+	seedanceTasks[id] = &seedanceTask{states: []string{"queued", "running", "succeeded"}, expired: strings.Contains(prompt, "controlled seedance expired")}
+	turnMutex.Unlock()
+	answer(200, fmt.Sprintf(`{"id":%q}`, id))
+}
+
+// seedanceQuery handles GET /ark/api/v3/contents/generations/tasks/{id}.
+func seedanceQuery(writer http.ResponseWriter, request *http.Request, taskID string) {
+	turnMutex.Lock()
+	defer turnMutex.Unlock()
+	task, ok := seedanceTasks[taskID]
+	if !ok {
+		writer.Header().Set("Content-Type", "application/json")
+		writer.WriteHeader(404)
+		fmt.Fprint(writer, `{"error":{"code":"NotFound","message":"task not found"}}`)
+		return
+	}
+	if task.expired {
+		json.NewEncoder(writer).Encode(map[string]any{"status": "expired"})
+		return
+	}
+	state := "queued"
+	if len(task.states) > 0 {
+		state = task.states[0]
+		task.states = task.states[1:]
+	}
+	payload := map[string]any{"status": state}
+	if state == "succeeded" {
+		payload["content"] = map[string]any{"video_url": "http://" + request.Host + seedanceArtifactBase + taskID}
+		payload["usage"] = map[string]any{"total_tokens": 4321}
+	}
+	writer.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(writer).Encode(payload)
+}
+
 // consoleJourney runs one isolated installation per viewport. The database is
 // created and reopened by the shipped binary with an explicit SQLITE_PATH; the
 // UI is served by the same production handler and SQLite store in-process so
@@ -195,15 +332,54 @@ func consoleJourneyAtWidth(width int) error {
 	// fixture process serves every width deterministically.
 	var interruptSeen atomic.Int64
 	upstream := &http.Server{ReadHeaderTimeout: 5 * time.Second, Handler: http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
-		// The artifact link is pre-signed (no Authorization header by v2
-		// contract); every other fixture route requires the controlled bearer.
-		if !strings.HasPrefix(request.URL.Path, "/v1/artifact/") && request.Header.Get("Authorization") != "Bearer controlled-console-upstream" {
+		path := request.URL.Path
+		// Artifact links are pre-signed by both providers (no Authorization
+		// header); every other fixture route requires its own controlled bearer.
+		if request.Method == "GET" && strings.HasPrefix(path, "/v1/artifact/") {
+			if request.Header.Get("Authorization") != "" {
+				writer.WriteHeader(401)
+				return
+			}
+			writer.Header().Set("Content-Type", "video/mp4")
+			fmt.Fprint(writer, videoArtifactPayload)
+			return
+		}
+		if request.Method == "GET" && strings.HasPrefix(path, seedanceArtifactBase) {
+			if request.Header.Get("Authorization") != "" {
+				writer.WriteHeader(401)
+				return
+			}
+			writer.Header().Set("Content-Type", "video/mp4")
+			fmt.Fprint(writer, videoArtifactPayload)
+			return
+		}
+		if strings.HasPrefix(path, "/ark/api/v3/") {
+			if request.Header.Get("Authorization") != "Bearer "+seedanceFixtureToken {
+				writer.WriteHeader(401)
+				return
+			}
+			if request.Method == "POST" && strings.HasSuffix(path, "/contents/generations/tasks") {
+				seedanceCreates.Add(1)
+				seedanceCreate(writer, request)
+				return
+			}
+			if request.Method == "GET" && strings.Contains(path, "/contents/generations/tasks/") {
+				seedanceQuery(writer, request, path[strings.LastIndex(path, "/")+1:])
+				return
+			}
+			writer.WriteHeader(404)
+			return
+		}
+		if request.Header.Get("Authorization") != "Bearer controlled-console-upstream" {
 			writer.WriteHeader(401)
 			return
 		}
-		if request.Method == "GET" && request.URL.Path == "/test/facts" {
+		if request.Method == "GET" && path == "/test/facts" {
+			turnMutex.Lock()
+			last := seedanceLast
+			turnMutex.Unlock()
 			writer.Header().Set("Content-Type", "application/json")
-			json.NewEncoder(writer).Encode(map[string]any{"dispatches": dispatched.Load(), "turns": loggedTurns(), "video_creates": videoCreates.Load(), "speech_voices": speechVoices.Load(), "speech_syntheses": speechSyntheses.Load()})
+			json.NewEncoder(writer).Encode(map[string]any{"dispatches": dispatched.Load(), "turns": loggedTurns(), "video_creates": videoCreates.Load(), "speech_voices": speechVoices.Load(), "speech_syntheses": speechSyntheses.Load(), "seedance_creates": seedanceCreates.Load(), "seedance_last": last})
 			return
 		}
 		if request.Method == "POST" && request.URL.Path == "/test/speech-voice-mode" {
@@ -237,17 +413,6 @@ func consoleJourneyAtWidth(width int) error {
 				{"id":"controlled.embedding_v2-alpha","object":"model"},
 				{"id":"vendor/model:beta-1","object":"model"}
 			]}`)
-			return
-		}
-		// Controlled MiniMax v2 video surface. The artifact link is signed and
-		// time-limited by contract, so it carries no Authorization header.
-		if request.Method == "GET" && strings.HasPrefix(request.URL.Path, "/v1/artifact/") {
-			if request.Header.Get("Authorization") != "" {
-				writer.WriteHeader(401)
-				return
-			}
-			writer.Header().Set("Content-Type", "video/mp4")
-			fmt.Fprint(writer, videoArtifactPayload)
 			return
 		}
 		if strings.HasPrefix(request.URL.Path, "/v1/query/video_generation/") {
@@ -417,7 +582,7 @@ func consoleJourneyAtWidth(width int) error {
 			if err != nil {
 				return fmt.Errorf("console UI %d: %w", width, err)
 			}
-			fmt.Fprintf(os.Stdout, "BROWSER_CONSOLE_SETUP width=%d schema=8 sqlite=custom serve=in-process-production-handler policy=controlled-loopback video_poll=1s\n", width)
+			fmt.Fprintf(os.Stdout, "BROWSER_CONSOLE_SETUP width=%d schema=9 sqlite=custom serve=in-process-production-handler policy=controlled-loopback video_poll=1s\n", width)
 			journey := exec.Command("node", "tests/browser/console.mjs")
 			journey.Env = append(os.Environ(),
 				"RELAY_CONSOLE_ORIGIN="+ui.origin,
@@ -643,9 +808,9 @@ func openConsoleHandlerWithSeed(location relay.Location, authority, testAuthorit
 	if err != nil {
 		return nil, nil, fmt.Errorf("open SQLITE_PATH installation: %w", err)
 	}
-	if store.Schema != 8 {
+	if store.Schema != 9 {
 		store.Close()
-		return nil, nil, fmt.Errorf("installation schema %d is not 8", store.Schema)
+		return nil, nil, fmt.Errorf("installation schema %d is not 9", store.Schema)
 	}
 	server := relay.New(store, relay.Config{
 		Authority: authority,

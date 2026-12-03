@@ -24,6 +24,7 @@ export function ServicesPage() {
             columns={[
               col('服务', 'name'),
               col('来源', 'source_kind', value => sourceKind(value)),
+              col('视频协议', 'provider', value => (value === 'seedance' ? 'Seedance 2.0（方舟）' : 'MiniMax v2')),
               col('基础地址', 'url'),
               col('状态', 'enabled', value => (value ? '启用' : '停用')),
               {

@@ -279,8 +279,8 @@ func (server *Server) admin(writer http.ResponseWriter, request *http.Request) {
 		// short transactions and never take server.mu (design D-3), so the
 		// gateway and the rest of the console stay responsive during
 		// second-scale provider calls and megabyte transfers. The video
-		// surface itself answers 410 below schema 6 so an old installation
-		// reports the required upgrade instead of a bare 404.
+		// surface itself answers 410 below the provider-ownership schema so an
+		// old installation reports the required upgrade instead of a bare 404.
 		if server.videoAPI(writer, request, current) {
 			return
 		}

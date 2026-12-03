@@ -349,8 +349,8 @@ func migrationJourney() error {
 		if err != nil {
 			return err
 		}
-		if json.Unmarshal(upgraded, &result) != nil || result.Result != "migrated" || result.Schema != 8 {
-			return fmt.Errorf("production CLI upgrade response invalid: result=%q schema=%d expected=8", result.Result, result.Schema)
+		if json.Unmarshal(upgraded, &result) != nil || result.Result != "migrated" || result.Schema != 9 {
+			return fmt.Errorf("production CLI upgrade response invalid: result=%q schema=%d expected=9", result.Result, result.Schema)
 		}
 		for index, query := range queries {
 			after, snapshotErr := snapshotRows(productionDirectory, query)

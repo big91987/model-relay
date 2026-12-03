@@ -1,0 +1,82 @@
+# 独立 QA 检查记录（脱敏）
+- Run：fdd30791c39d28cd78a9468ce0ce495b；节点 qa；执行 25；日期 2026-12-03
+- 候选：工作区工作树（head `e2993eaf02d033fa2aab982c3f6abfb5f1efc558`，生产与测试源码为本次候选）
+- 固定回归：tests 执行 23，回执 `test-results/verification/20261203T031451Z-3455193623`
+- 架构审查：code_review 执行 24，candidate `17703962898e1c6adc28303d67791431a9d0e4f9`，base `e2993ea`
+
+## 1. 版本/同版核对
+
+### 1.1 源码摘要复算（与固定回归 source_before/source_after 对比）
+命令：`go run ./tests/evidence`
+```json
+{"files":275,"go":"go1.27.4","head":"e2993eaf02d033fa2aab982c3f6abfb5f1efc558","working_tree_sha256":"20a90c14de7b5810065540188b79c4af51664c027a6651cfbe3249d59b4389be"}
+```
+结果：与回执 `source_before` / `source_after` 的 `working_tree_sha256=20a90c14…`、275 文件、head `e2993ea` 完全一致；`source_unchanged=true`、`candidate_unchanged=true`。
+
+### 1.2 架构审查候选与当前工作树一致
+命令：`git write-tree` → `749be599d2aebef4f8fbc8f4641d144d22611656`
+命令：`git cat-file -p 17703962898e1c6adc28303d67791431a9d0e4f9` → `tree 749be599d2aebef4f8fbc8f4641d144d22611656`，parent `e2993ea`。
+结果：审查候选提交的 tree 与当前工作树索引 tree 相同，说明架构审查与固定回归看到的是同一份候选内容。
+
+### 1.3 架构审查回执
+`harness-output/review.json`：mode=incremental、base=`e2993ea`、candidate=`1770396…`、changed_paths=20、regressions=0、advisories=0、unresolved=0、baseline_findings=0、architecture_model_status=no_findings、model_called=true、model_batches=1/1、source_unchanged=true、exit=0。
+`harness-output/architecture/latest-report.json`：findings=[]；20 个生产路径全部 reviewed；无基线 finding 需要处置。
+
+## 2. 独立 Go 检查（本会话）
+
+说明：本会话 Bash 沙箱未预先给 Go 构建缓存写权限，以下命令均设置 `GOCACHE=$TMPDIR/qa-gocache` 后执行；不改变产品代码或数据。
+
+| 命令 | 结果 |
+| --- | --- |
+| `go test ./internal/relay -run 'TestVideoSeedanceTextAndFirstFrameJourney\|TestVideoProviderMigrationFromSchemaEight\|TestVideoTenantIsolation\|TestVideoSeedanceExpiredAndFailureMapping\|TestVideoSeedanceImageBoundsAndProviderScopedUpload' -count=1 -v` | 5 用例 PASS（1.704s） |
+| `go test ./internal/relay -run 'TestVideo' -count=1` | ok（2.444s） |
+| `go test ./cmd/model-relay -run 'TestDeploymentContractAndIdempotentUpgradeCLI\|TestCLIServeRejectsLegacySchema\|TestCLIManagementConfigurationContract' -count=1` | ok（5.178s） |
+| `go test ./tests/browser -run 'TestMigrationUpgradeTargetContracts' -count=1 -v` | schema2_compatibility、production_cli 均 PASS（3.94s） |
+| `go run ./tests/errorcodes` | `error code coverage: 129 codes` |
+
+## 3. 真实方舟入口（AC-8.1）：未验证 + 入口缺陷
+
+私有引用：`test-results/private/ark-seedance.env` 存在（Git 忽略，未读出/未复制/未回显）；仅验证两个变量已注入：
+`base_set=yes token_set=yes`。
+连通性（未鉴权 GET，不产生创建请求、不计费）：`probe_http=401`（HTTPS 端点可达，未授权响应符合预期）。
+
+### 3.1 文档入口执行失败（候选缺陷，与沙箱无关）
+命令（私有无引用值不回显）：
+`REALPROVIDER_ARK_VIDEO_REPORT=<qa/evidence/ark-seedance-real-report.md 计划路径> go test ./tests/realprovider -run '^TestRealProviderSeedanceVideo$' -count=1 -v`
+输出：
+```
+=== RUN   TestRealProviderSeedanceVideo
+    realprovider_test.go:620: real binary build failed: stat .../tests/realprovider/cmd/model-relay: directory not found
+--- FAIL: TestRealProviderSeedanceVideo (0.02s)
+```
+定位复现（与网络、凭据、监听均无关）：
+```
+$ (cd tests/realprovider && go build -o "$TMPDIR/probe-binary" ./cmd/model-relay)
+stat .../tests/realprovider/cmd/model-relay: directory not found
+$ go build -o "$TMPDIR/probe-binary" ./cmd/model-relay
+ROOT_BUILD_OK
+```
+原因：`startRealService` 以 `go build ... ./cmd/model-relay` 的相对路径构建，Go 测试二进制的工作目录是包目录 `tests/realprovider`，因此找不到仓库根的 `cmd/model-relay`。真实方舟请求未发出。
+
+### 3.2 绕过入口后的沙箱限制
+为区分入口缺陷与环境限制，QA 编译测试二进制并从仓库根执行：
+```
+go test -c -o "$TMPDIR/realprovider-qa.test" ./tests/realprovider
+cd <repo root> && "$TMPDIR/realprovider-qa.test" -test.run '^TestRealProviderSeedanceVideo$' -test.v
+```
+输出：
+```
+=== RUN   TestRealProviderSeedanceVideo
+    realprovider_test.go:620: loopback listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+--- FAIL: TestRealProviderSeedanceVideo (2.44s)
+```
+本会话沙箱禁止本地端口监听（独立探针 `net.Listen("tcp","127.0.0.1:0")` 同样返回 `bind: operation not permitted`）。真实请求未发出，未产生任何厂商创建调用或计费。
+
+结论：AC-8.1 本轮**未验证**。原因分两层：候选的真实方舟入口存在可复现的构建路径缺陷；即使修复，本会话也需允许本地端口绑定才能启动真实服务（`sandbox.network.allowLocalBinding: true`）。未用受控结果回填。
+
+## 4. 受控浏览器旅程
+见同目录 `qa-browser-{1280,1440,390}.log`：三视口 `console-real-go-ui result=passed`，provider=`controlled_http_not_supplier`，`schema=9`，`serve=in-process-production-handler`，exit 0。
+截图取自本次独立运行：`qa-video-form-seedance-*`、`qa-video-page-seedance-*`。
+
+## 5. 脱敏
+本记录不含凭据、完整提示词、图片原文或带签名链接；未读取私有文件内容；未复制私有文件到仓库。

@@ -44,7 +44,7 @@ func (worker *videoPollWorker) cadence() time.Duration {
 // caller's ctx is only the parent: the worker derives its own cancelable
 // context, so stop() alone is the complete teardown contract.
 func (worker *videoPollWorker) start(ctx context.Context, server *Server) {
-	if server.Store.Schema < videoKindSchema {
+	if server.Store.Schema < videoProviderSchemaLevel {
 		return
 	}
 	loop, cancel := context.WithCancel(ctx)
@@ -96,7 +96,7 @@ func (server *Server) StopVideoWorker() {
 // succeeded rows with a pending artifact retry the download; create_unknown
 // and terminal rows never poll.
 func (server *Server) pollVideoTasks(ctx context.Context) {
-	if server.Store.Schema < videoKindSchema {
+	if server.Store.Schema < videoProviderSchemaLevel {
 		return
 	}
 	select {
@@ -142,7 +142,9 @@ func (server *Server) pollVideoTask(ctx context.Context, taskID string, now time
 		// set rather than inventing provider contact.
 		return true
 	}
-	provider, err := server.videoProviderFor(task.UpstreamID)
+	// Query by the task's stored provider, not the upstream's current value:
+	// an upstream edit must not reinterpret an in-flight task (AC-4.3).
+	provider, err := server.videoProviderFor(task.UpstreamID, task.Provider)
 	if err != nil {
 		return server.annotateVideoPoll(taskID, err.Error(), now)
 	}
@@ -162,7 +164,7 @@ func (server *Server) pollVideoTask(ctx context.Context, taskID string, now time
 	switch result.State {
 	case "queued", "running":
 		return advanceVideoPoll(server.Store.DB, taskID, result.State, nowText) == nil
-	case "failed", "cancelled":
+	case "failed", "cancelled", "expired":
 		return server.settleVideoFailure(taskID, result, nowText)
 	case "succeeded":
 		return server.settleVideoSuccess(ctx, taskID, result, nowText)
@@ -183,20 +185,32 @@ func (server *Server) flagVideoQueryExpired(taskID string, now time.Time) bool {
 
 // settleVideoFailure maps a provider terminal failure to the dictionary code
 // plus correction path; cancelled keeps no product error code (faithful
-// mapping of a provider-side cancellation).
+// mapping of a provider-side cancellation). Seedance's expired is a terminal
+// failure with provider_task_expired: the worker stops polling because the row
+// is no longer in the due set (AC-5.1, R7).
 func (server *Server) settleVideoFailure(taskID string, result videoQueryResult, nowText string) bool {
+	state := result.State
+	providerState := result.State
 	code := ""
-	if result.State == "failed" {
-		code = providerCodeFor(result.ProviderCode)
+	message := result.ProviderMessage
+	if state == "expired" {
+		state = "failed"
+		code = "provider_task_expired"
 	}
-	return settleVideoFailureState(server.Store.DB, taskID, result.State, code, result.ProviderMessage, nowText) == nil
+	if state == "failed" {
+		code = providerCodeFor(result.ProviderCode)
+		if result.ProviderCode == "provider_task_expired" {
+			code = "provider_task_expired"
+		}
+	}
+	return settleVideoFailureState(server.Store.DB, taskID, state, providerState, code, message, nowText) == nil
 }
 
 // settleVideoSuccess records the terminal success and pushes the artifact
 // pipeline: none→pending, then an immediate download attempt so the product
 // holds its own bytes regardless of provider link lifetime (AC-7.2/7.3).
 func (server *Server) settleVideoSuccess(ctx context.Context, taskID string, result videoQueryResult, nowText string) bool {
-	if settleVideoSuccessState(server.Store.DB, taskID, result.UsageSeconds, nowText) != nil {
+	if settleVideoSuccessState(server.Store.DB, taskID, result.UsageSeconds, result.UsageTokens, nowText) != nil {
 		return false
 	}
 	return server.downloadVideoArtifact(ctx, taskID, result.URL, nowText)

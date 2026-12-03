@@ -101,7 +101,7 @@ func validateStorage(db *sql.DB, version int) error {
 			return err
 		}
 	}
-	if version >= 6 {
+	if version >= videoKindSchemaLevel {
 		if err := validateVideoSchema(transaction); err != nil {
 			return err
 		}
@@ -113,6 +113,11 @@ func validateStorage(db *sql.DB, version int) error {
 	}
 	if version >= 8 {
 		if err := validateSpeechSchema(transaction); err != nil {
+			return err
+		}
+	}
+	if version >= videoProviderSchemaLevel {
+		if err := validateVideoProviderSchema(transaction); err != nil {
 			return err
 		}
 	}
@@ -153,12 +158,12 @@ func UpgradeConsole(directory, keyFile, output string) (UpgradeResult, error) {
 	if err != nil {
 		return UpgradeResult{}, err
 	}
-	return upgradeToAt(location, output, 8)
+	return upgradeToAt(location, output, currentSchema)
 }
 
 // UpgradeConsoleAt upgrades an installation at an already resolved location.
 func UpgradeConsoleAt(location Location, output string) (UpgradeResult, error) {
-	return upgradeToAt(location, output, 8)
+	return upgradeToAt(location, output, currentSchema)
 }
 
 func upgradeToAt(location Location, output string, target int) (UpgradeResult, error) {
@@ -283,7 +288,7 @@ func upgradeToAt(location Location, output string, target int) (UpgradeResult, e
 			return UpgradeResult{}, err
 		}
 	}
-	if target >= 6 && from < 6 {
+	if target >= videoKindSchemaLevel && from < videoKindSchemaLevel {
 		if err := rebuildModelsForVideo(transaction); err != nil {
 			return UpgradeResult{}, fmt.Errorf("video kind migration failed; source retained: %w", err)
 		}
@@ -313,6 +318,24 @@ func upgradeToAt(location Location, output string, target int) (UpgradeResult, e
 			return UpgradeResult{}, fmt.Errorf("speech schema migration failed; source retained: %w", err)
 		}
 		if _, err := transaction.Exec("UPDATE meta SET version=8"); err != nil {
+			return UpgradeResult{}, err
+		}
+		if err := validateSpeechSchema(transaction); err != nil {
+			return UpgradeResult{}, err
+		}
+	}
+	if target >= videoProviderSchemaLevel && from < videoProviderSchemaLevel {
+		// Three ALTER TABLE ADD COLUMN steps inside the same transaction that
+		// already sits behind the pre-upgrade backup: a failure rolls back and
+		// leaves the source database and its backup intact (AC-9.1). Legacy
+		// video upstreams and tasks take the MiniMax default.
+		if err := applyVideoProviderSchema(transaction); err != nil {
+			return UpgradeResult{}, fmt.Errorf("video provider migration failed; source retained: %w", err)
+		}
+		if _, err := transaction.Exec("UPDATE meta SET version=?", videoProviderSchemaLevel); err != nil {
+			return UpgradeResult{}, err
+		}
+		if err := validateVideoProviderSchema(transaction); err != nil {
 			return UpgradeResult{}, err
 		}
 	}

@@ -1,0 +1,37 @@
+# QA34 independent browser journey (project browser tool, scope=default)
+# run node: qa execution 34; date 2026-12-03
+# upstream: explicit controlled loopback fixture (provider=controlled_http_not_supplier)
+# data: isolated temp sqlite per width; real Go production handler; schema=9
+
+BROWSER_PHASE name=console state=start utc=2026-12-03T05:05:00.426891Z
+BROWSER_CONSOLE_SETUP width=1280 schema=9 sqlite=custom serve=in-process-production-handler policy=controlled-loopback video_poll=1s
+{"suite":"console-editor-interruption","width":1280,"result":"passed"}
+{"suite":"console-faults","width":1280,"result":"passed"}
+{"suite":"console-theme","width":1280,"result":"passed"}
+{"suite":"console-real-go-ui","width":1280,"result":"passed","provider":"controlled_http_not_supplier"}
+BROWSER_CONSOLE width=1280 result=passed provider=controlled_http_not_supplier
+
+BROWSER_CONSOLE_SETUP width=1440 schema=9 sqlite=custom serve=in-process-production-handler policy=controlled-loopback video_poll=1s
+{"suite":"console-editor-interruption","width":1440,"result":"passed"}
+{"suite":"console-faults","width":1440,"result":"passed"}
+{"suite":"console-theme","width":1440,"result":"passed"}
+{"suite":"console-real-go-ui","width":1440,"result":"passed","provider":"controlled_http_not_supplier"}
+BROWSER_CONSOLE width=1440 result=passed provider=controlled_http_not_supplier
+
+BROWSER_CONSOLE_SETUP width=390 schema=9 sqlite=custom serve=in-process-production-handler policy=controlled-loopback video_poll=1s
+{"suite":"console-editor-interruption","width":390,"result":"passed"}
+{"suite":"console-faults","width":390,"result":"passed"}
+{"suite":"console-theme","width":390,"result":"passed"}
+{"suite":"console-real-go-ui","width":390,"result":"passed","provider":"controlled_http_not_supplier"}
+BROWSER_CONSOLE width=390 result=passed provider=controlled_http_not_supplier
+
+BROWSER_PHASE name=console state=end utc=2026-12-03T05:08:29.665617Z elapsed_ms=209235 ok=true
+
+# Seedance assertions executed inside console-real-go-ui (tests/browser/console.mjs, 102 seedance references):
+# provider select + model filter + 4k/adaptive/300-6000 rendering; text submit with
+# model=doubao-seedance-2-0-260128 and seedance_creates delta=1; duplicate replay no new create;
+# succeeded -> preview/download sha256 == stored artifact; first_frame role + data URL;
+# 280px upload rejected without provider contact; content-rejected / model-unavailable /
+# expired Chinese reasons; refresh keeps the Seedance task. Screenshots for this run:
+# test-results/videos-{width}.png, videos-seedance-form-{width}.png, videos-seedance-{width}.png.
+# No credentials, prompts or image originals are captured; controlled fixture only.

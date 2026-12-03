@@ -5,6 +5,23 @@ import (
 	"errors"
 )
 
+// The video capability spans two storage milestones, declared separately so a
+// reader can tell which feature owns which level (architecture review round 3:
+// standards_alignment). videoKindSchemaLevel introduces the video tables and
+// widens the model kind domain; it is the storage contract of the video kind.
+// videoProviderSchemaLevel adds upstream/task provider ownership and Seedance
+// token usage; the runtime video surface (submit, worker, catalog projection
+// and video model writes) must resolve a route from provider ownership, so its
+// gate is this level. Schema 8 (speech and character ledger) was published
+// ahead of this change, so provider ownership takes the next free level 9; a
+// schema 1-8 installation keeps its published capabilities and reports
+// storage_schema_required for video until the explicit upgrade (AC-9.1). The
+// newest level the binary writes is currentSchema in store.go.
+const (
+	videoKindSchemaLevel     = 6
+	videoProviderSchemaLevel = 9
+)
+
 // videoSchema introduces the schema 6 video domain: one row per console video
 // task, its provider linkage and its artifact bytes (SQLite BLOB, decision
 // D-2), plus the deduplicated first-frame image store. The video BLOB column is
@@ -21,6 +38,62 @@ CREATE INDEX video_tasks_due ON video_tasks(polled_at) WHERE state IN('queued','
 func createVideoSchema(transaction *sql.Tx) error {
 	_, err := transaction.Exec(videoSchema)
 	return err
+}
+
+// videoProviderSchema is the schema 8→9 step: it records which video protocol
+// an upstream speaks, which provider a task was submitted with, and the
+// Seedance token usage. Every addition is ALTER TABLE ADD COLUMN; the MiniMax
+// default makes legacy upstreams and legacy tasks unambiguously MiniMax
+// without rebuilding or re-authorizing anything (AC-1.1). usage_seconds stays
+// MiniMax-only and usage_tokens Seedance-only; no unit conversion happens.
+const videoProviderSchema = `ALTER TABLE upstream ADD COLUMN provider TEXT NOT NULL DEFAULT 'minimax' CHECK(provider IN('minimax','seedance'));
+ALTER TABLE video_tasks ADD COLUMN provider TEXT NOT NULL DEFAULT 'minimax' CHECK(provider IN('minimax','seedance'));
+ALTER TABLE video_tasks ADD COLUMN usage_tokens INTEGER;`
+
+// applyVideoProviderSchema applies the schema 9 columns. It is the single
+// source for both the fresh-install path and the explicit upgrade path so the
+// two never diverge.
+func applyVideoProviderSchema(transaction *sql.Tx) error {
+	_, err := transaction.Exec(videoProviderSchema)
+	return err
+}
+
+// validateVideoProviderSchema verifies the schema 9 contract: the three new
+// columns exist and neither provider column holds a value outside the frozen
+// domain. The schema 6 table probe (validateVideoSchema) still runs for both
+// levels because the original columns and domains remain valid.
+func validateVideoProviderSchema(transaction *sql.Tx) error {
+	queries := []string{
+		"SELECT provider FROM upstream LIMIT 0",
+		"SELECT provider,usage_tokens FROM video_tasks LIMIT 0",
+	}
+	for _, query := range queries {
+		rows, err := transaction.Query(query)
+		if err != nil {
+			return errors.New("video provider schema contract invalid")
+		}
+		rows.Close()
+	}
+	domains := []string{
+		"SELECT id FROM upstream WHERE provider NOT IN('minimax','seedance') LIMIT 1",
+		"SELECT id FROM video_tasks WHERE provider NOT IN('minimax','seedance') LIMIT 1",
+	}
+	for _, query := range domains {
+		rows, err := transaction.Query(query)
+		if err != nil {
+			return errors.New("video provider schema contract invalid")
+		}
+		if rows.Next() {
+			rows.Close()
+			return errors.New("video provider domain invalid")
+		}
+		if err := rows.Err(); err != nil {
+			rows.Close()
+			return errors.New("video provider schema contract invalid")
+		}
+		rows.Close()
+	}
+	return nil
 }
 
 // videoKindUpgrade widens the models kind domain from ('chat','embeddings') to
@@ -82,4 +155,4 @@ func validateVideoSchema(transaction *sql.Tx) error {
 
 // videoProviderTaskColumns is the shared projection for task reads that must
 // never touch the video BLOB.
-const videoProviderTaskColumns = "id,tenant_id,created_by,alias,upstream_id,provider_model,mode,prompt,params,image_id,operation,provider_task_id,state,error_code,provider_state,provider_message,artifact_state,artifact_sha256,usage_seconds,query_expired,last_poll_error,created_at,state_changed_at,updated_at,polled_at"
+const videoProviderTaskColumns = "id,tenant_id,created_by,alias,upstream_id,provider,provider_model,mode,prompt,params,image_id,operation,provider_task_id,state,error_code,provider_state,provider_message,artifact_state,artifact_sha256,usage_seconds,usage_tokens,query_expired,last_poll_error,created_at,state_changed_at,updated_at,polled_at"

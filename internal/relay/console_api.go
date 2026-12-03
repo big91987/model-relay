@@ -434,14 +434,26 @@ func (server *Server) catalog(writer http.ResponseWriter, request *http.Request,
 			failure(writer, 503, "storage_unavailable", "")
 			return
 		}
-		// Capability metadata follows the kind; the per-kind table itself is
-		// the policy module's contract (video_policy.go), not a projection
-		// decision (architecture review round 2: business_rule_ownership).
-		protocol, stream, rateUnit := kindCapabilities(kind)
+		// Video models project the provider their usable candidates agree on;
+		// a mixed, misconfigured or empty route projects the empty provider so
+		// the console cannot offer it (AC-1.3/1.4). Chat/embeddings/speech
+		// carry no provider and are unaffected.
+		provider := ""
+		if kind == endpointVideo && server.Store.Schema >= videoProviderSchemaLevel {
+			candidates, candidatesErr := videoUsableCandidates(transaction, alias)
+			if candidatesErr == nil {
+				provider = videoCatalogProviderOf(candidates)
+			}
+		}
+		// Capability metadata follows the kind and provider; the per-kind table
+		// itself is the policy module's contract (video_policy.go), not a
+		// projection decision (architecture review round 2:
+		// business_rule_ownership).
+		protocol, stream, rateUnit := kindCapabilities(kind, provider)
 		// The per-kind rate group is a capability rule, not a projection
 		// decision: video_policy.go's shared table owns which group applies.
 		tenantInput, tenantOutput, tenantCharacters = kindTenantRateProjection(kind, tenantInput, tenantOutput, tenantCharacters)
-		values = append(values, map[string]any{"alias": alias, "kind": kind, "enabled": enabled, "revision": revision, "routing_strategy": strategy, "tenant_input_rate": tenantInput, "tenant_output_rate": tenantOutput, "tenant_character_rate": tenantCharacters, "effective_at": effective, "currency": "USD", "unit": rateUnit, "protocol": protocol, "stream": stream, "summary": summary})
+		values = append(values, map[string]any{"alias": alias, "kind": kind, "provider": provider, "enabled": enabled, "revision": revision, "routing_strategy": strategy, "tenant_input_rate": tenantInput, "tenant_output_rate": tenantOutput, "tenant_character_rate": tenantCharacters, "effective_at": effective, "currency": "USD", "unit": rateUnit, "protocol": protocol, "stream": stream, "summary": summary})
 	}
 	replyCollection(writer, request, values)
 }

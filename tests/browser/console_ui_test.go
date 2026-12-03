@@ -134,7 +134,7 @@ func TestConsoleUIAdmitsControlledLoopbackUpstream(test *testing.T) {
 	if err != nil {
 		test.Fatalf("installation not reopenable after UI stop: %v", err)
 	}
-	if reopened.Schema != 8 {
+	if reopened.Schema != 9 {
 		reopened.Close()
 		test.Fatalf("schema %d after reopen", reopened.Schema)
 	}

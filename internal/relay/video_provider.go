@@ -47,9 +47,12 @@ type videoCreateResult struct {
 }
 
 type videoQueryResult struct {
-	State           string // queued|running|succeeded|failed|cancelled
-	URL             string // content.url when succeeded
+	State string // queued|running|succeeded|failed|cancelled|expired
+	URL   string // content.url / content.video_url when succeeded
+	// Usage is provider-native: MiniMax reports seconds, Seedance reports
+	// output tokens. Exactly one is set; the product never converts units (R6).
 	UsageSeconds    *int64
+	UsageTokens     *int64
 	ProviderCode    string
 	ProviderMessage string
 }
@@ -102,13 +105,32 @@ type minimaxVideo struct {
 	token   string
 }
 
+// videoAdapter is the complete per-provider capability: task generation plus
+// artifact transfer. The construction site below returns this combined
+// interface, so every adapter proves both seams at compile time and callers
+// never type-assert a provider into a fetcher (architecture review round 3:
+// necessary_abstractions). A new adapter that forgets download fails to build
+// instead of failing at runtime on a succeeded task.
+type videoAdapter interface {
+	videoProvider
+	videoArtifactFetcher
+}
+
+var (
+	_ videoAdapter = (*minimaxVideo)(nil)
+	_ videoAdapter = (*seedanceVideo)(nil)
+)
+
 // videoAdapterFor is the single construction site for a provider adapter: it
 // resolves the configured upstream, unseals its credential and binds the base
-// URL. Every caller of a provider capability goes through one of the two
-// interface factories under it, so wiring detail (credential unseal, URL
-// normalization) lives in exactly one place (architecture review:
-// gateway_upstream_separation).
-func (server *Server) videoAdapterFor(upstreamID int64) (*minimaxVideo, error) {
+// URL, then selects the adapter by the provider that owns the protocol. Every
+// caller of a provider capability goes through one of the interface factories
+// under it, so wiring detail (credential unseal, URL normalization) lives in
+// exactly one place (architecture review: gateway_upstream_separation). The
+// provider argument is always the one resolved from the model candidates
+// (create) or stored on the task (query/fetch), never an implicit guess from
+// the URL.
+func (server *Server) videoAdapterFor(upstreamID int64, provider string) (videoAdapter, error) {
 	upstream, err := server.Store.upstreamByID(upstreamID)
 	if err != nil {
 		return nil, errors.New("upstream configuration could not be read")
@@ -117,12 +139,21 @@ func (server *Server) videoAdapterFor(upstreamID int64) (*minimaxVideo, error) {
 	if err != nil {
 		return nil, errors.New("upstream credential could not be read")
 	}
-	return &minimaxVideo{client: server.client, baseURL: strings.TrimSuffix(upstream.URL, "/"), token: token}, nil
+	baseURL := strings.TrimSuffix(upstream.URL, "/")
+	switch provider {
+	case "", videoProviderMinimax:
+		return &minimaxVideo{client: server.client, baseURL: baseURL, token: token}, nil
+	case videoProviderSeedance:
+		return &seedanceVideo{client: server.client, baseURL: baseURL, token: token}, nil
+	default:
+		return nil, errors.New("task video provider is not supported")
+	}
 }
 
-// videoProviderFor returns the generation seam for one bound upstream.
-func (server *Server) videoProviderFor(upstreamID int64) (videoProvider, error) {
-	return server.videoAdapterFor(upstreamID)
+// videoProviderFor returns the generation seam for one bound upstream and its
+// resolved/stored provider.
+func (server *Server) videoProviderFor(upstreamID int64, provider string) (videoProvider, error) {
+	return server.videoAdapterFor(upstreamID, provider)
 }
 
 // videoArtifactFetcher is the artifact transfer seam: adapters own fetching
@@ -132,14 +163,15 @@ type videoArtifactFetcher interface {
 	download(ctx context.Context, url string) ([]byte, error)
 }
 
-// videoFetcherFor resolves the upstream a task is bound to and returns the
-// artifact transfer seam for it.
+// videoFetcherFor resolves the upstream and provider a task is bound to and
+// returns the artifact transfer seam for it. The adapter already satisfies the
+// seam by construction, so there is no runtime type assertion.
 func (server *Server) videoFetcherFor(taskID string) (videoArtifactFetcher, error) {
-	upstreamID, err := videoTaskUpstream(server.Store.DB, taskID)
+	upstreamID, provider, err := videoTaskUpstream(server.Store.DB, taskID)
 	if err != nil {
 		return nil, errors.New("artifact upstream could not be prepared")
 	}
-	return server.videoAdapterFor(upstreamID)
+	return server.videoAdapterFor(upstreamID, provider)
 }
 
 func (provider *minimaxVideo) newRequest(ctx context.Context, method, url string, body io.Reader) (*http.Request, error) {
@@ -165,9 +197,28 @@ func videoImageMime(format string) string {
 	}
 }
 
+// videoProductCodes is the set of dictionary codes an adapter may report
+// directly. Seedance maps Ark error shells to product codes inside its own
+// adapter (the mapping depends on both code text and HTTP status), so the
+// worker's second mapping must pass those values through unchanged instead of
+// degrading them to provider_error.
+var videoProductCodes = map[string]bool{
+	"video_content_rejected":        true,
+	"provider_balance_insufficient": true,
+	"provider_auth_failed":          true,
+	"provider_rate_limited":         true,
+	"provider_invalid_params":       true,
+	"provider_model_unavailable":    true,
+	"provider_task_expired":         true,
+	"provider_error":                true,
+}
+
 // providerCodeFor maps raw provider codes to product dictionary codes. The
 // same table serves create and query paths (design §4.8).
 func providerCodeFor(raw string) string {
+	if videoProductCodes[raw] {
+		return raw
+	}
 	switch raw {
 	case "1026", "1027":
 		return "video_content_rejected"
@@ -383,8 +434,14 @@ func (provider *minimaxVideo) Query(ctx context.Context, providerTaskID string) 
 
 // downloadVideoArtifact fetches the produced bytes for a succeeded task. The
 // provider link is time-limited, so the worker re-queries for a fresh URL on
-// every retry and never persists the link itself (AC-7.2).
+// every retry and never persists the link itself (AC-7.2). Both adapters use
+// the same transfer helper: the download link belongs to neither create
+// protocol, and the timeout/length/non-empty contract must not drift.
 func (provider *minimaxVideo) download(ctx context.Context, url string) ([]byte, error) {
+	return downloadVideoURL(provider.client, ctx, url)
+}
+
+func downloadVideoURL(client *http.Client, ctx context.Context, url string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, videoDownloadTimeout)
 	defer cancel()
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
@@ -392,7 +449,7 @@ func (provider *minimaxVideo) download(ctx context.Context, url string) ([]byte,
 		return nil, err
 	}
 	request.Header.Set("Accept", "video/mp4,video/*")
-	response, err := provider.client.Do(request)
+	response, err := client.Do(request)
 	if err != nil {
 		return nil, err
 	}
@@ -408,4 +465,203 @@ func (provider *minimaxVideo) download(ctx context.Context, url string) ([]byte,
 		return nil, errors.New("artifact download was empty")
 	}
 	return data, nil
+}
+
+// seedanceVideo implements videoProvider and videoArtifactFetcher over the
+// Ark Seedance 2.0 wire protocol the requirements cite (retrieved 2026-12):
+// create posts to {base}/contents/generations/tasks with the fixed model and
+// typed content items, query reads {base}/contents/generations/tasks/{id} and
+// reports content.video_url plus usage.total_tokens. It never speaks the
+// MiniMax paths and never sends response_format.
+type seedanceVideo struct {
+	client  *http.Client
+	baseURL string
+	token   string
+}
+
+func (provider *seedanceVideo) newRequest(ctx context.Context, method, url string, body io.Reader) (*http.Request, error) {
+	request, err := http.NewRequestWithContext(ctx, method, url, body)
+	if err != nil {
+		return nil, err
+	}
+	request.Header.Set("Content-Type", "application/json")
+	request.Header.Set("Authorization", "Bearer "+provider.token)
+	request.Header.Set("Accept", "application/json")
+	return request, nil
+}
+
+// arkProviderFailure maps an Ark error shell to a product failure. The order
+// mirrors design §7.4: known code substrings first, then HTTP status, then
+// provider_error. The raw message is kept only as a truncated, credential-free
+// diagnostic summary.
+func arkProviderFailure(data []byte, status int) *videoProviderFailure {
+	var shell struct {
+		Error struct {
+			Code    string `json:"code"`
+			Message string `json:"message"`
+		} `json:"error"`
+	}
+	code, message := "", ""
+	if json.Unmarshal(data, &shell) == nil {
+		code, message = shell.Error.Code, shell.Error.Message
+	}
+	if message == "" {
+		message = fmt.Sprintf("HTTP %d", status)
+	}
+	return &videoProviderFailure{Code: arkCodeFor(code, message, status), Message: truncateProviderMessage(message)}
+}
+
+func arkCodeFor(code, message string, status int) string {
+	text := strings.ToLower(code + " " + message)
+	has := func(fragments ...string) bool {
+		for _, fragment := range fragments {
+			if strings.Contains(text, strings.ToLower(fragment)) {
+				return true
+			}
+		}
+		return false
+	}
+	switch {
+	case status == 401 || has("authentication", "unauthorized", "invalidapikey"):
+		return "provider_auth_failed"
+	case status == 403 || status == 404 || has("accessdenied", "modelnotfound", "modelnotopen", "permission", "forbidden"):
+		return "provider_model_unavailable"
+	case status == 402 || has("balance", "arrears", "overdue", "insufficient"):
+		return "provider_balance_insufficient"
+	case status == 429 || has("ratelimit", "quota", "throttl"):
+		return "provider_rate_limited"
+	case status == 422 || has("content", "sensitive", "risk"):
+		return "video_content_rejected"
+	case status == 400 || has("invalidparameter", "invalid parameter"):
+		return "provider_invalid_params"
+	default:
+		return "provider_error"
+	}
+}
+
+func (provider *seedanceVideo) Create(ctx context.Context, input videoCreateInput) (videoCreateResult, error) {
+	items := []map[string]any{{"type": "text", "text": input.Prompt}}
+	if input.Image != nil {
+		items = append(items, map[string]any{
+			"type":      "image_url",
+			"image_url": map[string]any{"url": "data:" + videoImageMime(input.ImageFormat) + ";base64," + base64.StdEncoding.EncodeToString(input.Image)},
+			"role":      "first_frame",
+		})
+	}
+	body := map[string]any{"model": input.ProviderModel, "content": items}
+	if input.Duration != nil {
+		body["duration"] = *input.Duration
+	}
+	if input.Resolution != "" {
+		body["resolution"] = input.Resolution
+	}
+	if input.Ratio != "" {
+		body["ratio"] = input.Ratio
+	}
+	if input.GenerateAudio != nil {
+		body["generate_audio"] = *input.GenerateAudio
+	}
+	encoded, err := json.Marshal(body)
+	if err != nil {
+		return videoCreateResult{}, err
+	}
+	ctx, cancel := context.WithTimeout(ctx, videoCreateTimeout)
+	defer cancel()
+	request, err := provider.newRequest(ctx, http.MethodPost, provider.baseURL+"/contents/generations/tasks", bytes.NewReader(encoded))
+	if err != nil {
+		return videoCreateResult{}, &videoProviderTemporary{Message: "provider request could not be built"}
+	}
+	response, err := provider.client.Do(request)
+	if err != nil {
+		return videoCreateResult{}, &videoProviderTemporary{Message: "provider create did not complete: " + err.Error()}
+	}
+	defer response.Body.Close()
+	data, err := io.ReadAll(io.LimitReader(response.Body, 1<<20))
+	if err != nil {
+		return videoCreateResult{}, &videoProviderTemporary{Message: "provider create response could not be read"}
+	}
+	if response.StatusCode != 200 {
+		return videoCreateResult{}, arkProviderFailure(data, response.StatusCode)
+	}
+	// Ark may answer with the full task object; only the id is the product's
+	// business. A missing id means the create outcome is unknown, never a
+	// fabricated failure (design §10.8).
+	var payload struct {
+		ID string `json:"id"`
+	}
+	if json.Unmarshal(data, &payload) != nil || payload.ID == "" {
+		return videoCreateResult{}, &videoProviderTemporary{Message: "provider create response did not contain a task id"}
+	}
+	return videoCreateResult{ProviderTaskID: payload.ID}, nil
+}
+
+type seedanceQueryPayload struct {
+	Status  string `json:"status"`
+	Content struct {
+		VideoURL string `json:"video_url"`
+	} `json:"content"`
+	Usage struct {
+		TotalTokens      *int64 `json:"total_tokens"`
+		CompletionTokens *int64 `json:"completion_tokens"`
+	} `json:"usage"`
+	Error struct {
+		Code    string `json:"code"`
+		Message string `json:"message"`
+	} `json:"error"`
+}
+
+func (provider *seedanceVideo) Query(ctx context.Context, providerTaskID string) (videoQueryResult, error) {
+	ctx, cancel := context.WithTimeout(ctx, videoQueryTimeout)
+	defer cancel()
+	request, err := provider.newRequest(ctx, http.MethodGet, provider.baseURL+"/contents/generations/tasks/"+providerTaskID, nil)
+	if err != nil {
+		return videoQueryResult{}, err
+	}
+	response, err := provider.client.Do(request)
+	if err != nil {
+		return videoQueryResult{}, err // transport failure: poll error, state preserved
+	}
+	defer response.Body.Close()
+	data, err := io.ReadAll(io.LimitReader(response.Body, 1<<20))
+	if err != nil {
+		return videoQueryResult{}, err
+	}
+	if response.StatusCode == 404 {
+		// Outside the provider's task query window: stop polling and keep the
+		// last known state rather than inventing a terminal one (R7).
+		return videoQueryResult{}, errVideoTaskUnqueryable
+	}
+	if response.StatusCode != 200 {
+		return videoQueryResult{}, fmt.Errorf("provider query returned HTTP %d", response.StatusCode)
+	}
+	var payload seedanceQueryPayload
+	if err := json.Unmarshal(data, &payload); err != nil {
+		return videoQueryResult{}, fmt.Errorf("provider query response was not parseable")
+	}
+	switch payload.Status {
+	case "queued", "running", "succeeded", "failed", "cancelled", "expired":
+	default:
+		return videoQueryResult{}, fmt.Errorf("provider query returned an unknown status")
+	}
+	result := videoQueryResult{
+		State:           payload.Status,
+		URL:             payload.Content.VideoURL,
+		UsageTokens:     payload.Usage.TotalTokens,
+		ProviderCode:    payload.Error.Code,
+		ProviderMessage: truncateProviderMessage(payload.Error.Message),
+	}
+	if result.UsageTokens == nil {
+		result.UsageTokens = payload.Usage.CompletionTokens
+	}
+	if payload.Status == "failed" {
+		result.ProviderCode = arkCodeFor(payload.Error.Code, payload.Error.Message, response.StatusCode)
+	}
+	if payload.Status == "expired" {
+		result.ProviderCode = "provider_task_expired"
+	}
+	return result, nil
+}
+
+func (provider *seedanceVideo) download(ctx context.Context, url string) ([]byte, error) {
+	return downloadVideoURL(provider.client, ctx, url)
 }
