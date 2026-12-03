@@ -1,0 +1,12 @@
+=== RUN   TestConsoleMigrationConservation
+=== RUN   TestConsoleMigrationConservation/schema1
+=== RUN   TestConsoleMigrationConservation/schema2
+--- PASS: TestConsoleMigrationConservation (0.49s)
+    --- PASS: TestConsoleMigrationConservation/schema1 (0.05s)
+    --- PASS: TestConsoleMigrationConservation/schema2 (0.44s)
+=== RUN   TestVideoSchemaSixMigrationConservesData
+=== PAUSE TestVideoSchemaSixMigrationConservesData
+=== CONT  TestVideoSchemaSixMigrationConservesData
+--- PASS: TestVideoSchemaSixMigrationConservesData (0.19s)
+PASS
+ok  	model-relay/internal/relay	1.108s

@@ -32,6 +32,10 @@ type fixtureMessage struct {
 // succeeded video task; the journey asserts byte identity against it.
 const videoArtifactPayload = "controlled-video-artifact-mp4-bytes-for-journey"
 
+// speechAudioPayload is the fixed controlled MP3-shaped artifact (ID3 header)
+// served for every successful speech synthesis.
+const speechAudioPayload = "ID3\x04\x00\x00\x00\x00\x00\x00controlled-speech-mp3-bytes"
+
 // videoTask mirrors one controlled MiniMax v2 task: the ordered query answers
 // advance deterministically (queued → running → succeeded) on each poll.
 type videoTask struct {
@@ -42,11 +46,18 @@ type videoTask struct {
 // turnLog keeps the most recent dispatched message arrays under a mutex; the
 // /test/facts endpoint exposes them as a superset next to the dispatch count.
 var (
-	turnMutex    sync.Mutex
-	turnLog      [][]fixtureMessage
-	videoTasks   = map[string]*videoTask{}
-	videoCreates atomic.Int64
-	videoOrder   atomic.Int64
+	turnMutex       sync.Mutex
+	turnLog         [][]fixtureMessage
+	videoTasks      = map[string]*videoTask{}
+	videoCreates    atomic.Int64
+	videoOrder      atomic.Int64
+	speechVoices    atomic.Int64
+	speechSyntheses atomic.Int64
+	// speechVoiceMode lets the journey toggle the controlled get_voice answer so
+	// the voice failure/empty/retry states are exercised against the real
+	// product handler: 0 success, 1 empty catalogue, 2 business rejection,
+	// 3 HTTP failure.
+	speechVoiceMode atomic.Int64
 )
 
 const maxLoggedTurns = 20
@@ -63,6 +74,9 @@ func resetVideoFixture() {
 	turnMutex.Unlock()
 	videoCreates.Store(0)
 	videoOrder.Store(0)
+	speechVoices.Store(0)
+	speechSyntheses.Store(0)
+	speechVoiceMode.Store(0)
 }
 
 func recordTurn(messages []fixtureMessage) {
@@ -189,7 +203,26 @@ func consoleJourneyAtWidth(width int) error {
 		}
 		if request.Method == "GET" && request.URL.Path == "/test/facts" {
 			writer.Header().Set("Content-Type", "application/json")
-			json.NewEncoder(writer).Encode(map[string]any{"dispatches": dispatched.Load(), "turns": loggedTurns(), "video_creates": videoCreates.Load()})
+			json.NewEncoder(writer).Encode(map[string]any{"dispatches": dispatched.Load(), "turns": loggedTurns(), "video_creates": videoCreates.Load(), "speech_voices": speechVoices.Load(), "speech_syntheses": speechSyntheses.Load()})
+			return
+		}
+		if request.Method == "POST" && request.URL.Path == "/test/speech-voice-mode" {
+			var body struct {
+				Mode string `json:"mode"`
+			}
+			_ = json.NewDecoder(request.Body).Decode(&body)
+			switch body.Mode {
+			case "empty":
+				speechVoiceMode.Store(1)
+			case "rejected":
+				speechVoiceMode.Store(2)
+			case "http":
+				speechVoiceMode.Store(3)
+			default:
+				speechVoiceMode.Store(0)
+			}
+			writer.Header().Set("Content-Type", "application/json")
+			json.NewEncoder(writer).Encode(map[string]any{"mode": body.Mode})
 			return
 		}
 		if request.Method == "GET" && request.URL.Path == "/v1/models" {
@@ -224,6 +257,38 @@ func consoleJourneyAtWidth(width int) error {
 		if request.Method == "POST" && request.URL.Path == "/v1/video_generation" {
 			videoCreates.Add(1)
 			videoCreate(writer, request)
+			return
+		}
+		// Controlled MiniMax speech surface (explicitly a test upstream).
+		if request.Method == "POST" && request.URL.Path == "/v1/get_voice" {
+			speechVoices.Add(1)
+			writer.Header().Set("Content-Type", "application/json")
+			switch speechVoiceMode.Load() {
+			case 1:
+				fmt.Fprint(writer, `{"base_resp":{"status_code":0,"status_msg":"success"},"system_voice":[]}`)
+			case 2:
+				fmt.Fprint(writer, `{"base_resp":{"status_code":1004,"status_msg":"invalid api key"}}`)
+			case 3:
+				writer.WriteHeader(500)
+				fmt.Fprint(writer, `{"base_resp":{"status_code":1000,"status_msg":"server unavailable"}}`)
+			default:
+				fmt.Fprint(writer, `{"base_resp":{"status_code":0,"status_msg":"success"},"system_voice":[{"voice_id":"male-qn-qingse","voice_name":"青涩青年音色"},{"voice_id":"female-shaonv","voice_name":"少女音色"}]}`)
+			}
+			return
+		}
+		if request.Method == "POST" && request.URL.Path == "/v1/t2a_v2" {
+			speechSyntheses.Add(1)
+			var input struct {
+				Text string `json:"text"`
+			}
+			_ = json.NewDecoder(request.Body).Decode(&input)
+			writer.Header().Set("Content-Type", "application/json")
+			if strings.Contains(input.Text, "controlled speech rejected") {
+				fmt.Fprint(writer, `{"base_resp":{"status_code":1026,"status_msg":"sensitive content"},"trace_id":"controlled-trace"}`)
+				return
+			}
+			characters := len([]rune(input.Text))
+			fmt.Fprintf(writer, `{"base_resp":{"status_code":0,"status_msg":"success"},"data":{"audio":%q,"status":2},"trace_id":"controlled-trace","extra_info":{"audio_format":"mp3","usage_characters":%d}}`, hex.EncodeToString([]byte(speechAudioPayload)), characters)
 			return
 		}
 		if request.Method != "POST" || request.URL.Path != "/v1/chat/completions" {
@@ -352,7 +417,7 @@ func consoleJourneyAtWidth(width int) error {
 			if err != nil {
 				return fmt.Errorf("console UI %d: %w", width, err)
 			}
-			fmt.Fprintf(os.Stdout, "BROWSER_CONSOLE_SETUP width=%d schema=7 sqlite=custom serve=in-process-production-handler policy=controlled-loopback video_poll=1s\n", width)
+			fmt.Fprintf(os.Stdout, "BROWSER_CONSOLE_SETUP width=%d schema=8 sqlite=custom serve=in-process-production-handler policy=controlled-loopback video_poll=1s\n", width)
 			journey := exec.Command("node", "tests/browser/console.mjs")
 			journey.Env = append(os.Environ(),
 				"RELAY_CONSOLE_ORIGIN="+ui.origin,
@@ -578,9 +643,9 @@ func openConsoleHandlerWithSeed(location relay.Location, authority, testAuthorit
 	if err != nil {
 		return nil, nil, fmt.Errorf("open SQLITE_PATH installation: %w", err)
 	}
-	if store.Schema != 7 {
+	if store.Schema != 8 {
 		store.Close()
-		return nil, nil, fmt.Errorf("installation schema %d is not 7", store.Schema)
+		return nil, nil, fmt.Errorf("installation schema %d is not 8", store.Schema)
 	}
 	server := relay.New(store, relay.Config{
 		Authority: authority,

@@ -32,8 +32,10 @@ export function BillingPage() {
           <DataTable
             columns={[
               col('模型', 'alias'),
-              col('租户输入 USD/百万Token', 'tenant_input_rate', value => money(value)),
-              col('租户输出 USD/百万Token', 'tenant_output_rate', value => money(value)),
+              col('能力类型', 'kind', value => (value === 'speech' ? '语音合成' : value === 'video' ? '视频生成' : value === 'embeddings' ? '文本向量' : '对话')),
+              col('租户输入 USD/百万Token', 'tenant_input_rate', (value, row) => (row.kind === 'speech' ? '不适用' : money(value))),
+              col('租户输出 USD/百万Token', 'tenant_output_rate', (value, row) => (row.kind === 'speech' ? '不适用' : money(value))),
+              col('租户字符价 USD/百万字符', 'tenant_character_rate', (value, row) => (row.kind === 'speech' ? money(value) : '不适用')),
               {
                 label: '操作',
                 render: row => c.user.platform ? (

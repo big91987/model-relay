@@ -214,13 +214,13 @@ func InitConsole(directory, keyFile string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return initSchemaAt(location, 7)
+	return initSchemaAt(location, 8)
 }
 
 // InitConsoleAt initializes an installation at an already resolved location.
 // Custom locations must point at a database file that does not exist yet.
 func InitConsoleAt(location Location) (string, error) {
-	return initSchemaAt(location, 7)
+	return initSchemaAt(location, 8)
 }
 
 func initSchemaAt(location Location, version int) (string, error) {
@@ -385,6 +385,16 @@ func initSchemaAt(location Location, version int) (string, error) {
 			return "", err
 		}
 	}
+	if version >= 8 {
+		// Schema 8 orchestration only: the shared kind rebuild, DDL and probes
+		// are owned by speech_schema.go; this path just calls the one step.
+		if err = applySpeechSchema(transaction); err != nil {
+			transaction.Rollback()
+			db.Close()
+			cleanup()
+			return "", err
+		}
+	}
 	if err = routingExtension(transaction, true); err != nil {
 		transaction.Rollback()
 		db.Close()
@@ -523,7 +533,7 @@ func openLocation(location Location, allowLegacy bool) (*Store, error) {
 	}
 	var version int
 	var sentinel []byte
-	if err = db.QueryRow("SELECT version,sentinel FROM meta").Scan(&version, &sentinel); err != nil || (version != 1 && version != 2 && version != 3 && version != 4 && version != 5 && version != 6 && version != 7) {
+	if err = db.QueryRow("SELECT version,sentinel FROM meta").Scan(&version, &sentinel); err != nil || (version != 1 && version != 2 && version != 3 && version != 4 && version != 5 && version != 6 && version != 7 && version != 8) {
 		store.Close()
 		return nil, errors.New("unsupported or invalid database version")
 	}

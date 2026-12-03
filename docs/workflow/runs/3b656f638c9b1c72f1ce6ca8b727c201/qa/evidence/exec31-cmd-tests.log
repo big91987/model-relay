@@ -1,0 +1,10 @@
+=== RUN   TestDeploymentContractAndIdempotentUpgradeCLI
+--- PASS: TestDeploymentContractAndIdempotentUpgradeCLI (2.91s)
+=== RUN   TestCLIManagementConfigurationContract
+--- PASS: TestCLIManagementConfigurationContract (0.26s)
+=== RUN   TestCLIServeRejectsLegacySchema
+--- PASS: TestCLIServeRejectsLegacySchema (2.30s)
+=== RUN   TestCLISQLitePathLifecycle
+--- PASS: TestCLISQLitePathLifecycle (2.37s)
+PASS
+ok  	model-relay/cmd/model-relay	8.727s

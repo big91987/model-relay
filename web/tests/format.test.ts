@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { enumLabel, keyStatus, money } from '../src/shared/format';
+import { characterCount, enumLabel, keyStatus, money } from '../src/shared/format';
 
 describe('money', () => {
   it('uses integer micro USD with six decimals', () => {
@@ -28,5 +28,12 @@ describe('key status', () => {
     expect(keyStatus({ enabled: true, revoked: true, generations: [] }, now)).toBe('已撤销');
     expect(keyStatus({ enabled: false, revoked: false, generations: [] }, now)).toBe('已停用');
     expect(keyStatus({ enabled: true, revoked: false, expires_at: '2026-01-01T00:00:00Z', generations: [] }, now)).toBe('已过期');
+  });
+});
+
+describe('character count', () => {
+  it('counts Unicode code points like the server rule', () => {
+    expect(characterCount('你好世界！')).toBe(5);
+    expect(characterCount('😀😀')).toBe(2);
   });
 });

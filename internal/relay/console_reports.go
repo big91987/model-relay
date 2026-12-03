@@ -107,12 +107,12 @@ func (server *Server) consoleReports(writer http.ResponseWriter, request *http.R
 			failure(writer, 503, "storage_unavailable", "")
 			return
 		}
-		prices, err := queryMaps(transaction, "SELECT upstream_id,price_id,cost_input,cost_output,tenant_input,tenant_output,max_input,max_output FROM request_prices WHERE request_id=? ORDER BY upstream_id", parts[1])
+		prices, err := queryMaps(transaction, "SELECT upstream_id,price_id,cost_input,cost_output,tenant_input,tenant_output,max_input,max_output,cost_characters,tenant_characters FROM request_prices WHERE request_id=? ORDER BY upstream_id", parts[1])
 		if err != nil {
 			failure(writer, 503, "storage_unavailable", "")
 			return
 		}
-		entries, err := queryMaps(transaction, "SELECT ordinal,revision,period,input_tokens,output_tokens,cost,fee,reason,evidence FROM charge_entries WHERE request_id=? ORDER BY ordinal,revision", parts[1])
+		entries, err := queryMaps(transaction, "SELECT ordinal,revision,period,input_tokens,output_tokens,cost,fee,reason,evidence,characters FROM charge_entries WHERE request_id=? ORDER BY ordinal,revision", parts[1])
 		if err != nil {
 			failure(writer, 503, "storage_unavailable", "")
 			return
@@ -126,6 +126,10 @@ func (server *Server) consoleReports(writer http.ResponseWriter, request *http.R
 		values[0]["latency_observations"] = observations
 		values[0]["attempts"], values[0]["price_snapshots"], values[0]["charge_entries"] = attempts, prices, entries
 		if err := addConfirmedTokens(transaction, values); err != nil {
+			failure(writer, 503, "storage_unavailable", "")
+			return
+		}
+		if err := enrichSpeechRows(transaction, values, server.Store.now()); err != nil {
 			failure(writer, 503, "storage_unavailable", "")
 			return
 		}
@@ -193,6 +197,10 @@ func (server *Server) consoleReports(writer http.ResponseWriter, request *http.R
 			failure(writer, 413, "export_requires_narrower_filter", "")
 			return
 		}
+		if err := enrichSpeechRows(transaction, result.Rows, server.Store.now()); err != nil {
+			failure(writer, 503, "storage_unavailable", "")
+			return
+		}
 		writer.Header().Set(exportRowCountHeader, strconv.Itoa(len(result.Rows)))
 		// Request, key and tenant ids are server-issued base64url values: finance
 		// matches them byte-for-byte against the page, so their leading '-' stays
@@ -212,6 +220,10 @@ func (server *Server) consoleReports(writer http.ResponseWriter, request *http.R
 		return
 	}
 	if err := addConfirmedTokens(transaction, values); err != nil {
+		failure(writer, 503, "storage_unavailable", "")
+		return
+	}
+	if err := enrichSpeechRows(transaction, values, server.Store.now()); err != nil {
 		failure(writer, 503, "storage_unavailable", "")
 		return
 	}

@@ -31,14 +31,14 @@ make console-test     tests/errorcodes → tsc --noEmit → vitest run
 |---|---|---|---|
 | `console-shell` | `web/src/app/**`、`web/src/main.tsx` | `console-shared`、`console-features` | 会话、租户、hash 路由、页面组装、全局失效与对话框栈、唯一主题状态（`app/theme.tsx`）与首帧启动源（`app/theme-preflight.ts`） |
 | `console-shared` | `web/src/shared/**` | 无 | 业务中立传输（`api.ts`）、路由、格式化、错误分类、通用 UI |
-| `console-features` | `web/src/features/**` | `console-shared` | 十一页业务 UI、页面内状态、业务 API 调用与清理 |
+| `console-features` | `web/src/features/**` | `console-shared` | 十二页业务 UI、页面内状态、业务 API 调用与清理 |
 | `console-build` | `web/vite.config.ts`、`web/scripts/**` | 无 | 构建、资产清单、源码摘要 |
 
 任何页面不得直接 `fetch`，统一走 `ApiClient`；`shared` 不得引用 `app`/`features`；`app` 只做组装。调用测试页的两个网关来源也遵守这条规则：流式读取、逐帧渲染与本地中止经 `ApiClient.stream` 打开响应（`shared/api.ts` 的共享传输方法），不直接调用 `fetch`，也不走 `request()` 的 JSON 包装。
 
 ## 4. 路由、会话与失效链
 
-- 路由为 `#/<page>?tenant=<id>`，十一个稳定页面 id：`overview`、`models`、`services`、`playground`、`videos`、`keys`、`tenants`、`limits`、`usage`、`billing`、`records`。
+- 路由为 `#/<page>?tenant=<id>`，十二个稳定页面 id：`overview`、`models`、`services`、`playground`、`videos`、`speech`、`keys`、`tenants`、`limits`、`usage`、`billing`、`records`。
 - `hashchange` 是唯一路由事件源；未知 hash 用 `history.replaceState` 回 `#/overview`；刷新与前进/后退原生可用。
 - 调用测试页 `#/playground` 在整页加载后回退 `overview`，因为应用 Key 只存在于当前会话输入；会话内切页仍可进入。
 - 邀请令牌只在启动时从 `/admin/accept#<token>` 读取一次，随后 `replaceState('/admin')` 去掉，不进入查询、日志或存储。
@@ -64,13 +64,15 @@ make console-test     tests/errorcodes → tsc --noEmit → vitest run
 
 视频能力的模块归属（架构返工两轮后的落点）：`video_store.go` 是 `video_tasks`/`video_images` 全部存储语句的唯一归属（API 只做传输与事务编排、worker 只做调度与厂商 seam、policy 只做冻结规则，契约测试 `TestVideoStorageOwnershipContract` 钉死）；`video_policy.go` 持有每 kind 能力元数据表（catalog 投影引用，不再内联协议字面量）、`videoKindSchema` 门槛级别、创建上下文解耦规则 `videoCreateContext`（客户端断连不决定创建结果，任务落真实厂商结论，刷新可查回）与轮询停机中断语义 `videoShutdownInterrupt`（停机不是厂商裁决，标注原因并保持状态）；轮询 worker 生命周期由 `videoPollWorker` 组件完整持有——stop 自取消派生 loop context 后等待在途轮询，`serve` 在启动点以 `defer` 注册 stop，任何返回路径（含 Serve 错误）先于 defer 的 store 关闭解开 worker（`cmd` 源码契约 + `TestVideoWorkerLifecycle` 运行时契约双重钉死）。
 
+语音合成（issue #174）新增管理面：`/admin/api/speech/voices`（系统音色）、`/admin/api/speech/syntheses`（同步合成）、`/admin/api/speech/syntheses/{id}/audio`（同源试听/下载）与平台补录 `.../reconciliation`，同样独立于 `consoleAPI` 的事务+全局锁包装，秒级厂商调用不占 `server.mu`。模块归属：`speech_lifecycle.go` 是应用用例 owner，只负责授权顺序、本地校验调度、单次厂商调用（严格在事务外）与把结果映射为公开结果，不打开事务、不编排计费写入；`speech_store.go` 是操作级原子存储 owner，持有全部运行期 SQL 以及 `admitSpeechSynthesis`（请求行、共享受理、费率快照、Key 级幂等声明与并发竞争回读同一原子操作）、`settleSpeechSynthesis`（成功/失败结算与响应投影同一事务）、`reconcileSpeechSynthesis`、`loadSpeechAudio` 与 `speechReplay`；`speech_api.go` 只做传输（路由、解码、错误码→状态、响应字节），不持有 SQL 或事务编排。`speech_policy.go` 持有 speech schema 门槛谓词 `speechSchemaReady`、字符计数唯一规则 `speechCharacterCount`、文本/参数/音色校验、确定性候选、授权链 `speechAuthorizedModel` 与其集合形式 `speechCallableModels`（语音授权投影与授权判定同处一所）、语音价格行形态（字符费率非空且 Token 费率为零、各候选租户字符费率一致、费率范围与读取侧同一判定）、MiniMax 业务码映射、幂等指纹与补录输入形态；`kindCapabilities` 是每 kind 能力元数据的唯一表，`kindRateUnit` 从该表派生而不再重复分支。`speech_provider.go` 是 MiniMax v2 `get_voice`/`t2a_v2` 适配器与唯一构造点；`speech_schema.go` 持有 schema 8 的单一步骤 `applySpeechSchema`（经共享 `rebuildModelsKind` 扩 kind 域、安装 DDL、执行结构/域探针），新装与升级路径都只调用这一入口；`speech_accounting.go` 只做字符计费金额与响应投影，不持有 SQL、不实现受理或预留金额推导、不写 `request_attempts`、不调用 token 结算。受理、预留金额与幂等由 `accounting.go` 统一持有：`admitReservation`（tenant/key 激活、calls/RPM/TPM/并发/硬预算与 `admissions` 行）、`reservationFee`（token 与字符共用的预留金额规则）与字符适配 `admitCharacterReservation`，以及 `generationOperation`/`claimGenerationOperation`（`generation_operations`）同时服务 token 网关与语音；请求级可见性由 `ledger_export.go` 的 `requestLedgerTenant`/`requestLedgerVisible`（复用账本 join 与 `reportVisibility` 谓词）持有；已出账期检查由 `billing.go` 的 `billPeriodClosed` 持有，token/legacy/speech 补录共用。`speech_runtime.go` 的 `speechRuntime` 是 Server 上唯一的语音可变运行时组件，同时持有 5 分钟音色缓存（键为 upstream + execution_revision，鉴权失败即失效）与保留清理 worker 生命周期，与主干的 `videoPollWorker` 同构，不再向 Server 添加散落字段。音频只以 SQLite BLOB 保存，列表/详情/导出投影从不选择 `audio` 列。调用日志列表/详情/导出新增 `usage_unit`、`usage_characters`、`confirmed_characters`、`voice_id`、`voice_name`、`audio_state`、`retained_until`；`usage_unit=characters` 时 token 列投影为 NULL（页面显示“不适用”），字符数只进入字符列。`web/src/features/speech.tsx` 只提交 Key ID、不接触密钥：试听与下载经共享 `ApiClient.url` 生成同源管理路径，选中 Key 标识经 `ApiClient.request` 的类型化 `keyID` 选项变成声明头，头名由共享传输持有；字符计数使用共享 `characterCount`（Unicode 码点，仅作展示，服务端 `speechCharacterCount` 为权威并复校验）。
+
 调用明细账本与模型用量的归属：`internal/relay/ledger_export.go` 是调用明细导出与同范围合计的唯一归属模块，持有显式 `requestLedgerExportScope`（嵌入 `reportVisibility` 并复用同一可见范围谓词）、费用定稿规则 `feeStatus`、唯一的结算投影 `requestLedgerSettlementProjection`（导出、合计与用量行流共同选取，避免二次 SQL 副本）、导出读模型、同范围合计读模型 `requestLedgerTotals`，以及逐请求流式扫描 seam `scanRequestLedger`（逐行处理，不把范围全量载入内存）；它只读账本表，不 join `models`，因此模型改名、换别名或删除都不能影响范围与金额。`internal/relay/usage_report.go` 是模型用量报表的唯一归属模块，只消费 `scanRequestLedger` 的行流，负责按稳定标识归组、排序、组与合计逐项对账以及未知/缺失组落定。`internal/relay/model_identity.go` 是稳定模型身份的唯一归属模块，持有别名解析规则 `modelIdentityForAlias`（Go 函数，受理快照与迁移回溯共用同一次类型化解析，不再拼接 SQL 片段）、受理时快照决策 `startRequest`、一次性历史回溯 `backfillModelIdentity` 与报表状态分类 `modelIdentityStates`/`modelIdentityViewFor`；`store.go` 只保留纯参数化请求 INSERT `insertRequestStart`，接收已解析的 `model_id`/显示名，语句本身不读取 `models`，因此持久化写入不依赖配置表结构。`console_reports.go` 只把查询参数映射为 scope、检查 10,000 行上限、设置 `X-Export-Rows` 并序列化返回行与合计，`accounting.go` 只保留结算与受理规则。契约测试 `TestConsoleSummariesExportOwnershipContract` 禁止其他文件复制这些规则、投影或分类，钉死账本与用量读取不 join 当前模型配置、请求身份写入只经身份 seam、迁移回溯复用同一别名规则。本能力仍在既有 `relay` 模块内，未新增包或跨模块依赖，`architecture.json` 不变。
 
 ### 7.1 调用明细导出响应契约
 
 `GET /admin/api/workspace/requests/export` 是调用日志页「导出筛选」的唯一入口，响应契约由本节声明，前后端不得各自解释：
 
-- 成功且匹配至少一行：`200`，`Content-Type: text/csv; charset=utf-8`，`Content-Disposition` 指向 `relay-export.csv`；响应头 `X-Export-Rows` 为 CSV 数据行数（不含表头），与本次导出行集同一事务快照，CSV 列见导出实现。
+- 成功且匹配至少一行：`200`，`Content-Type: text/csv; charset=utf-8`，`Content-Disposition` 指向 `relay-export.csv`；响应头 `X-Export-Rows` 为 CSV 数据行数（不含表头），与本次导出行集同一事务快照，CSV 列见导出实现；语音行额外提供 `usage_unit`、`usage_characters`、`confirmed_characters`、`voice_id`、`voice_name`、`audio_state`、`retained_until`，token 列对语音行为空。
 - 成功但当前筛选匹配 0 行：仍返回 `200` 与仅表头 CSV，`X-Export-Rows: 0`；前端据此提示「当前筛选条件下无匹配记录，未导出数据」且不保存文件。
 - 超过 10,000 行：`413` JSON `export_requires_narrower_filter`，不产生 CSV 或部分文件；非法时间 `400`；范围不可用 `400/404`；存储失败 `503`。错误响应均为 JSON，不带 `X-Export-Rows`。
 - 账单导出 `GET /admin/api/bills/{bill_id}/export` 不设置 `X-Export-Rows`，保持其既有列与转义契约，不因本契约改变。
@@ -99,7 +101,7 @@ make console-test     tests/errorcodes → tsc --noEmit → vitest run
 - **身份复核**：入口 seam 把 `gatewayIdentity` 装入请求上下文；共享生命周期每次尝试前经 `refreshGatewayIdentity(request)` 复核，调用形状与公共路由原有的 `appID(request)` 一致，路由循环不再接收注入的鉴权回调。服务端按 Key ID 在受理事务内复核租户归属、Key 生命周期与调用者在该租户为管理员或被指派的开发者。Key 不在本租户与不存在同样返回 `401`，拒绝记录不写入该 Key 的 `key_id`，不泄露其他租户信息。管理员会话不扩大所选 Key 的模型、额度、限流或日志归属。
 - **生命周期**：撤销、停用、过期、角色/诊断指派变更在下一次调用立即生效；轮换按既有规则保持同一 Key ID 可用；租户暂停沿用 `403 tenant_paused`。
 - **复用而非旁路**：请求白名单、能力检查、模型与租户授权、`admit` 受理、Key/租户两级限额、幂等、请求记录、SSE、取消、尝试与结算全部复用公共网关实现；上游只使用既有上游凭据，不转发 Cookie、CSRF 或 `X-Console-Key-ID`。
-- **前端**：`web/src/features/playground.tsx` 读取现有只读 `GET /admin/api/tenants/{tenant}/keys`（服务端已按角色裁剪）。Key 列表额外返回两个服务端派生字段：`usable`（当前是否可用，取 `keyAccess.usable` 与租户 active 的同一判定）与 `chat_models`（该 Key 可调用的 chat 模型：`models.enabled && kind='chat'` 且同时被租户与 Key 授权，使用与 `authorizeModel`/受理事务相同的授权 join）。页面只按这两个字段渲染 Key 选项与模型下拉，不在浏览器重算 Key 生命周期或模型授权；`chat_models`/`usable` 都是管理安全字段，不含摘要或原 Key。两个来源的网关调用都经共享 `ApiClient.stream` 打开响应（不直接 `fetch`，见 §3）。页面不请求或展示摘要/原 Key；来源与所选 Key 只存组件内存，不写 URL、`localStorage`、`sessionStorage` 或 Cookie。手工输入 Key 的默认路径、一次性展示与「显式用于调用测试」交接保持不变。
+- **前端**：`web/src/features/playground.tsx` 读取现有只读 `GET /admin/api/tenants/{tenant}/keys`（服务端已按角色裁剪）。Key 列表额外返回服务端派生字段：`usable`（当前是否可用，取 `keyAccess.usable` 与租户 active 的同一判定）`chat_models`（该 Key 可调用的 chat 模型）与 `speech_models`（kind=speech，同一授权 join）。三者都按 `models.enabled` 与租户∧Key 授权判定。页面只按这些字段渲染 Key 选项与模型下拉，不在浏览器重算 Key 生命周期或模型授权；`chat_models`/`usable` 都是管理安全字段，不含摘要或原 Key。两个来源的网关调用都经共享 `ApiClient.stream` 打开响应（不直接 `fetch`，见 §3）。页面不请求或展示摘要/原 Key；来源与所选 Key 只存组件内存，不写 URL、`localStorage`、`sessionStorage` 或 Cookie。手工输入 Key 的默认路径、一次性展示与「显式用于调用测试」交接保持不变。
 
 ## 8. 主题契约
 

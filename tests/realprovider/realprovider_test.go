@@ -14,12 +14,17 @@
 //	PROVIDER_VIDEO_TOKEN       MiniMax API key for video generation (never committed)
 //	PROVIDER_VIDEO_T2V_MODEL   the account's actually available text-to-video model name
 //	PROVIDER_VIDEO_I2V_MODEL   the account's actually available first-frame image-to-video model name
+//	PROVIDER_SPEECH_BASE_URL   HTTPS base URL of the MiniMax speech API (v1 surface)
+//	PROVIDER_SPEECH_TOKEN      MiniMax API key for T2A v2/get_voice (never committed)
+//	PROVIDER_SPEECH_MODEL      the account's actually available text-to-speech model name
 //
 // Optional:
 //
 //	REALPROVIDER_REPORT        absolute output path for the embeddings report
 //	REALPROVIDER_CHAT_REPORT   absolute output path for the chat report
 //	REALPROVIDER_VIDEO_REPORT  absolute output path for the video report
+//	REALPROVIDER_SPEECH_REPORT absolute output path for the speech report
+//	PROVIDER_SPEECH_VOICE      optional system voice_id; defaults to the first listed
 //
 // With references present each test builds the real binary, initializes an
 // isolated temporary installation, serves it on a loopback ephemeral port,
@@ -39,15 +44,21 @@ import (
 	"image/color"
 	"image/jpeg"
 	"io"
+	"math/big"
 	"mime/multipart"
 	"net"
 	"net/http"
+	"net/http/httptest"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
+
+	"model-relay/internal/relay"
 )
 
 // startRealService builds the real binary, initializes an isolated temporary
@@ -189,7 +200,7 @@ func TestRealProviderEmbeddings(test *testing.T) {
 				ordered = false
 			}
 		}
-		fmt.Fprintf(report, "## %s\n- HTTP %d，模型 %q\n- data 条数 %d，index 顺序正确 %t，向量维度 %d（全文向量不落盘）\n- usage prompt=%v completion=%v（契约内缺失按已知零）total=%v\n- 端到端耗时 %s\n", item.name, response.StatusCode, parsed.Model, len(parsed.Data), ordered, dimensions, parsed.Usage.Prompt, parsed.Usage.Completion, parsed.Usage.Total, elapsed.Round(time.Millisecond))
+		fmt.Fprintf(report, "## %s\n- HTTP %d，模型 %q\n- data 条数 %d，index 顺序正确 %t，向量维度 %d（全文向量不落盘）\n- usage prompt=%s completion=%s（契约内缺失按已知零）total=%s\n- 端到端耗时 %s\n", item.name, response.StatusCode, parsed.Model, len(parsed.Data), ordered, dimensions, int64Text(parsed.Usage.Prompt), int64Text(parsed.Usage.Completion), int64Text(parsed.Usage.Total), elapsed.Round(time.Millisecond))
 	}
 	verdict := "Pass"
 	if !passed {
@@ -311,7 +322,7 @@ func usageFacts(result realChatResult) string {
 	if result.usage == nil {
 		return "上游未报用量（未知）"
 	}
-	return fmt.Sprintf("prompt=%v completion=%v total=%v", result.usage.Prompt, result.usage.Completion, result.usage.Total)
+	return fmt.Sprintf("prompt=%s completion=%s total=%s", int64Text(result.usage.Prompt), int64Text(result.usage.Completion), int64Text(result.usage.Total))
 }
 
 // realChatTurn posts one streaming chat turn and consumes the SSE stream to
@@ -679,4 +690,718 @@ func realVideoImage(test *testing.T) []byte {
 		test.Fatalf("real image encode failed: %v", err)
 	}
 	return buffer.Bytes()
+}
+
+// TestRealProviderSpeech performs the issue #174 speech verification against
+// the account's actually authorized MiniMax T2A v2 and get_voice endpoints.
+// Without the private references it writes a Blocked report and skips: the
+// controlled fixture evidence never substitutes for a supplier run.
+//
+//	PROVIDER_SPEECH_BASE_URL   HTTPS base URL of the MiniMax speech API (v1 surface)
+//	PROVIDER_SPEECH_TOKEN      MiniMax API key (never committed)
+//	PROVIDER_SPEECH_MODEL      the account's actually available T2A v2 model name
+//	PROVIDER_SPEECH_VOICE      optional system voice_id; defaults to the first listed
+//	REALPROVIDER_SPEECH_REPORT optional absolute report path
+func TestRealProviderSpeech(test *testing.T) {
+	base := strings.TrimRight(os.Getenv("PROVIDER_SPEECH_BASE_URL"), "/")
+	token := os.Getenv("PROVIDER_SPEECH_TOKEN")
+	model := os.Getenv("PROVIDER_SPEECH_MODEL")
+	voice := os.Getenv("PROVIDER_SPEECH_VOICE")
+	missing := []string{}
+	for _, item := range []struct{ name, value string }{
+		{"PROVIDER_SPEECH_BASE_URL", base}, {"PROVIDER_SPEECH_TOKEN", token}, {"PROVIDER_SPEECH_MODEL", model},
+	} {
+		if item.value == "" {
+			missing = append(missing, item.name)
+		}
+	}
+	if len(missing) > 0 {
+		report := &strings.Builder{}
+		fmt.Fprintf(report, "# 真实供应商语音核验（Issue #174）\n\n- 执行时间：%s\n- 结论：**Blocked — 真实供应商部分未验证**\n- 缺少的受支持私有配置：%s\n- 说明：受控 MiniMax 夹具只证明产品协议处理；真实 T2A v2/get_voice 授权、系统音色、模型名、额度与供应商计费未验证。获授权凭据经上述环境变量注入后本核验可完整执行。\n", time.Now().UTC().Format(time.RFC3339), strings.Join(missing, ", "))
+		if destination := os.Getenv("REALPROVIDER_SPEECH_REPORT"); destination != "" {
+			if err := os.WriteFile(destination, []byte(report.String()), 0600); err != nil {
+				test.Fatalf("blocked report write failed: %v", err)
+			}
+		}
+		test.Skipf("real provider speech references not provided (missing %s); real speech integration stays Blocked", strings.Join(missing, ", "))
+	}
+	if !strings.HasPrefix(base, "https://") {
+		test.Fatalf("PROVIDER_SPEECH_BASE_URL must be HTTPS, got %q", redact(base))
+	}
+	origin, admin := startRealService(test)
+	admin.call(test, "POST", "upstreams", map[string]any{"name": "real speech provider", "url": base, "token": token, "enabled": true, "source_kind": "provider"}, "")
+	admin.call(test, "POST", "tenants", map[string]any{"name": "real speech verification"}, "")
+	admin.call(test, "POST", "models", map[string]any{"alias": "real-speech", "kind": "speech", "enabled": true, "candidates": []map[string]any{{"upstream_id": 1, "remote_model": model, "enabled": true, "priority": 0, "weight": 1}}}, "")
+	admin.call(test, "PUT", "models/real-speech/tenant-grants", map[string]any{"tenants": []string{admin.tenant}}, "")
+	admin.call(test, "POST", "models/real-speech/prices", map[string]any{"prices": []map[string]any{{"upstream_id": 1, "cost_character_rate": 0, "tenant_character_rate": 0}}}, "real-speech-prices")
+	issued := admin.call(test, "POST", "tenants/"+admin.tenant+"/keys", map[string]any{"name": "real speech key", "application": "issue-174", "enabled": true, "models": []string{"real-speech"}}, "real-speech-key")
+	keyID := issued["id"].(string)
+
+	report := &strings.Builder{}
+	fmt.Fprintf(report, "# 真实供应商语音核验（Issue #174）\n\n- 执行时间：%s\n- 模式：真实 `model-relay` 二进制 + 临时安装 + 回环临时端口\n- 供应商引用：已注入（凭据脱敏）\n\n", time.Now().UTC().Format(time.RFC3339))
+	passed := true
+
+	// The voice catalogue comes from the real get_voice endpoint; no demo voice.
+	request, _ := http.NewRequest("GET", origin+"/admin/api/speech/voices?tenant="+admin.tenant+"&alias=real-speech&key="+keyID, nil)
+	request.AddCookie(admin.cookie)
+	response, err := http.DefaultClient.Do(request)
+	if err != nil || response.StatusCode != 200 {
+		passed = false
+		fmt.Fprintf(report, "## 系统音色：失败（%v / %d）\n", err, statusOf(response))
+	} else {
+		var listing struct {
+			Voices []struct {
+				ID   string `json:"voice_id"`
+				Name string `json:"voice_name"`
+			} `json:"voices"`
+			FetchedAt string `json:"fetched_at"`
+		}
+		data, _ := io.ReadAll(response.Body)
+		response.Body.Close()
+		if json.Unmarshal(data, &listing) != nil || len(listing.Voices) == 0 {
+			passed = false
+			fmt.Fprintf(report, "## 系统音色：上游未返回可用音色\n")
+		} else {
+			if voice == "" {
+				voice = listing.Voices[0].ID
+			}
+			fmt.Fprintf(report, "## 系统音色：成功\n\n- 返回音色数：%d\n- 获取时间：%s\n\n", len(listing.Voices), listing.FetchedAt)
+		}
+	}
+
+	if passed {
+		payload, _ := json.Marshal(map[string]any{"alias": "real-speech", "voice_id": voice, "text": "模型网关真实语音合成核验。", "speed": 1, "vol": 1, "pitch": 0})
+		request, _ = http.NewRequest("POST", origin+"/admin/api/speech/syntheses?tenant="+admin.tenant, bytes.NewReader(payload))
+		request.Header.Set("Content-Type", "application/json")
+		request.Header.Set("Origin", origin)
+		request.Header.Set("X-CSRF-Token", admin.csrf)
+		request.Header.Set("X-Console-Key-ID", keyID)
+		request.Header.Set("Idempotency-Key", "real-speech-synthesis")
+		request.AddCookie(admin.cookie)
+		started := time.Now()
+		response, err = http.DefaultClient.Do(request)
+		elapsed := time.Since(started)
+		if err != nil || response.StatusCode != 200 {
+			passed = false
+			fmt.Fprintf(report, "## 合成：失败（%v / %d）\n", err, statusOf(response))
+		} else {
+			var result map[string]any
+			data, _ := io.ReadAll(response.Body)
+			response.Body.Close()
+			_ = json.Unmarshal(data, &result)
+			requestID, _ := result["request_id"].(string)
+			fmt.Fprintf(report, "## 合成：成功\n\n- 模型：%s\n- 音色：%s\n- 耗时：%d ms\n- 字符用量：%v\n- 平台费用（微美元）：%v\n- 音频状态：%v\n\n", model, voice, elapsed.Milliseconds(), result["usage_characters"], result["fee_micro_usd"], result["audio_state"])
+			// Read the same BLOB back and verify the browser-facing contract.
+			audioRequest, _ := http.NewRequest("GET", origin+"/admin/api/speech/syntheses/"+requestID+"/audio?tenant="+admin.tenant, nil)
+			audioRequest.AddCookie(admin.cookie)
+			audioResponse, audioErr := http.DefaultClient.Do(audioRequest)
+			contentType := ""
+			if audioResponse != nil {
+				contentType = audioResponse.Header.Get("Content-Type")
+			}
+			if audioErr != nil || audioResponse == nil || audioResponse.StatusCode != 200 || contentType != "audio/mpeg" {
+				passed = false
+				fmt.Fprintf(report, "- 音频读取：失败（%v / %d / %s）\n", audioErr, statusOf(audioResponse), contentType)
+			} else {
+				audio, _ := io.ReadAll(audioResponse.Body)
+				audioResponse.Body.Close()
+				fmt.Fprintf(report, "- 音频字节：%d（audio/mpeg，与试听同一 BLOB）\n", len(audio))
+			}
+		}
+	}
+	fmt.Fprintf(report, "\n- 总结论：%s\n", map[bool]string{true: "真实供应商路径已验证", false: "存在失败项，见上"}[passed])
+	if destination := os.Getenv("REALPROVIDER_SPEECH_REPORT"); destination != "" {
+		if err := os.WriteFile(destination, []byte(report.String()), 0600); err != nil {
+			test.Fatalf("speech report write failed: %v", err)
+		}
+	}
+	if !passed {
+		test.Fatal("real provider speech verification failed; see report")
+	}
+}
+
+func statusOf(response *http.Response) int {
+	if response == nil {
+		return 0
+	}
+	return response.StatusCode
+}
+
+// speechPrivateReference is the two-field private reference for the authorized
+// MiniMax account. Values are read only inside the verification process and
+// are never printed, logged, written to a report or persisted.
+type speechPrivateReference struct {
+	Base  string
+	Token string
+	Model string
+	Voice string
+}
+
+// loadSpeechPrivateReference accepts either the explicit PROVIDER_SPEECH_*
+// variables or a private KEY=VALUE file named by REALPROVIDER_SPEECH_ENV_FILE.
+// Only MINIMAX_API_KEY, MINIMAX_API_BASE and the optional model/voice keys are
+// consumed; unknown keys (and every value) stay in memory for this process.
+func loadSpeechPrivateReference(test *testing.T) (speechPrivateReference, []string) {
+	test.Helper()
+	reference := speechPrivateReference{
+		Base:  strings.TrimRight(os.Getenv("PROVIDER_SPEECH_BASE_URL"), "/"),
+		Token: os.Getenv("PROVIDER_SPEECH_TOKEN"),
+		Model: os.Getenv("PROVIDER_SPEECH_MODEL"),
+		Voice: os.Getenv("PROVIDER_SPEECH_VOICE"),
+	}
+	if (reference.Base == "" || reference.Token == "") && os.Getenv("REALPROVIDER_SPEECH_ENV_FILE") != "" {
+		data, err := os.ReadFile(os.Getenv("REALPROVIDER_SPEECH_ENV_FILE"))
+		if err != nil {
+			test.Fatalf("private speech reference could not be read inside the test process; no values were printed")
+		}
+		for _, line := range strings.Split(string(data), "\n") {
+			line = strings.TrimSpace(line)
+			if line == "" || strings.HasPrefix(line, "#") {
+				continue
+			}
+			key, value, found := strings.Cut(line, "=")
+			if !found {
+				continue
+			}
+			value = strings.Trim(strings.TrimSpace(value), `"'`)
+			switch strings.TrimSpace(key) {
+			case "MINIMAX_API_KEY":
+				reference.Token = value
+			case "MINIMAX_API_BASE":
+				reference.Base = strings.TrimRight(value, "/")
+			case "MINIMAX_SPEECH_MODEL":
+				reference.Model = value
+			case "MINIMAX_SPEECH_VOICE":
+				reference.Voice = value
+			}
+		}
+	}
+	if reference.Model == "" {
+		// The official public example model; the real response decides whether
+		// the account actually offers it.
+		reference.Model = "speech-2.8-hd"
+	}
+	if reference.Base != "" {
+		if parsed, err := url.Parse(reference.Base); err == nil && (parsed.Path == "" || parsed.Path == "/") {
+			reference.Base = strings.TrimRight(reference.Base, "/") + "/v1"
+		}
+	}
+	missing := []string{}
+	if reference.Base == "" {
+		missing = append(missing, "MINIMAX_API_BASE/PROVIDER_SPEECH_BASE_URL")
+	}
+	if reference.Token == "" {
+		missing = append(missing, "MINIMAX_API_KEY/PROVIDER_SPEECH_TOKEN")
+	}
+	return reference, missing
+}
+
+// localAdmin is the in-process production-handler client used by the private
+// reference verification. It starts no listener, so a host that forbids
+// loopback binding can still exercise the real handler, SQLite and provider
+// path. It owns no provider logic; every route is the shipped admin API.
+type localAdmin struct {
+	handler http.Handler
+	csrf    string
+	cookie  *http.Cookie
+	tenant  string
+}
+
+func (client *localAdmin) call(test *testing.T, method, path string, input any, operation string, extra map[string]string) (int, []byte) {
+	test.Helper()
+	var body io.Reader
+	if input != nil {
+		data, _ := json.Marshal(input)
+		body = bytes.NewReader(data)
+	}
+	request := httptest.NewRequest(method, "http://127.0.0.1:5544/admin/api/"+path, body)
+	request.Header.Set("Content-Type", "application/json")
+	request.Header.Set("Origin", "http://127.0.0.1:5544")
+	request.Header.Set("X-CSRF-Token", client.csrf)
+	if operation != "" {
+		request.Header.Set("Idempotency-Key", operation)
+	}
+	for key, value := range extra {
+		request.Header.Set(key, value)
+	}
+	if client.cookie != nil {
+		request.AddCookie(client.cookie)
+	}
+	recorder := httptest.NewRecorder()
+	client.handler.ServeHTTP(recorder, request)
+	if method == "POST" && path == "login" && recorder.Code == 200 {
+		for _, cookie := range recorder.Result().Cookies() {
+			if cookie.Name == "mr_session" {
+				client.cookie = cookie
+			}
+		}
+		var login struct {
+			CSRF string `json:"csrf"`
+		}
+		_ = json.Unmarshal(recorder.Body.Bytes(), &login)
+		client.csrf = login.CSRF
+	}
+	if method == "POST" && path == "tenants" && recorder.Code == 201 {
+		var created struct {
+			ID string `json:"id"`
+		}
+		_ = json.Unmarshal(recorder.Body.Bytes(), &created)
+		client.tenant = created.ID
+	}
+	return recorder.Code, recorder.Body.Bytes()
+}
+
+// TestRealProviderSpeechPrivateReference runs the real MiniMax system-voice
+// query and one short authorized synthesis through the production handler in
+// process (isolated SQLite, no loopback listener). It is the entry for hosts
+// that restrict loopback binding; the real-binary test above remains for hosts
+// that allow it. The private file values never leave this process: the report
+// contains only structural facts, the product status and the configured fee
+// arithmetic. Provider failures stop the run; there is no billing retry.
+func TestRealProviderSpeechPrivateReference(test *testing.T) {
+	reference, missing := loadSpeechPrivateReference(test)
+	if len(missing) > 0 {
+		test.Skipf("real speech private reference not provided (missing %s); real integration stays Blocked", strings.Join(missing, ", "))
+	}
+	root := test.TempDir()
+	report := &strings.Builder{}
+	fmt.Fprintf(report, "# 真实供应商语音核验（Issue #174）\n\n- 执行时间：%s\n- 模式：真实 Go 产品处理器（进程内）+ 隔离临时 SQLite；无回环监听\n- 私有引用：单次测试进程内静默加载；不记录、不回显、不入仓\n- 费率口径：测试用字符单价 tenant=1000000 / cost=500000 微美元每百万字符；这是平台计费口径，不是供应商实收账单\n\n", time.Now().UTC().Format(time.RFC3339))
+	// Record only whether the target host resolves in this process; the host
+	// name and every credential stay out of the report.
+	resolution := "未检查"
+	if parsed, err := url.Parse(reference.Base); err == nil && parsed.Hostname() != "" {
+		if _, lookupErr := net.LookupHost(parsed.Hostname()); lookupErr != nil {
+			resolution = "失败（本测试进程 DNS/网络不可用）"
+		} else {
+			resolution = "成功"
+		}
+	}
+	fmt.Fprintf(report, "- 目标域名解析（本进程）：%s\n\n", resolution)
+	flushReport := func() {
+		if destination := os.Getenv("REALPROVIDER_SPEECH_REPORT"); destination != "" {
+			if err := os.WriteFile(destination, []byte(report.String()), 0600); err != nil {
+				test.Fatalf("speech report write failed")
+			}
+		}
+	}
+	setupFailure := func(stage, code string, status int) {
+		fmt.Fprintf(report, "## 配置/网络阶段：失败\n\n- 阶段：%s\n- 产品错误码：%s\n- HTTP 状态：%d\n- 处置：未进入合成调用，未产生供应商计费；不重试\n- 说明：`invalid_destination` 表示产品出口策略或域名解析未通过；本测试进程未记录目标地址或凭据\n\n- 总结论：实际失败，已停止\n", stage, code, status)
+		flushReport()
+		test.Fatalf("real speech verification setup failed at %s code=%s", stage, code)
+	}
+	directory, keyFile := filepath.Join(root, "data"), filepath.Join(root, "key")
+	password, err := relay.InitConsole(directory, keyFile)
+	if err != nil {
+		test.Fatalf("isolated installation failed")
+	}
+	store, err := relay.Open(directory, keyFile)
+	if err != nil {
+		test.Fatalf("isolated installation could not be opened")
+	}
+	defer store.Close()
+	handler := relay.New(store, relay.Config{Authority: "127.0.0.1:5544", Version: "real-speech-private-reference"})
+	admin := &localAdmin{handler: handler}
+	if status, _ := admin.call(test, "POST", "login", map[string]any{"account": "admin", "password": password}, "", nil); status != 200 {
+		test.Fatal("in-process admin login failed")
+	}
+	if status, body := admin.call(test, "POST", "upstreams", map[string]any{"name": "authorized MiniMax speech", "url": reference.Base, "token": reference.Token, "enabled": true, "source_kind": "provider"}, "real-speech-upstream", nil); status != 201 {
+		setupFailure("upstream_configuration", errorCodeOf(body), status)
+	}
+	if status, body := admin.call(test, "POST", "tenants", map[string]any{"name": "real speech verification"}, "real-speech-tenant", nil); status != 201 {
+		setupFailure("tenant_creation", errorCodeOf(body), status)
+	}
+	if status, body := admin.call(test, "POST", "models", map[string]any{"alias": "real-speech", "kind": "speech", "enabled": true, "candidates": []map[string]any{{"upstream_id": 1, "remote_model": reference.Model, "enabled": true, "priority": 0, "weight": 1}}}, "real-speech-model", nil); status != 201 {
+		setupFailure("model_creation", errorCodeOf(body), status)
+	}
+	if status, body := admin.call(test, "PUT", "models/real-speech/tenant-grants", map[string]any{"tenants": []string{admin.tenant}}, "real-speech-grant", nil); status != 200 {
+		setupFailure("tenant_grant", errorCodeOf(body), status)
+	}
+	if status, body := admin.call(test, "POST", "models/real-speech/prices", map[string]any{"prices": []map[string]any{{"upstream_id": 1, "cost_character_rate": realSpeechCostRate, "tenant_character_rate": realSpeechTenantRate}}}, "real-speech-prices", nil); status != 201 {
+		setupFailure("price_publication", errorCodeOf(body), status)
+	}
+	status, issued := admin.call(test, "POST", "tenants/"+admin.tenant+"/keys", map[string]any{"name": "real speech key", "application": "issue-174", "enabled": true, "models": []string{"real-speech"}}, "real-speech-key", nil)
+	if status != 201 {
+		setupFailure("key_creation", errorCodeOf(issued), status)
+	}
+	var keyPayload struct {
+		ID string `json:"id"`
+	}
+	_ = json.Unmarshal(issued, &keyPayload)
+	keyID := keyPayload.ID
+
+	passed := true
+	failureStage := ""
+
+	// One real system-voice query.
+	voicesPath := "speech/voices?tenant=" + admin.tenant + "&alias=real-speech&key=" + keyID + "&refresh=1"
+	status, voicesBody := admin.call(test, "GET", voicesPath, nil, "", nil)
+	var voices struct {
+		Voices []struct {
+			ID   string `json:"voice_id"`
+			Name string `json:"voice_name"`
+		} `json:"voices"`
+		FetchedAt string `json:"fetched_at"`
+	}
+	_ = json.Unmarshal(voicesBody, &voices)
+	if status != 200 {
+		passed, failureStage = false, "system_voice"
+		fmt.Fprintf(report, "## 系统音色：失败\n\n- 阶段：get_voice\n- 产品错误码：%s\n- 处置：停止，未进行合成调用与重试\n\n", errorCodeOf(voicesBody))
+	} else if len(voices.Voices) == 0 {
+		passed, failureStage = false, "system_voice"
+		fmt.Fprintf(report, "## 系统音色：失败\n\n- 阶段：get_voice\n- 原因：上游返回 200 但系统音色列表为空\n- 处置：停止，不注入占位音色、不进行合成调用\n\n")
+	} else {
+		voice := reference.Voice
+		if voice == "" {
+			voice = voices.Voices[0].ID
+		}
+		selectedName := ""
+		for _, item := range voices.Voices {
+			if item.ID == voice {
+				selectedName = item.Name
+			}
+		}
+		fmt.Fprintf(report, "## 系统音色：成功\n\n- 获取时间：%s\n- 返回音色数：%d\n- 选用音色：%s（名称：%s）\n\n", voices.FetchedAt, len(voices.Voices), voice, selectedName)
+
+		// One short authorized text generation. No retry, no second call.
+		text := "你好，这是模型网关的语音合成核验。"
+		status, synthesisBody := admin.call(test, "POST", "speech/syntheses?tenant="+admin.tenant, map[string]any{"alias": "real-speech", "voice_id": voice, "text": text, "speed": 1, "vol": 1, "pitch": 0}, "real-speech-synthesis", map[string]string{"X-Console-Key-ID": keyID})
+		if status != 200 {
+			passed, failureStage = false, "synthesis"
+			fmt.Fprintf(report, "## 合成：失败\n\n- 阶段：t2a_v2\n- 产品错误码：%s\n- 处置：停止，不进行额外计费重试\n\n", errorCodeOf(synthesisBody))
+		} else {
+			var result speechSynthesisJSON
+			_ = json.Unmarshal(synthesisBody, &result)
+			requestID := result.RequestID
+			fmt.Fprintf(report, "## 合成：成功\n\n- 模型：%s\n- 音色：%s\n- 响应字符用量：%s\n- 输出格式：%s\n- 音频状态：%s\n- 响应平台费用（微美元）：%s\n- 响应平台成本（微美元）：%s\n- 响应费用状态：%s\n\n", reference.Model, voice, int64Text(result.UsageCharacters), result.AudioFormat, result.AudioState, stringText(result.FeeMicroUSD), stringText(result.CostMicroUSD), result.FeeStatus)
+			// Read the same BLOB through the audio route.
+			status, audio := admin.call(test, "GET", "speech/syntheses/"+requestID+"/audio?tenant="+admin.tenant, nil, "", nil)
+			if status != 200 || len(audio) == 0 {
+				passed, failureStage = false, "audio_readback"
+				fmt.Fprintf(report, "- 音频读取：失败（status=%d）\n\n", status)
+			} else {
+				fmt.Fprintf(report, "- 音频读取：成功（%d 字节，audio/mpeg）\n\n", len(audio))
+			}
+			// The ledger detail must agree with the synthesis response on the
+			// exact character count and the charge entry amounts. The detail
+			// route does not project a top-level fee_status (only the CSV export
+			// does), so amount consistency is proven from charge_entries.
+			status, detailBody := admin.call(test, "GET", "workspace/requests/"+requestID+"?tenant="+admin.tenant, nil, "", nil)
+			var detail speechLedgerDetailJSON
+			if status != 200 || json.Unmarshal(detailBody, &detail) != nil {
+				passed, failureStage = false, "ledger_read"
+				fmt.Fprintf(report, "## 请求记录：读取失败（status=%d）\n\n", status)
+			} else {
+				evidence := speechBillingEvidenceFrom(result, detail)
+				mismatch := evidence.mismatch()
+				shapeOK := detail.State == "success" && detail.UsageUnit == "characters" && detail.VoiceID == voice && detail.AudioState == "ready" && detail.PromptTokens == nil && detail.TotalTokens == nil
+				recordOK := shapeOK && mismatch == ""
+				expectedFee, expectedCost := expectedSpeechAmountsText(result.UsageCharacters)
+				fmt.Fprintf(report, "## 请求记录\n\n- 状态：%s\n- 计量单位：%s\n- 详情顶层 fee_status：%q（详情接口不投影该字段；费用状态以合成响应与 charge_entries 为准）\n- 字符用量：响应 usage=%s / 详情 usage=%s / 详情 confirmed=%d / charge_entries 条数=%d 字符=%d\n- 费用（微美元）：响应=%s / charge_entries=%s（测试费率应为 %s）\n- 成本（微美元）：响应=%s / charge_entries=%s（测试费率应为 %s）\n- 音色：%s\n- 音频状态：%s\n- Token 字段：%s\n- 一致性：%s%s\n\n", detail.State, detail.UsageUnit, detail.FeeStatus, int64Text(result.UsageCharacters), int64Text(detail.UsageCharacters), detail.ConfirmedChars, len(detail.ChargeEntries), evidence.ChargeCharacters, stringText(result.FeeMicroUSD), int64Text(evidence.ChargeFee), expectedFee, stringText(result.CostMicroUSD), int64Text(evidence.ChargeCost), expectedCost, detail.VoiceID, detail.AudioState, tokenProjection(detail.PromptTokens, detail.TotalTokens), boolLabel(recordOK), mismatchSuffix(mismatch))
+				if !recordOK {
+					passed = false
+					if mismatch != "" {
+						failureStage = "billing_consistency"
+					} else {
+						failureStage = "ledger_consistency"
+					}
+				}
+			}
+		}
+	}
+	fmt.Fprintf(report, "- 总结论：%s\n", map[bool]string{true: "真实供应商路径成功", false: "实际失败，已停止；阶段=" + failureStage}[passed])
+	flushReport()
+	if !passed {
+		test.Fatalf("real speech verification failed at %s; report contains the desensitized reason", failureStage)
+	}
+}
+
+func errorCodeOf(body []byte) string {
+	var payload struct {
+		Error struct {
+			Code string `json:"code"`
+		} `json:"error"`
+	}
+	if json.Unmarshal(body, &payload) == nil && payload.Error.Code != "" {
+		return payload.Error.Code
+	}
+	return "unknown"
+}
+
+func tokenProjection(prompt, total *int64) string {
+	if prompt == nil && total == nil {
+		return "NULL（不适用）"
+	}
+	return "数值（token 模型）"
+}
+
+func boolLabel(value bool) string {
+	if value {
+		return "一致"
+	}
+	return "不一致"
+}
+
+// The private speech verification publishes these test-only character rates so
+// the report can state the expected platform amount next to the observed one.
+// They are the platform's billing convention for the test, not a supplier bill.
+const (
+	realSpeechTenantRate = 1000000
+	realSpeechCostRate   = 500000
+)
+
+// speechSynthesisJSON is the product synthesis response subset the AC-5
+// comparison reads. Amounts are decimal strings (micro-USD), usage is numeric.
+type speechSynthesisJSON struct {
+	RequestID           string  `json:"request_id"`
+	State               string  `json:"state"`
+	UsageUnit           string  `json:"usage_unit"`
+	UsageCharacters     *int64  `json:"usage_characters"`
+	ConfirmedCharacters int64   `json:"confirmed_characters"`
+	AudioFormat         string  `json:"audio_format"`
+	AudioState          string  `json:"audio_state"`
+	FeeMicroUSD         *string `json:"fee_micro_usd"`
+	CostMicroUSD        *string `json:"cost_micro_usd"`
+	FeeStatus           string  `json:"fee_status"`
+}
+
+type speechChargeEntryJSON struct {
+	Characters int64  `json:"characters"`
+	Fee        string `json:"fee"`
+	Cost       string `json:"cost"`
+}
+
+// speechLedgerDetailJSON is the product request-detail subset. The detail route
+// does not project a top-level fee_status; the charge entry carries the amount.
+type speechLedgerDetailJSON struct {
+	State           string                  `json:"state"`
+	UsageUnit       string                  `json:"usage_unit"`
+	UsageCharacters *int64                  `json:"usage_characters"`
+	ConfirmedChars  int64                   `json:"confirmed_characters"`
+	VoiceID         string                  `json:"voice_id"`
+	AudioState      string                  `json:"audio_state"`
+	PromptTokens    *int64                  `json:"prompt_tokens"`
+	TotalTokens     *int64                  `json:"total_tokens"`
+	FeeStatus       string                  `json:"fee_status"`
+	ChargeEntries   []speechChargeEntryJSON `json:"charge_entries"`
+}
+
+// speechBillingEvidenceFrom projects the two decoded product payloads into the
+// visible facts the comparison checks, so the field names live in one place.
+func speechBillingEvidenceFrom(result speechSynthesisJSON, detail speechLedgerDetailJSON) speechBillingEvidence {
+	evidence := speechBillingEvidence{
+		ResponseUsage:     result.UsageCharacters,
+		ResponseConfirmed: result.ConfirmedCharacters,
+		ResponseFee:       speechMicroValue(result.FeeMicroUSD),
+		ResponseCost:      speechMicroValue(result.CostMicroUSD),
+		DetailUsage:       detail.UsageCharacters,
+		DetailConfirmed:   detail.ConfirmedChars,
+		ChargeCount:       len(detail.ChargeEntries),
+	}
+	if len(detail.ChargeEntries) > 0 {
+		evidence.ChargeCharacters = detail.ChargeEntries[0].Characters
+		evidence.ChargeFee = speechMicroValue(stringPointer(detail.ChargeEntries[0].Fee))
+		evidence.ChargeCost = speechMicroValue(stringPointer(detail.ChargeEntries[0].Cost))
+	}
+	return evidence
+}
+
+// speechBillingEvidence is the subset of the real synthesis response and the
+// same Request ID's ledger detail compared for AC-5. Amounts are micro-USD.
+type speechBillingEvidence struct {
+	ResponseUsage     *int64
+	ResponseConfirmed int64
+	ResponseFee       *int64
+	ResponseCost      *int64
+	DetailUsage       *int64
+	DetailConfirmed   int64
+	ChargeCount       int
+	ChargeCharacters  int64
+	ChargeFee         *int64
+	ChargeCost        *int64
+}
+
+// mismatch returns the first numeric inconsistency between the synthesis
+// response, the ledger detail and its charge entry, or "" when they agree.
+// Messages contain only counts and amounts, never text or credentials.
+func (evidence speechBillingEvidence) mismatch() string {
+	if evidence.ResponseUsage == nil || *evidence.ResponseUsage <= 0 {
+		return "合成响应未返回可计费字符数（usage_characters 缺失或非正）"
+	}
+	characters := *evidence.ResponseUsage
+	if evidence.ResponseConfirmed != characters {
+		return fmt.Sprintf("响应 confirmed_characters %d 与 usage_characters %d 不一致", evidence.ResponseConfirmed, characters)
+	}
+	if evidence.DetailUsage == nil {
+		return "请求详情未返回 usage_characters"
+	}
+	if *evidence.DetailUsage != characters {
+		return fmt.Sprintf("响应字符数 %d 与详情 usage_characters %d 不一致", characters, *evidence.DetailUsage)
+	}
+	if evidence.DetailConfirmed != characters {
+		return fmt.Sprintf("响应字符数 %d 与详情 confirmed_characters %d 不一致", characters, evidence.DetailConfirmed)
+	}
+	if evidence.ChargeCount != 1 {
+		return fmt.Sprintf("charge_entries 数量 %d，期望 1", evidence.ChargeCount)
+	}
+	if evidence.ChargeCharacters != characters {
+		return fmt.Sprintf("响应字符数 %d 与 charge_entries.characters %d 不一致", characters, evidence.ChargeCharacters)
+	}
+	expectedFee := expectedSpeechMicro(characters, realSpeechTenantRate)
+	if evidence.ResponseFee == nil || evidence.ChargeFee == nil {
+		return "合成响应或 charge_entries 缺少 fee"
+	}
+	if *evidence.ResponseFee != *evidence.ChargeFee {
+		return fmt.Sprintf("响应 fee %d 与 charge_entries.fee %d 不一致", *evidence.ResponseFee, *evidence.ChargeFee)
+	}
+	if *evidence.ChargeFee != expectedFee {
+		return fmt.Sprintf("charge_entries.fee %d 与测试费率应计 %d 不一致", *evidence.ChargeFee, expectedFee)
+	}
+	expectedCost := expectedSpeechMicro(characters, realSpeechCostRate)
+	if evidence.ResponseCost == nil || evidence.ChargeCost == nil {
+		return "合成响应或 charge_entries 缺少 cost"
+	}
+	if *evidence.ResponseCost != *evidence.ChargeCost {
+		return fmt.Sprintf("响应 cost %d 与 charge_entries.cost %d 不一致", *evidence.ResponseCost, *evidence.ChargeCost)
+	}
+	if *evidence.ChargeCost != expectedCost {
+		return fmt.Sprintf("charge_entries.cost %d 与测试费率应计 %d 不一致", *evidence.ChargeCost, expectedCost)
+	}
+	return ""
+}
+
+// expectedSpeechMicro mirrors the product's per-million-character rounding for
+// non-negative character counts (round half up), without touching product code.
+func expectedSpeechMicro(characters, rate int64) int64 {
+	amount := new(big.Int).Mul(big.NewInt(characters), big.NewInt(rate))
+	amount.Add(amount, big.NewInt(500000))
+	amount.Div(amount, big.NewInt(1000000))
+	return amount.Int64()
+}
+
+func expectedSpeechAmountsText(characters *int64) (string, string) {
+	if characters == nil {
+		return "未知", "未知"
+	}
+	return strconv.FormatInt(expectedSpeechMicro(*characters, realSpeechTenantRate), 10), strconv.FormatInt(expectedSpeechMicro(*characters, realSpeechCostRate), 10)
+}
+
+func mismatchSuffix(mismatch string) string {
+	if mismatch == "" {
+		return ""
+	}
+	return "（原因：" + mismatch + "）"
+}
+
+func int64Text(value *int64) string {
+	if value == nil {
+		return "NULL"
+	}
+	return strconv.FormatInt(*value, 10)
+}
+
+func stringText(value *string) string {
+	if value == nil {
+		return "NULL"
+	}
+	return *value
+}
+
+func stringPointer(value string) *string {
+	return &value
+}
+
+// speechMicroValue parses a micro-USD decimal string from the detail/response
+// projection; absent or malformed values stay nil so the comparison reports a
+// missing amount instead of a false zero.
+func speechMicroValue(value *string) *int64 {
+	if value == nil {
+		return nil
+	}
+	parsed, err := strconv.ParseInt(*value, 10, 64)
+	if err != nil {
+		return nil
+	}
+	return &parsed
+}
+
+// TestSpeechBillingComparisonCatchesMismatches proves the AC-5 comparison used
+// by the real-provider run detects each mismatch class it asserts. It uses only
+// constructed JSON-shaped facts; it starts no provider call and bills nothing.
+func TestSpeechBillingComparisonCatchesMismatches(test *testing.T) {
+	characters := int64(32)
+	fee := expectedSpeechMicro(characters, realSpeechTenantRate)
+	cost := expectedSpeechMicro(characters, realSpeechCostRate)
+	if fee != 32 || cost != 16 {
+		test.Fatalf("configured rates changed unexpectedly: fee=%d cost=%d", fee, cost)
+	}
+	baseline := func() speechBillingEvidence {
+		return speechBillingEvidence{
+			ResponseUsage:     &characters,
+			ResponseConfirmed: characters,
+			ResponseFee:       &fee,
+			ResponseCost:      &cost,
+			DetailUsage:       &characters,
+			DetailConfirmed:   characters,
+			ChargeCount:       1,
+			ChargeCharacters:  characters,
+			ChargeFee:         &fee,
+			ChargeCost:        &cost,
+		}
+	}
+	if mismatch := baseline().mismatch(); mismatch != "" {
+		test.Fatalf("consistent evidence was rejected: %s", mismatch)
+	}
+	other := int64(characters - 1)
+	for _, testCase := range []struct {
+		name   string
+		mutate func(*speechBillingEvidence)
+	}{
+		{"missing response usage", func(evidence *speechBillingEvidence) { evidence.ResponseUsage = nil }},
+		{"response confirmed mismatch", func(evidence *speechBillingEvidence) { evidence.ResponseConfirmed = characters - 1 }},
+		{"detail usage mismatch", func(evidence *speechBillingEvidence) { evidence.DetailUsage = &other }},
+		{"detail confirmed mismatch", func(evidence *speechBillingEvidence) { evidence.DetailConfirmed = characters - 1 }},
+		{"missing charge entry", func(evidence *speechBillingEvidence) { evidence.ChargeCount = 0 }},
+		{"charge characters mismatch", func(evidence *speechBillingEvidence) { evidence.ChargeCharacters = characters - 1 }},
+		{"missing response fee", func(evidence *speechBillingEvidence) { evidence.ResponseFee = nil }},
+		{"response fee mismatch", func(evidence *speechBillingEvidence) { wrong := int64(1); evidence.ResponseFee = &wrong }},
+		{"charge fee not matching rate", func(evidence *speechBillingEvidence) {
+			wrong := int64(1)
+			evidence.ChargeFee = &wrong
+			evidence.ResponseFee = &wrong
+		}},
+		{"missing response cost", func(evidence *speechBillingEvidence) { evidence.ResponseCost = nil }},
+		{"charge cost mismatch", func(evidence *speechBillingEvidence) { wrong := int64(1); evidence.ChargeCost = &wrong }},
+	} {
+		test.Run(testCase.name, func(test *testing.T) {
+			evidence := baseline()
+			testCase.mutate(&evidence)
+			if mismatch := evidence.mismatch(); mismatch == "" {
+				test.Fatal("mismatch was not detected")
+			}
+		})
+	}
+}
+
+// TestSpeechBillingComparisonReadsProductFields decodes product-shaped JSON
+// payloads through the same structs the real run uses: a consistent pair passes,
+// and a detail whose only difference is the confirmed character count is
+// rejected. It makes no provider call.
+func TestSpeechBillingComparisonReadsProductFields(test *testing.T) {
+	synthesis := []byte(`{"request_id":"req-controlled","state":"success","usage_unit":"characters","usage_characters":32,"confirmed_characters":32,"audio_format":"mp3","audio_state":"ready","fee_micro_usd":"32","cost_micro_usd":"16","fee_status":"confirmed"}`)
+	detail := []byte(`{"state":"success","usage_unit":"characters","usage_characters":32,"confirmed_characters":32,"voice_id":"voice-1","audio_state":"ready","prompt_tokens":null,"total_tokens":null,"charge_entries":[{"characters":32,"fee":"32","cost":"16","reason":"speech"}]}`)
+	var result speechSynthesisJSON
+	var record speechLedgerDetailJSON
+	if err := json.Unmarshal(synthesis, &result); err != nil {
+		test.Fatalf("synthesis payload: %v", err)
+	}
+	if err := json.Unmarshal(detail, &record); err != nil {
+		test.Fatalf("detail payload: %v", err)
+	}
+	if mismatch := speechBillingEvidenceFrom(result, record).mismatch(); mismatch != "" {
+		test.Fatalf("product-shaped consistent payload rejected: %s", mismatch)
+	}
+	record.ConfirmedChars = 31
+	if mismatch := speechBillingEvidenceFrom(result, record).mismatch(); mismatch == "" {
+		test.Fatal("product-shaped inconsistent confirmed count was accepted")
+	}
 }

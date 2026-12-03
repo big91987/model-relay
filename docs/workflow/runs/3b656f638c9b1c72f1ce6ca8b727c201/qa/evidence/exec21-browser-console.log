@@ -1,0 +1,30 @@
+BROWSER_PHASE name=console state=start utc=2026-12-03T01:14:33.622376Z
+BROWSER_CONSOLE_SETUP width=1280 schema=8 sqlite=custom serve=in-process-production-handler policy=controlled-loopback video_poll=1s
+{"suite":"console-editor-interruption","width":1280,"result":"passed","controlled_get_hold":true,"new_editor_save_enabled":true,"service_posts":1,"canceled_editor_posts":0}
+{"suite":"console-faults","width":1280,"result":"passed","cases":[{"case":"issuance-lost-response","mutations":1,"reads":3,"committed_status":201,"read_statuses":[503,404,200],"secret_replayed":false,"result":"passed"},{"case":"rotation-lost-response","mutations":1,"reads":3,"committed_status":200,"read_statuses":[503,404,200],"secret_replayed":false,"stacked_transition_status":409,"result":"passed"},{"case":"double-normal","proxy_posts":1,"admissions":1,"attempts":1,"actual_upstream_dispatches":1,"input_tokens":3,"output_tokens":4,"result":"passed"},{"case":"double-sse","proxy_posts":1,"admissions":1,"attempts":1,"actual_upstream_dispatches":1,"input_tokens":3,"output_tokens":4,"result":"passed"}]}
+{"suite":"console-theme","width":1280,"result":"passed"}
+{"suite":"console-real-go-ui","width":1280,"result":"passed","provider":"controlled_http_not_supplier"}
+BROWSER_CONSOLE width=1280 result=passed provider=controlled_http_not_supplier
+BROWSER_CONSOLE_SETUP width=1440 schema=8 sqlite=custom serve=in-process-production-handler policy=controlled-loopback video_poll=1s
+{"suite":"console-editor-interruption","width":1440,"result":"passed","controlled_get_hold":true,"new_editor_save_enabled":true,"service_posts":1,"canceled_editor_posts":0}
+{"suite":"console-faults","width":1440,"result":"passed"}
+{"suite":"console-theme","width":1440,"result":"passed"}
+{"suite":"console-real-go-ui","width":1440,"result":"passed","provider":"controlled_http_not_supplier"}
+BROWSER_CONSOLE width=1440 result=passed provider=controlled_http_not_supplier
+BROWSER_CONSOLE_SETUP width=390 schema=8 sqlite=custom serve=in-process-production-handler policy=controlled-loopback video_poll=1s
+{"suite":"console-editor-interruption","width":390,"result":"passed","controlled_get_hold":true,"new_editor_save_enabled":true,"service_posts":1,"canceled_editor_posts":0}
+{"suite":"console-faults","width":390,"result":"passed"}
+{"suite":"console-theme","width":390,"result":"passed"}
+{"suite":"console-real-go-ui","width":390,"result":"passed","provider":"controlled_http_not_supplier"}
+BROWSER_CONSOLE width=390 result=passed provider=controlled_http_not_supplier
+BROWSER_PHASE name=console state=end utc=2026-12-03T01:16:31.037127Z elapsed_ms=117414 ok=true
+
+# QA 说明（不是原始输出的替代）：
+# - 项目浏览器工具 `run`（scope=default，1280/1440/390 三视口）在真实 Go 生产处理器 +
+#   显式受控上游上执行；`provider=controlled_http_not_supplier` 表示受控协议夹具，不是供应商联调。
+# - `console-real-go-ui` 内含 speech 阶段（tests/browser/console.mjs）：建 speech 模型 / 授权 /
+#   字符定价 / Key 授权、服务端系统音色与 fetched_at、16/10000 码点计数、生成、
+#   Request ID、`<audio>` 同源 src、字符 16、费用 0.000016 USD、MP3 下载文件名、
+#   调用日志同 Request ID 详情字符/费用/成本一致（diagnostics.speech_ledger_fee_match）、
+#   受控音色空列表→鉴权拒绝→重试成功（diagnostics.speech_voice_recovery）、
+#   上游拒绝文案且不出现播放器。任一断言失败会使该 suite 失败；本轮三视口均 passed。

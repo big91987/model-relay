@@ -53,6 +53,7 @@ func TestChangeSelectionFixtures(test *testing.T) {
 		{"react_docs", []changedFile{{Path: "tests/README.md", Status: "A"}}, "ok", []string{"core"}, 0},
 		{"relay_backup", []changedFile{{Path: "internal/relay/backup.go", Status: "M"}}, "ok", []string{"core", "go-relay-backup"}, 1},
 		{"relay_import_tests", []changedFile{{Path: "internal/relay/model_import_test.go", Status: "M"}}, "ok", []string{"core", "go-relay-model-import"}, 1},
+		{"realprovider_harness", []changedFile{{Path: "tests/realprovider/realprovider_test.go", Status: "M"}}, "ok", []string{"core", "go-tests-realprovider"}, 1},
 		{"relay_reports", []changedFile{
 			{Path: "internal/relay/console_reports.go", Status: "M"},
 			{Path: "internal/relay/console_request_id_query_test.go", Status: "A"},
@@ -871,5 +872,128 @@ func TestChangeEndToEnd(test *testing.T) {
 			}
 			test.Logf("verify-change %s receipt groups=%v elapsed=%s", fixture.name, fixture.groups, time.Since(started))
 		})
+	}
+}
+
+func TestChangePostGroupContract(test *testing.T) {
+	rules := loadProjectChangeRules(test)
+	post := rules.Groups["real-speech-private"]
+	if post.Post == nil || post.Post.RequiresEnv != "REALPROVIDER_SPEECH_ENV_FILE" || post.Post.ReportName != "real-speech.md" {
+		test.Fatalf("project post group contract drifted: %+v", post.Post)
+	}
+	// Post groups never join ordinary rule selection.
+	for _, file := range []changedFile{{Path: "tests/realprovider/realprovider_test.go", Status: "M"}, {Path: "internal/relay/speech_api.go", Status: "M"}} {
+		selection := selectChangeGroups(rules, []changedFile{file})
+		for _, group := range selection.Groups {
+			if group.ID == "real-speech-private" {
+				test.Fatalf("post group selected by rule for %s", file.Path)
+			}
+		}
+	}
+
+	broken := func(mutate func(*changeRulesFile)) error {
+		copy := &changeRulesFile{Version: 1, Groups: map[string]changeGroup{
+			"core": {Commands: [][]string{{"make", "vet"}}, BudgetMilliseconds: 1},
+			"post": {Commands: [][]string{{"true"}}, BudgetMilliseconds: 1, Post: &changePost{RequiresEnv: "PRIVATE_CONFIG", ReportName: "report.md"}},
+		}, Rules: []changeRule{{ID: "docs", Match: []string{"docs/**"}, Groups: []string{"core"}}}, Fallback: changeFallback{Groups: []string{"core"}, Reason: "widen"}}
+		mutate(copy)
+		return validateChangeRules(copy)
+	}
+	if err := broken(func(*changeRulesFile) {}); err != nil {
+		test.Fatal("valid post group rejected", err)
+	}
+	for name, mutate := range map[string]func(*changeRulesFile){
+		"selected_by_rule": func(r *changeRulesFile) { r.Rules[0].Groups = []string{"post"} },
+		"selected_by_fallback": func(r *changeRulesFile) {
+			r.Fallback.Groups = []string{"post"}
+		},
+		"missing_requires_env": func(r *changeRulesFile) {
+			group := r.Groups["post"]
+			group.Post = &changePost{}
+			r.Groups["post"] = group
+		},
+		"report_path": func(r *changeRulesFile) {
+			group := r.Groups["post"]
+			group.Post = &changePost{RequiresEnv: "PRIVATE_CONFIG", ReportName: "../report.md"}
+			r.Groups["post"] = group
+		},
+	} {
+		if err := broken(mutate); err == nil {
+			test.Fatalf("broken post group %s accepted", name)
+		}
+	}
+}
+
+func TestChangePostConfigResolution(test *testing.T) {
+	root := test.TempDir()
+	test.Setenv("REALPROVIDER_SPEECH_ENV_FILE", "")
+	if path, source, explicit := changePostConfig(root, "REALPROVIDER_SPEECH_ENV_FILE"); path != "" || source != "" || explicit {
+		test.Fatalf("absent config must stay not_run: %q %q %t", path, source, explicit)
+	}
+	private := filepath.Join(root, filepath.FromSlash(defaultRealSpeechConfig))
+	if err := os.MkdirAll(filepath.Dir(private), 0700); err != nil {
+		test.Fatal(err)
+	}
+	if err := os.WriteFile(private, []byte("PRIVATE=1\n"), 0600); err != nil {
+		test.Fatal(err)
+	}
+	if path, source, explicit := changePostConfig(root, "REALPROVIDER_SPEECH_ENV_FILE"); path != private || source != "workspace" || explicit {
+		test.Fatalf("workspace config resolution: %q %q %t", path, source, explicit)
+	}
+	explicitPath := filepath.Join(root, "explicit.env")
+	if err := os.WriteFile(explicitPath, []byte("PRIVATE=1\n"), 0600); err != nil {
+		test.Fatal(err)
+	}
+	test.Setenv("REALPROVIDER_SPEECH_ENV_FILE", "explicit.env")
+	if path, source, explicit := changePostConfig(root, "REALPROVIDER_SPEECH_ENV_FILE"); path != explicitPath || source != "env" || !explicit {
+		test.Fatalf("explicit config resolution: %q %q %t", path, source, explicit)
+	}
+}
+
+func TestChangePostEnvReplacesPrivateVariables(test *testing.T) {
+	environment := changePostEnv([]string{"PATH=/bin", "REALPROVIDER_SPEECH_ENV_FILE=/old", "REALPROVIDER_SPEECH_REPORT=/old-report"}, changePost{RequiresEnv: "REALPROVIDER_SPEECH_ENV_FILE", ReportEnv: "REALPROVIDER_SPEECH_REPORT"}, "/private/config", "/receipt/real-speech.md")
+	joined := strings.Join(environment, "\n")
+	if strings.Count(joined, "REALPROVIDER_SPEECH_ENV_FILE=") != 1 || !strings.Contains(joined, "REALPROVIDER_SPEECH_ENV_FILE=/private/config") || !strings.Contains(joined, "REALPROVIDER_SPEECH_REPORT=/receipt/real-speech.md") || strings.Contains(joined, "/old") {
+		test.Fatalf("post environment not replaced: %v", environment)
+	}
+}
+
+func TestChangePostGroupExecutionGate(test *testing.T) {
+	source, temporary, output := test.TempDir(), test.TempDir(), test.TempDir()
+	private := filepath.Join(source, filepath.FromSlash(defaultRealSpeechConfig))
+	if err := os.MkdirAll(filepath.Dir(private), 0700); err != nil {
+		test.Fatal(err)
+	}
+	if err := os.WriteFile(private, []byte("PRIVATE=1\n"), 0600); err != nil {
+		test.Fatal(err)
+	}
+	rules := &changeRulesFile{Version: 1, Groups: map[string]changeGroup{
+		"core":                {Commands: [][]string{{"true"}}, BudgetMilliseconds: 1},
+		"real-speech-private": {Commands: [][]string{{"sh", "-c", "test -f \"$REALPROVIDER_SPEECH_ENV_FILE\" && printf '# 脱敏报告\\n' > \"$REALPROVIDER_SPEECH_REPORT\""}}, BudgetMilliseconds: 60000, Post: &changePost{RequiresEnv: "REALPROVIDER_SPEECH_ENV_FILE", ReportEnv: "REALPROVIDER_SPEECH_REPORT", ReportName: "real-speech.md"}},
+	}, Rules: []changeRule{{ID: "docs", Match: []string{"docs/**"}, Groups: []string{"core"}}}, Fallback: changeFallback{Groups: []string{"core"}, Reason: "widen"}}
+	state := &receipt{}
+	failures := []string{}
+	value := runChangePostGroups(context.Background(), source, temporary, output, rules, []string{"PATH=/usr/bin:/bin"}, io.Discard, state, &failures)
+	if value == nil || value.Status != "ran" || value.Exit != 0 || value.ConfigSource != "workspace" || value.Report != "real-speech.md" || len(failures) != 0 {
+		test.Fatalf("post group did not run after controlled success: %+v failures=%v", value, failures)
+	}
+	if data, err := os.ReadFile(filepath.Join(output, "real-speech.md")); err != nil || !strings.Contains(string(data), "脱敏报告") {
+		test.Fatalf("report not written: %v", err)
+	}
+
+	// A controlled failure suppresses the real run entirely (no billing).
+	failures = []string{"core: controlled"}
+	value = runChangePostGroups(context.Background(), source, temporary, output, rules, []string{"PATH=/usr/bin:/bin"}, io.Discard, &receipt{}, &failures)
+	if value == nil || value.Status != "not_run" || value.Reason != "controlled_regression_failed" || len(failures) != 1 {
+		test.Fatalf("post group must not run after a controlled failure: %+v failures=%v", value, failures)
+	}
+
+	// No private configuration stays an explicit Not Run on ordinary CI.
+	other := test.TempDir()
+	state = &receipt{}
+	failures = []string{}
+	value = runChangePostGroups(context.Background(), other, temporary, output, rules, []string{"PATH=/usr/bin:/bin"}, io.Discard, state, &failures)
+	if value == nil || value.Status != "not_run" || value.Reason != "private_config_absent" || len(failures) != 0 {
+		test.Fatalf("absent private configuration must be Not Run: %+v failures=%v", value, failures)
 	}
 }

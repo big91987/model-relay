@@ -29,6 +29,12 @@ type Config struct {
 	// controlled verification harness sets it, production serve keeps the
 	// official-recommendation default.
 	VideoPollInterval time.Duration
+	// SpeechRetention is how long a generated audio BLOB is kept. Zero means
+	// the 24-hour product default; serve injects --speech-retention.
+	SpeechRetention time.Duration
+	// SpeechCleanupInterval overrides the retention worker cadence. Zero means
+	// the worker's product default, resolved by the worker component only.
+	SpeechCleanupInterval time.Duration
 }
 type session struct {
 	CSRF   string
@@ -60,6 +66,11 @@ type Server struct {
 	// tests run the same loop at test speed; zero means callers drive
 	// pollVideoTasks directly without any goroutine.
 	videoPolls videoPollWorker
+	// speech owns all of the speech capability's mutable runtime state as one
+	// dedicated component (retention loop and system-voice cache), mirroring
+	// videoPolls. Server does not gain loose speech fields (architecture
+	// review: state_ownership).
+	speech speechRuntime
 }
 
 func New(store *Store, config Config) *Server {
@@ -81,8 +92,11 @@ func New(store *Store, config Config) *Server {
 	if config.Cooldown == 0 {
 		config.Cooldown = 30 * time.Second
 	}
+	if config.SpeechRetention == 0 {
+		config.SpeechRetention = speechRetentionDefault
+	}
 	transport := &http.Transport{Proxy: nil, DialContext: config.Policy.Dial, DisableKeepAlives: true, ForceAttemptHTTP2: false, TLSHandshakeTimeout: 5 * time.Second, ResponseHeaderTimeout: config.HeaderTimeout}
-	return &Server{Store: store, Config: config, latency: make(map[string]*latencyPool), sessions: make(map[string]session), routing: make(map[string]*routeRuntime), health: make(map[string]*routeHealth), checking: make(map[int64]bool), passwordSlots: make(chan struct{}, 2), client: &http.Client{Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}, videoPolls: videoPollWorker{interval: config.VideoPollInterval}}
+	return &Server{Store: store, Config: config, latency: make(map[string]*latencyPool), sessions: make(map[string]session), routing: make(map[string]*routeRuntime), health: make(map[string]*routeHealth), checking: make(map[int64]bool), passwordSlots: make(chan struct{}, 2), client: &http.Client{Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}, videoPolls: videoPollWorker{interval: config.VideoPollInterval}, speech: speechRuntime{retention: speechRetentionWorker{interval: config.SpeechCleanupInterval}}}
 }
 func reply(writer http.ResponseWriter, status int, value any) {
 	writer.Header().Set("Content-Type", "application/json")
@@ -251,6 +265,11 @@ func (server *Server) admin(writer http.ResponseWriter, request *http.Request) {
 		// admission transaction; it must be dispatched before the console
 		// handlers and must not hold server.mu.
 		if server.playgroundAPI(writer, request, current) {
+			return
+		}
+		// The speech surface runs its own short transactions and a
+		// second-scale provider call; it must never take server.mu.
+		if server.speechAPI(writer, request, current) {
 			return
 		}
 		if server.identityAPI(writer, request, current) || server.consoleAPI(writer, request, current) {

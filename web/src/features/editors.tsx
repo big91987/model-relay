@@ -1,4 +1,5 @@
-import type { ConsoleContextValue, EditorConfig, FieldSpec } from '../shared/context';
+import { useState } from 'react';
+import { useConsole, type ConsoleContextValue, type EditorConfig, type FieldSpec } from '../shared/context';
 import { isStale } from '../shared/errors';
 import { money, list, enumLabel } from '../shared/format';
 import { ActionButton, LimitSummary } from '../shared/ui';
@@ -53,9 +54,10 @@ export async function modelEditor(c: ConsoleContextValue, model?: any): Promise<
           { value: 'chat', label: '对话（chat）' },
           { value: 'embeddings', label: '文本向量（embeddings）' },
           { value: 'video', label: '视频生成（video）' },
+          { value: 'speech', label: '语音合成（speech）' },
         ],
         value: model?.kind ?? 'chat',
-        help: 'chat/embeddings 经网关端点调用；video 仅在视频任务页经管理 API 提交，网关调用会被能力错配拒绝。',
+        help: 'chat/embeddings 经网关端点调用；video 仅在视频任务页、speech 仅在语音合成页经管理 API 提交，网关调用会被能力错配拒绝。',
       },
       {
         name: 'routing_strategy',
@@ -160,51 +162,75 @@ export async function priceEditor(c: ConsoleContextValue, alias: string): Promis
   const models = await c.collection('models');
   const model = models.find(value => value.alias === alias);
   if (!model) throw new Error('模型已不存在');
+  const speech = model.kind === 'speech';
   const fields: FieldSpec[] = model.candidates.length === 1
     ? [
         { name: 'upstream', label: '服务ID', type: 'number', min: 1, required: true, value: model.candidates[0].upstream_id },
-        ...['cost_input_rate', 'cost_output_rate'].map((name, index) => ({
-          name,
-          label: `${['供应商输入成本', '供应商输出成本'][index]}（微美元 / 百万Token）`,
-          type: 'number',
-          min: 0,
-          required: true,
-        })),
+        ...(speech
+          ? [
+              { name: 'cost_character_rate', label: '供应商成本（微美元 / 百万字符）', type: 'number', min: 0, required: true },
+              { name: 'tenant_character_rate', label: '租户价格（微美元 / 百万字符）', type: 'number', min: 0, required: true },
+            ]
+          : ['cost_input_rate', 'cost_output_rate'].map((name, index) => ({
+              name,
+              label: `${['供应商输入成本', '供应商输出成本'][index]}（微美元 / 百万Token）`,
+              type: 'number' as const,
+              min: 0,
+              required: true,
+            }))),
       ]
     : [
         {
           name: 'costs',
-          label: '各候选独立成本（每行 服务ID,输入费率,输出费率）',
+          label: speech ? '各候选独立成本（每行 服务ID,字符成本）' : '各候选独立成本（每行 服务ID,输入费率,输出费率）',
           type: 'textarea',
           required: true,
-          value: model.candidates.map((value: any) => `${value.upstream_id},0,0`).join('\n'),
+          value: model.candidates.map((value: any) => speech ? `${value.upstream_id},0` : `${value.upstream_id},0,0`).join('\n'),
           help: '必须覆盖全部候选；不会套用其他候选的供应商成本。',
         },
       ];
-  fields.push(
-    ...['tenant_input_rate', 'tenant_output_rate'].map((name, index) => ({
-      name,
-      label: `${['租户输入价格', '租户输出价格'][index]}（微美元 / 百万Token）`,
-      type: 'number',
-      min: 0,
-      required: true,
-    })),
-    { name: 'effective', label: 'UTC生效时间（空为当前时间）' },
-  );
+  if (speech) {
+    if (model.candidates.length !== 1) {
+      fields.push({ name: 'tenant_character_rate', label: '租户价格（微美元 / 百万字符，全部候选一致）', type: 'number', min: 0, required: true });
+    }
+  } else {
+    fields.push(
+      ...['tenant_input_rate', 'tenant_output_rate'].map((name, index) => ({
+        name,
+        label: `${['租户输入价格', '租户输出价格'][index]}（微美元 / 百万Token）`,
+        type: 'number' as const,
+        min: 0,
+        required: true,
+      })),
+    );
+  }
+  fields.push({ name: 'effective', label: 'UTC生效时间（空为当前时间）' });
   c.edit({
-    title: `发布测试价格 · ${alias}`,
+    title: `发布测试价格 · ${alias}${speech ? '（字符计费）' : ''}`,
     fields,
     submit: (values, operation) => {
-      const costs = model.candidates.length === 1
-        ? [[values.upstream, values.cost_input_rate, values.cost_output_rate]]
-        : String(values.costs).split('\n').filter(Boolean).map(line => line.split(','));
-      const prices = costs.map((parts: any[]) => ({
-        upstream_id: Number(parts[0]),
-        cost_input_rate: Number(parts[1]),
-        cost_output_rate: Number(parts[2]),
-        tenant_input_rate: Number(values.tenant_input_rate),
-        tenant_output_rate: Number(values.tenant_output_rate),
-      }));
+      let prices: any[];
+      if (speech) {
+        const costs = model.candidates.length === 1
+          ? [[values.upstream, values.cost_character_rate]]
+          : String(values.costs).split('\n').filter(Boolean).map(line => line.split(','));
+        prices = costs.map((parts: any[]) => ({
+          upstream_id: Number(parts[0]),
+          cost_character_rate: Number(parts[1]),
+          tenant_character_rate: Number(values.tenant_character_rate),
+        }));
+      } else {
+        const costs = model.candidates.length === 1
+          ? [[values.upstream, values.cost_input_rate, values.cost_output_rate]]
+          : String(values.costs).split('\n').filter(Boolean).map(line => line.split(','));
+        prices = costs.map((parts: any[]) => ({
+          upstream_id: Number(parts[0]),
+          cost_input_rate: Number(parts[1]),
+          cost_output_rate: Number(parts[2]),
+          tenant_input_rate: Number(values.tenant_input_rate),
+          tenant_output_rate: Number(values.tenant_output_rate),
+        }));
+      }
       return c.api.request(`models/${encodeURIComponent(alias)}/prices`, 'POST', { effective_at: values.effective, prices }, operation);
     },
   });
@@ -285,6 +311,7 @@ export function limitsEditor(c: ConsoleContextValue, path: string, current: any)
 export async function requestDetail(c: ConsoleContextValue, id: string): Promise<void> {
   const value = await c.api.request(c.scoped(`workspace/requests/${encodeURIComponent(id)}`));
   const actions = [];
+  const speech = value.usage_unit === 'characters';
   if (c.user.platform && (((value.legacy_pending ?? 0) > 0) || value.price_snapshots?.some((price: any) => price.price_id === 'legacy_unpriced'))) {
     actions.push({
       label: '核对历史价格与用量',
@@ -308,7 +335,35 @@ export async function requestDetail(c: ConsoleContextValue, id: string): Promise
       },
     });
   }
-  if (c.user.platform) {
+  if (c.user.platform && speech) {
+    // A speech success with unknown provider characters stays pending; the
+    // platform records the authoritative count, which writes the charge entry
+    // and releases the hold. Token reconciliation does not apply (no attempts).
+    if (value.state === 'success' && (value.usage_characters === null || value.usage_characters === undefined)) {
+      actions.push({
+        label: '补录字符用量',
+        onClick: () => {
+          c.closeDetail();
+          c.edit({
+            title: '补录语音字符用量（不改写音频或请求）',
+            fields: [
+              { name: 'characters', label: '权威字符数', type: 'number', min: 0, required: true },
+              { name: 'reason', label: '原因', required: true },
+              { name: 'evidence', label: '可追溯证据引用', required: true },
+            ],
+            submit: (fields, operation) =>
+              c.api.request(`speech/syntheses/${encodeURIComponent(id)}/reconciliation`, 'POST', {
+                characters: Number(fields.characters),
+                reason: fields.reason,
+                evidence: fields.evidence,
+                expected_revision: 0,
+              }, operation),
+          });
+        },
+      });
+    }
+  }
+  if (c.user.platform && !speech) {
     actions.push({
       label: '核对尝试用量',
       onClick: () => {
@@ -344,9 +399,40 @@ export async function requestDetail(c: ConsoleContextValue, id: string): Promise
 }
 
 function RequestSummary({ value, onRecords }: { value: any; onRecords: () => void }) {
+  const c = useConsole();
+  const speech = value.usage_unit === 'characters';
+  const [downloadName, setDownloadName] = useState('');
+  const download = async () => {
+    try {
+      const blob = await c.api.download(c.scoped(`speech/syntheses/${encodeURIComponent(value.id)}/audio?download=1`));
+      const address = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = address;
+      anchor.download = `${value.voice_id || 'speech'}-${String(value.id).slice(0, 8)}.mp3`;
+      anchor.click();
+      window.setTimeout(() => URL.revokeObjectURL(address), 1000);
+      setDownloadName(anchor.download);
+    } catch (error) {
+      c.notice(error instanceof Error ? error.message : String(error));
+    }
+  };
   return (
     <div>
       <LimitSummary report={value} />
+      {speech ? (
+        <div className="speech-detail">
+          {value.audio_state === 'ready' ? (
+            <>
+              {/* 同源相对路径、会话 Cookie 鉴权；试听与下载读取同一 BLOB。 */}
+              <audio controls preload="none" src={c.api.url(c.scoped(`speech/syntheses/${encodeURIComponent(value.id)}/audio`))} data-speech-detail-audio />
+              <button type="button" onClick={() => void download()}>下载 MP3</button>
+              {downloadName ? <small>{`已下载 ${downloadName}`}</small> : null}
+            </>
+          ) : (
+            <div className="error">{value.audio_state === 'expired' ? '音频已过期，请重新生成；请求与费用记录保留。' : '本次请求没有音频。'}</div>
+          )}
+        </div>
+      ) : null}
       <ActionButton label="在当前范围查看日志" onClick={onRecords} />
     </div>
   );

@@ -1,0 +1,25 @@
+=== RUN   TestConsoleMigrationConservation
+=== RUN   TestConsoleMigrationConservation/schema1
+=== RUN   TestConsoleMigrationConservation/schema2
+--- PASS: TestConsoleMigrationConservation (0.52s)
+    --- PASS: TestConsoleMigrationConservation/schema1 (0.06s)
+    --- PASS: TestConsoleMigrationConservation/schema2 (0.47s)
+=== RUN   TestLockIsBoundToTheDatabaseFile
+--- PASS: TestLockIsBoundToTheDatabaseFile (0.30s)
+=== RUN   TestInstallationRecovery
+=== PAUSE TestInstallationRecovery
+=== RUN   TestExplicitUpgradeConservation
+=== RUN   TestExplicitUpgradeConservation/mapped
+=== RUN   TestExplicitUpgradeConservation/orphan
+--- PASS: TestExplicitUpgradeConservation (0.04s)
+    --- PASS: TestExplicitUpgradeConservation/mapped (0.02s)
+    --- PASS: TestExplicitUpgradeConservation/orphan (0.02s)
+=== RUN   TestVideoSchemaSixMigrationConservesData
+=== PAUSE TestVideoSchemaSixMigrationConservesData
+=== CONT  TestInstallationRecovery
+=== CONT  TestVideoSchemaSixMigrationConservesData
+--- PASS: TestVideoSchemaSixMigrationConservesData (0.20s)
+--- PASS: TestInstallationRecovery (0.56s)
+PASS
+ok  	model-relay/internal/relay	1.872s
+EXIT=0

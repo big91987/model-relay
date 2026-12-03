@@ -32,6 +32,7 @@ func run(args []string) error {
 	output := flags.String("output", "", "backup output")
 	passwordStdin := flags.Bool("password-stdin", false, "read replacement password from standard input")
 	privateAuthorities := flags.String("private-upstream-authorities", "", "explicit comma-separated private upstream host:port allowlist; never loopback or metadata")
+	speechRetention := flags.Duration("speech-retention", 24*time.Hour, "audio retention window for generated speech (must be positive)")
 	if err := flags.Parse(args[1:]); err != nil {
 		return err
 	}
@@ -59,7 +60,7 @@ func run(args []string) error {
 		if len(args) != 1 {
 			return errors.New("deployment-contract accepts no flags")
 		}
-		return json.NewEncoder(os.Stdout).Encode(map[string]any{"contract_version": 1, "binary_version": buildVersion, "storage": map[string]any{"sqlite_path": true, "init_schema": 7, "serve_schemas": []int{7}, "upgrade_from": []int{1, 2, 3, 4, 5, 6}, "explicit_upgrade": true, "backup_schemas": []int{1, 2, 3, 4, 5, 6, 7}, "restore_schemas": []int{1, 2, 3, 4, 5, 6, 7}}})
+		return json.NewEncoder(os.Stdout).Encode(map[string]any{"contract_version": 1, "binary_version": buildVersion, "storage": map[string]any{"sqlite_path": true, "init_schema": 8, "serve_schemas": []int{8}, "upgrade_from": []int{1, 2, 3, 4, 5, 6, 7}, "explicit_upgrade": true, "backup_schemas": []int{1, 2, 3, 4, 5, 6, 7, 8}, "restore_schemas": []int{1, 2, 3, 4, 5, 6, 7, 8}}})
 	case "upgrade":
 		location, err := resolve()
 		if err != nil {
@@ -145,7 +146,7 @@ func run(args []string) error {
 			return err
 		}
 		defer store.Close()
-		if store.Schema != 7 {
+		if store.Schema != 8 {
 			return errors.New("explicit upgrade --data-dir --key-file --output required for this binary")
 		}
 		listener, err := net.Listen("tcp", *listen)
@@ -155,7 +156,10 @@ func run(args []string) error {
 		defer listener.Close()
 		root, cancel := context.WithCancel(context.Background())
 		defer cancel()
-		relayServer := relay.New(store, relay.Config{Authority: listener.Addr().String(), Version: buildVersion, Policy: relay.Policy{PrivateAuthorities: private}})
+		if *speechRetention <= 0 {
+			return errors.New("speech retention must be positive")
+		}
+		relayServer := relay.New(store, relay.Config{Authority: listener.Addr().String(), Version: buildVersion, Policy: relay.Policy{PrivateAuthorities: private}, SpeechRetention: *speechRetention})
 		server := &http.Server{Handler: relayServer, ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 32 * 1024, BaseContext: func(net.Listener) context.Context { return root }}
 		// The stop is a defer at the exact start site, so every return path —
 		// including a serve error — unwinds the worker before the deferred
@@ -164,6 +168,8 @@ func run(args []string) error {
 		// this one call is the complete teardown.
 		relayServer.StartVideoWorker(root)
 		defer relayServer.StopVideoWorker()
+		relayServer.StartSpeechRetention(root)
+		defer relayServer.StopSpeechRetention()
 		signals, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 		defer stop()
 		done := make(chan struct{})

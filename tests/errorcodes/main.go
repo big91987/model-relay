@@ -37,11 +37,17 @@ var codeArguments = map[string]int{
 // this way are forwarded through dynamic variables, so the call sites cannot
 // expose them as literals.
 var returnCodeIndex = map[string]int{
-	"validateRequest": 3, // (map, alias, stream, code)
-	"classify":        2, // (status, state, code)
-	"admit":           0, // (code, status, id)
-	"beginAttempt":    2, // (candidate, attempt, code)
-	"authorizeModel":  1, // (allowed, code)
+	"validateRequest":           3, // (map, alias, stream, code)
+	"classify":                  2, // (status, state, code)
+	"admit":                     0, // (code, status, id)
+	"beginAttempt":              2, // (candidate, attempt, code)
+	"authorizeModel":            1, // (allowed, code)
+	"validateSpeechInput":       0, // (code, text)
+	"admitCharacterReservation": 0, // (code, status)
+	"admitReservation":          0, // (code, status)
+	"speechProviderCode":        0, // code
+	"speechHTTPCode":            0, // code
+	"reconcileSpeechSynthesis":  1, // (projection, code, status)
 }
 
 // ignored lists literals that the AST shape cannot distinguish from product

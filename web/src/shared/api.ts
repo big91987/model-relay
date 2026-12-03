@@ -19,6 +19,17 @@ export type ReportDownload =
   | { kind: 'file'; blob: Blob }
   | { kind: 'empty' };
 
+// RequestOptions carries caller-selected identifiers the shared transport turns
+// into declared protocol headers. The header names are owned here so features
+// never encode transport details themselves.
+export interface RequestOptions {
+  // keyID is the public gateway key identifier the caller selected (never the
+  // secret). It becomes the X-Console-Key-ID header.
+  keyID?: string;
+}
+
+const consoleKeyIDHeader = 'X-Console-Key-ID';
+
 // ApiClient is the only transport for management reads and writes. It pins
 // every request to the epoch and user that started it so a late response can
 // never overwrite a newer scope.
@@ -53,6 +64,13 @@ export class ApiClient {
     this.controllers.delete(controller);
   }
 
+  // url resolves a logical management path to the same-origin URL an element
+  // attribute needs (for example an <audio src>). Features pass the path they
+  // already own; the /admin/api prefix stays a shared transport detail.
+  url(path: string): string {
+    return '/admin/api/' + path;
+  }
+
   private async requestRaw(path: string, init: RequestInit): Promise<Response> {
     const controller = new AbortController();
     this.track(controller);
@@ -65,10 +83,15 @@ export class ApiClient {
     }
   }
 
-  async request(path: string, method: string = 'GET', body?: unknown, operation?: string): Promise<any> {
+  // request is the single management transport. A caller-selected key
+  // identifier is passed through the typed options; the transport owns the
+  // header name, so features never encode a protocol header. Secrets never
+  // travel through this channel.
+  async request(path: string, method: string = 'GET', body?: unknown, operation?: string, options: RequestOptions = {}): Promise<any> {
     const epoch = this.epoch;
     const user = this.scope.user();
     const headers: Record<string, string> = { 'Content-Type': 'application/json', 'X-CSRF-Token': this.scope.csrf() };
+    if (options.keyID) headers[consoleKeyIDHeader] = options.keyID;
     if (operation) headers['Idempotency-Key'] = operation;
     const response = await this.requestRaw(path, {
       method,

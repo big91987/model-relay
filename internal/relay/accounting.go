@@ -42,10 +42,21 @@ type PriceSnapshot struct {
 	FeeOut   int64  `json:"tenant_output_rate"`
 	Input    int64  `json:"max_input"`
 	Output   int64  `json:"max_output"`
+	// Character rates exist only on speech price rows; token rows keep them
+	// nil so the published JSON shape and the token read models are unchanged.
+	CostCharacters *int64 `json:"cost_character_rate,omitempty"`
+	FeeCharacters  *int64 `json:"tenant_character_rate,omitempty"`
 }
 
 func (price PriceSnapshot) MarshalJSON() ([]byte, error) {
-	return json.Marshal(map[string]any{"upstream_id": price.Upstream, "price_id": price.ID, "cost_input_rate": strconv.FormatInt(price.CostIn, 10), "cost_output_rate": strconv.FormatInt(price.CostOut, 10), "tenant_input_rate": strconv.FormatInt(price.FeeIn, 10), "tenant_output_rate": strconv.FormatInt(price.FeeOut, 10), "max_input": price.Input, "max_output": price.Output})
+	value := map[string]any{"upstream_id": price.Upstream, "price_id": price.ID, "cost_input_rate": strconv.FormatInt(price.CostIn, 10), "cost_output_rate": strconv.FormatInt(price.CostOut, 10), "tenant_input_rate": strconv.FormatInt(price.FeeIn, 10), "tenant_output_rate": strconv.FormatInt(price.FeeOut, 10), "max_input": price.Input, "max_output": price.Output}
+	if price.CostCharacters != nil {
+		value["cost_character_rate"] = strconv.FormatInt(*price.CostCharacters, 10)
+	}
+	if price.FeeCharacters != nil {
+		value["tenant_character_rate"] = strconv.FormatInt(*price.FeeCharacters, 10)
+	}
+	return json.Marshal(value)
 }
 
 func microCharge(input, output, inputRate, outputRate int64) (int64, error) {
@@ -113,6 +124,143 @@ func overLimit(limit *int64, used, additional int64) bool {
 	return limit != nil && (used > *limit || additional > *limit-used)
 }
 
+// reservationFee is the single monetary rule that converts a capability's
+// metered units into the micro-USD an admission reserves. Token metering passes
+// its input and output bounds with both tenant rates; character metering passes
+// the character count in the input position with a zero output rate. Both
+// capabilities therefore feed admitReservation through the same computation
+// instead of each owning its own fee derivation.
+func reservationFee(input, output, inputRate, outputRate int64) (int64, error) {
+	return microReserve(input, output, inputRate, outputRate)
+}
+
+// admitCharacterReservation adapts a character-metred request to the single
+// admission gate. The character count and the published tenant character rate
+// are stated here once, the reserved fee comes from the shared reservationFee
+// rule, and no token reservation is passed so TPM never constrains speech. The
+// tenant/key limit decision and the admissions row remain admitReservation's.
+func admitCharacterReservation(transaction *sql.Tx, requestID, tenantID, keyID string, characters, feeRate int64, now time.Time) (string, int) {
+	fee, err := reservationFee(characters, 0, feeRate, 0)
+	if err != nil {
+		return "amount_overflow", 503
+	}
+	return admitReservation(transaction, admissionRequest{
+		RequestID: requestID,
+		TenantID:  tenantID,
+		KeyID:     keyID,
+		Tokens:    nil,
+		Fee:       fee,
+		Accepted:  now,
+	})
+}
+
+// admissionTenant resolves the tenant a key belongs to and whether that tenant
+// is currently active. The token gateway reads it before price resolution and
+// the shared admission gate re-uses the same active rule for every capability.
+func admissionTenant(transaction *sql.Tx, keyID string) (string, bool, error) {
+	var tenantID string
+	var active bool
+	err := transaction.QueryRow("SELECT c.tenant_id,t.active FROM key_controls c JOIN tenants t ON t.id=c.tenant_id WHERE c.key_id=?", keyID).Scan(&tenantID, &active)
+	return tenantID, active, err
+}
+
+func admissionTenantActive(transaction *sql.Tx, tenantID string) (bool, error) {
+	var active bool
+	err := transaction.QueryRow("SELECT active FROM tenants WHERE id=?", tenantID).Scan(&active)
+	return active, err
+}
+
+// admissionRequest is one reservation request: the request/key it belongs to,
+// the reserved amounts and the admission timestamp. Tokens is nil for a
+// capability metered in a non-token unit (speech characters), so TPM never
+// constrains it.
+type admissionRequest struct {
+	RequestID string
+	TenantID  string
+	KeyID     string
+	Tokens    *int64
+	Fee       int64
+	Accepted  time.Time
+}
+
+// admitReservation is the single owner of the tenant/key admission gate and
+// the admission row write. The token gateway and the character-metered speech
+// capability both call it, so tenant activation, calls, RPM, TPM, concurrency,
+// hard budget and the admission insert are defined exactly once.
+func admitReservation(transaction *sql.Tx, request admissionRequest) (string, int) {
+	active, err := admissionTenantActive(transaction, request.TenantID)
+	if err != nil {
+		return "storage_unavailable", 503
+	}
+	if !active {
+		return "tenant_paused", 403
+	}
+	period, minute := request.Accepted.Format("2006-01"), request.Accepted.Format("2006-01-02T15:04")
+	for _, owner := range []struct {
+		kind, id string
+	}{{"tenant", request.TenantID}, {"key", request.KeyID}} {
+		limits, err := limitsFor(transaction, owner.kind, owner.id)
+		if err != nil {
+			return "storage_unavailable", 503
+		}
+		used, err := usageFor(transaction, owner.kind, owner.id, period, minute)
+		if err != nil {
+			return "storage_unavailable", 503
+		}
+		if overLimit(limits.Calls, used.Calls, 1) {
+			return owner.kind + "_calls_exceeded", 429
+		}
+		if overLimit(limits.RPM, used.RPM, 1) {
+			return owner.kind + "_rpm_exceeded", 429
+		}
+		if request.Tokens != nil && overLimit(limits.TPM, used.TPM, *request.Tokens) {
+			return owner.kind + "_tpm_exceeded", 429
+		}
+		if overLimit(limits.Concurrency, used.Concurrency, 1) {
+			return owner.kind + "_concurrency_exceeded", 429
+		}
+		if limits.Budget != nil && (*limits.Budget == 0 || limits.Hard && overLimit(limits.Budget, used.Fee+used.Reserved, request.Fee)) {
+			return owner.kind + "_budget_exceeded", 429
+		}
+	}
+	var tokensReserved int64
+	if request.Tokens != nil {
+		tokensReserved = *request.Tokens
+	}
+	if _, err := transaction.Exec("INSERT INTO admissions(request_id,tenant_id,key_id,period,minute,accepted,running,tokens_reserved,fee_reserved,pending) VALUES(?,?,?,?,?,?,1,?,?,0)", request.RequestID, request.TenantID, request.KeyID, period, minute, request.Accepted.Format(time.RFC3339Nano), tokensReserved, request.Fee); err != nil {
+		return "storage_unavailable", 503
+	}
+	return "", 0
+}
+
+// generationOperation reads the key-scoped idempotency claim shared by the
+// gateway and the speech capability. A hit with the same fingerprint returns
+// the prior request id; a differing fingerprint is an explicit conflict; a miss
+// returns "".
+func generationOperation(transaction *sql.Tx, keyID, operation string, fingerprint []byte) (string, error) {
+	var saved []byte
+	var requestID string
+	err := transaction.QueryRow("SELECT fingerprint,request_id FROM generation_operations WHERE key_id=? AND operation=?", keyID, operation).Scan(&saved, &requestID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	if !bytes.Equal(saved, fingerprint) {
+		return "", errors.New("idempotency_conflict")
+	}
+	return requestID, nil
+}
+
+// claimGenerationOperation writes the key-scoped claim in the caller's
+// transaction. A concurrent first submit loses the primary-key race and re-reads
+// the winner instead of calling the provider twice.
+func claimGenerationOperation(transaction *sql.Tx, keyID, operation string, fingerprint []byte, requestID string) error {
+	_, err := transaction.Exec("INSERT INTO generation_operations VALUES(?,?,?,?)", keyID, operation, fingerprint, requestID)
+	return err
+}
+
 func admissionClock(transaction *sql.Tx, now time.Time) time.Time {
 	var latest sql.NullString
 	if transaction.QueryRow("SELECT accepted FROM admissions ORDER BY julianday(accepted) DESC LIMIT 1").Scan(&latest) == nil && latest.Valid {
@@ -166,22 +314,20 @@ func (store *Store) admitWith(record Record, snapshot routeSnapshot, contract en
 			return "invalid_request", 400, ""
 		}
 		fingerprint = digest(string(encoded))
-		var prior string
-		var saved []byte
-		err = transaction.QueryRow("SELECT fingerprint,request_id FROM generation_operations WHERE key_id=? AND operation=?", record.KeyID, operation).Scan(&saved, &prior)
-		if err == nil {
-			if !bytes.Equal(saved, fingerprint) {
+		prior, err := generationOperation(transaction, record.KeyID, operation, fingerprint)
+		if err != nil {
+			if err.Error() == "idempotency_conflict" {
 				return "idempotency_conflict", 409, ""
 			}
-			return "logical_call_already_exists", 409, prior
-		}
-		if !errors.Is(err, sql.ErrNoRows) {
 			return "storage_unavailable", 503, ""
+		}
+		if prior != "" {
+			return "logical_call_already_exists", 409, prior
 		}
 	}
 	var tenantID string
-	var active bool
-	if transaction.QueryRow("SELECT c.tenant_id,t.active FROM key_controls c JOIN tenants t ON t.id=c.tenant_id WHERE key_id=?", record.KeyID).Scan(&tenantID, &active) != nil {
+	tenantID, active, err := admissionTenant(transaction, record.KeyID)
+	if err != nil {
 		return "storage_unavailable", 503, ""
 	}
 	if !active {
@@ -267,7 +413,7 @@ func (store *Store) admitWith(record Record, snapshot routeSnapshot, contract en
 		// reservation holds the input bound only; settlement refines it
 		// against reported usage.
 		reservedOutput := contract.reserveOutput(price.Output)
-		fee, err := microReserve(price.Input, reservedOutput, price.FeeIn, price.FeeOut)
+		fee, err := reservationFee(price.Input, reservedOutput, price.FeeIn, price.FeeOut)
 		if err != nil || price.Input > 1000000000 || price.Output > 1000000000 {
 			return "amount_overflow", 503, ""
 		}
@@ -275,7 +421,7 @@ func (store *Store) admitWith(record Record, snapshot routeSnapshot, contract en
 		feeBounds = append(feeBounds, fee)
 	}
 	if operation != "" {
-		if _, err := transaction.Exec("INSERT INTO generation_operations VALUES(?,?,?,?)", record.KeyID, operation, fingerprint, record.ID); err != nil {
+		if claimGenerationOperation(transaction, record.KeyID, operation, fingerprint, record.ID) != nil {
 			return "storage_unavailable", 503, ""
 		}
 	}
@@ -286,36 +432,18 @@ func (store *Store) admitWith(record Record, snapshot routeSnapshot, contract en
 		tokensReserved += tokenBounds[index]
 		feeReserved += feeBounds[index]
 	}
-	period, minute := now.Format("2006-01"), now.Format("2006-01-02T15:04")
-	for _, owner := range []struct {
-		kind, id string
-		limits   ResourceLimits
-	}{{"tenant", tenantID, tenantLimit}, {"key", record.KeyID, keyLimit}} {
-		used, err := usageFor(transaction, owner.kind, owner.id, period, minute)
-		if err != nil {
-			return "storage_unavailable", 503, ""
-		}
-		if overLimit(owner.limits.Calls, used.Calls, 1) {
-			return owner.kind + "_calls_exceeded", 429, ""
-		}
-		if overLimit(owner.limits.RPM, used.RPM, 1) {
-			return owner.kind + "_rpm_exceeded", 429, ""
-		}
-		if overLimit(owner.limits.TPM, used.TPM, tokensReserved) {
-			return owner.kind + "_tpm_exceeded", 429, ""
-		}
-		if overLimit(owner.limits.Concurrency, used.Concurrency, 1) {
-			return owner.kind + "_concurrency_exceeded", 429, ""
-		}
-		if owner.limits.Budget != nil && (*owner.limits.Budget == 0 || owner.limits.Hard && overLimit(owner.limits.Budget, used.Fee+used.Reserved, feeReserved)) {
-			return owner.kind + "_budget_exceeded", 429, ""
-		}
-	}
-	if _, err := transaction.Exec("INSERT INTO admissions VALUES(?,?,?,?,?,?,1,?,?,0,1)", record.ID, tenantID, record.KeyID, period, minute, now.Format(time.RFC3339Nano), tokensReserved, feeReserved); err != nil {
-		return "storage_unavailable", 503, ""
+	if code, status := admitReservation(transaction, admissionRequest{
+		RequestID: record.ID,
+		TenantID:  tenantID,
+		KeyID:     record.KeyID,
+		Tokens:    &tokensReserved,
+		Fee:       feeReserved,
+		Accepted:  now,
+	}); code != "" {
+		return code, status, ""
 	}
 	for _, price := range prices {
-		if _, err := transaction.Exec("INSERT INTO request_prices VALUES(?,?,?,?,?,?,?,?,?)", record.ID, price.Upstream, price.ID, price.CostIn, price.CostOut, price.FeeIn, price.FeeOut, price.Input, price.Output); err != nil {
+		if _, err := transaction.Exec("INSERT INTO request_prices(request_id,upstream_id,price_id,cost_input,cost_output,tenant_input,tenant_output,max_input,max_output,cost_characters,tenant_characters) VALUES(?,?,?,?,?,?,?,?,?,NULL,NULL)", record.ID, price.Upstream, price.ID, price.CostIn, price.CostOut, price.FeeIn, price.FeeOut, price.Input, price.Output); err != nil {
 			return "storage_unavailable", 503, ""
 		}
 	}
@@ -452,7 +580,7 @@ func settleAdmission(transaction *sql.Tx, requestID string) error {
 			return errors.New("ledger source scan failed")
 		}
 		if existing == 0 {
-			if _, err := transaction.Exec("INSERT INTO charge_entries VALUES(?,?,?,?,?,?,?,?,?,?,?)", randomSecret(16), requestID, value.ordinal, revision, period, input-priorInput, output-priorOutput, cost-priorCost, fee-priorFee, reason, evidence); err != nil {
+			if _, err := transaction.Exec("INSERT INTO charge_entries(id,request_id,ordinal,revision,period,input_tokens,output_tokens,cost,fee,reason,evidence,characters) VALUES(?,?,?,?,?,?,?,?,?,?,?,0)", randomSecret(16), requestID, value.ordinal, revision, period, input-priorInput, output-priorOutput, cost-priorCost, fee-priorFee, reason, evidence); err != nil {
 				return err
 			}
 		}
