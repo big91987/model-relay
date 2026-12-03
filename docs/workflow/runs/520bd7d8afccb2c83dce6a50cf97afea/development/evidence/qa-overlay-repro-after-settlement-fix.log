@@ -1,0 +1,5 @@
+=== RUN   TestQASpeechStreamStopAfterProviderReturnKeepsReceiptUnknown
+    qa_repro_test.go:200: QA_RACE_RESULT state=stopped code=stream_stopped pending=1 running=0 charges=0 projection_fee_status=pending
+--- PASS: TestQASpeechStreamStopAfterProviderReturnKeepsReceiptUnknown (0.29s)
+PASS
+ok  	model-relay/internal/relay	0.771s

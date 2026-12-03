@@ -41,15 +41,30 @@ func (server *Server) speechAPI(writer http.ResponseWriter, request *http.Reques
 		server.speechSynthesize(writer, request, current)
 	case strings.HasPrefix(remainder, "syntheses/") && request.Method == http.MethodGet:
 		tail := strings.TrimPrefix(remainder, "syntheses/")
-		if id, found := strings.CutSuffix(tail, "/audio"); found && id != "" {
-			server.speechAudio(writer, request, current, id)
-		} else {
+		switch {
+		case strings.HasSuffix(tail, "/audio"):
+			if id, found := strings.CutSuffix(tail, "/audio"); found && id != "" {
+				server.speechAudio(writer, request, current, id)
+			} else {
+				failure(writer, 404, "not_found", "")
+			}
+		case strings.HasSuffix(tail, "/stream"):
+			if id, found := strings.CutSuffix(tail, "/stream"); found && id != "" {
+				server.speechStream(writer, request, current, id)
+			} else {
+				failure(writer, 404, "not_found", "")
+			}
+		case tail != "" && !strings.Contains(tail, "/"):
+			server.speechSynthesisStatus(writer, request, current, tail)
+		default:
 			failure(writer, 404, "not_found", "")
 		}
 	case strings.HasPrefix(remainder, "syntheses/") && request.Method == http.MethodPost:
 		tail := strings.TrimPrefix(remainder, "syntheses/")
 		if id, found := strings.CutSuffix(tail, "/reconciliation"); found && id != "" {
 			server.speechReconcile(writer, request, current, id)
+		} else if id, found := strings.CutSuffix(tail, "/stop"); found && id != "" {
+			server.speechStop(writer, request, current, id)
 		} else {
 			failure(writer, 404, "not_found", "")
 		}
@@ -140,6 +155,66 @@ func (server *Server) speechAudio(writer http.ResponseWriter, request *http.Requ
 		writer.Header().Set("Content-Disposition", "inline")
 	}
 	_, _ = writer.Write(data)
+}
+
+// speechStream forwards the one-shot streamed synthesis. Headers are written
+// only when the first audio segment is ready: every earlier failure is a typed
+// JSON answer, so an error is never mistaken for playable audio. After the
+// first segment the only way to report a failure is ending the stream; the page
+// reads the terminal state back from GET syntheses/{id}.
+func (server *Server) speechStream(writer http.ResponseWriter, request *http.Request, current session, requestID string) {
+	principal, err := server.Store.principal(current.UserID)
+	if err != nil {
+		failure(writer, 401, "unauthorized", "")
+		return
+	}
+	started := false
+	emit := func(delta []byte) error {
+		if !started {
+			writer.Header().Set("Content-Type", "audio/mpeg")
+			writer.Header().Set("Cache-Control", "no-store")
+			writer.Header().Set("X-Request-ID", requestID)
+			writer.WriteHeader(200)
+			started = true
+		}
+		if _, err := writer.Write(delta); err != nil {
+			return err
+		}
+		return http.NewResponseController(writer).Flush()
+	}
+	outcome := server.streamSpeechSynthesis(request.Context(), principal, requestID, emit)
+	if started || outcome.Written {
+		return
+	}
+	failure(writer, outcome.Status, outcome.Code, requestID)
+}
+
+func (server *Server) speechSynthesisStatus(writer http.ResponseWriter, request *http.Request, current session, requestID string) {
+	principal, err := server.Store.principal(current.UserID)
+	if err != nil {
+		failure(writer, 401, "unauthorized", "")
+		return
+	}
+	projection, code, status := server.loadSpeechSynthesis(principal, requestID)
+	if code != "" {
+		failure(writer, status, code, "")
+		return
+	}
+	reply(writer, 200, projection)
+}
+
+func (server *Server) speechStop(writer http.ResponseWriter, request *http.Request, current session, requestID string) {
+	principal, err := server.Store.principal(current.UserID)
+	if err != nil {
+		failure(writer, 401, "unauthorized", "")
+		return
+	}
+	projection, code, status := server.stopSpeechSynthesis(principal, requestID)
+	if code != "" {
+		failure(writer, status, code, "")
+		return
+	}
+	reply(writer, 200, projection)
 }
 
 func (server *Server) speechReconcile(writer http.ResponseWriter, request *http.Request, current session, requestID string) {

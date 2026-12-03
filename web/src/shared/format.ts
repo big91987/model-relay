@@ -60,6 +60,7 @@ const calls: Record<string, string> = {
   stream_interrupted: '流式中断',
   timeout: '超时',
   canceled: '已取消',
+  stopped: '已停止',
   process_interrupted: '进程中断',
 };
 const checks: Record<string, string> = { checking: '核验中', success: '核验通过', failed: '核验失败', canceled: '已取消', unknown: '未知' };

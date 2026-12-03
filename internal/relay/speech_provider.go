@@ -1,6 +1,8 @@
 package relay
 
 import (
+	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -9,6 +11,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 )
 
@@ -43,6 +46,10 @@ type speechSynthesisResult struct {
 	AudioFormat     string
 	UsageCharacters *int64
 	TraceID         string
+	// Billed records whether the provider call reached an established
+	// streaming response body. Settlement uses it to decide whether an unknown
+	// fee must stay pending (design §4.3).
+	Billed bool
 }
 
 // speechProvider is the provider seam. Adapters own the network/protocol
@@ -50,15 +57,23 @@ type speechSynthesisResult struct {
 type speechProvider interface {
 	Voices(ctx context.Context) ([]speechVoice, error)
 	Synthesize(ctx context.Context, input speechSynthesisInput) (speechSynthesisResult, error)
+	// SynthesizeStream performs the one streamed call, forwarding decoded MP3
+	// deltas to emit. The established callback fires exactly once when the
+	// provider's streaming body is confirmed, so the runtime can mark the
+	// request as possibly billable before any audio arrives.
+	SynthesizeStream(ctx context.Context, input speechSynthesisInput, emit func([]byte) error, established func()) (speechSynthesisResult, error)
 }
 
 // speechProviderFailure reports a typed provider verdict. Code is a product
 // error-dictionary code; Auth marks failures that invalidate the voice cache.
+// Billed marks a failure after the streamed response body was established, so
+// the lifecycle keeps an unknown fee pending instead of claiming no charge.
 type speechProviderFailure struct {
 	Code    string
 	Message string
 	Auth    bool
 	Status  int
+	Billed  bool
 }
 
 func (failure *speechProviderFailure) Error() string {
@@ -248,6 +263,238 @@ func (provider *minimaxSpeech) Synthesize(ctx context.Context, input speechSynth
 		}
 	}
 	return result, nil
+}
+
+// SynthesizeStream performs the single streamed provider call (design §4). The
+// upstream answers text/event-stream whose data events carry hex audio with
+// data.status 1 (segment) or 2 (terminal). Segments are forwarded as decoded;
+// the terminal event's aggregated audio is ignored once any segment was
+// emitted, so the same bytes are never played twice. Only a terminal event with
+// business success is a complete success. Every other outcome is a typed
+// failure; no automatic retry exists.
+func (provider *minimaxSpeech) SynthesizeStream(ctx context.Context, input speechSynthesisInput, emit func([]byte) error, established func()) (speechSynthesisResult, error) {
+	ctx, cancel := context.WithTimeout(ctx, speechStreamTimeout)
+	defer cancel()
+	payload := map[string]any{
+		"model":         input.ProviderModel,
+		"text":          input.Text,
+		"stream":        true,
+		"output_format": "hex",
+		"stream_options": map[string]any{
+			"exclude_aggregated_audio": true,
+		},
+		"voice_setting": map[string]any{
+			"voice_id": input.VoiceID,
+			"speed":    input.Params.Speed,
+			"vol":      input.Params.Vol,
+			"pitch":    input.Params.Pitch,
+		},
+		"audio_setting": map[string]any{
+			"format":      "mp3",
+			"sample_rate": 32000,
+			"bitrate":     128000,
+			"channel":     1,
+		},
+	}
+	encoded, err := json.Marshal(payload)
+	if err != nil {
+		return speechSynthesisResult{}, &speechProviderFailure{Code: "provider_invalid_params", Message: "request encoding failed"}
+	}
+	request, err := http.NewRequestWithContext(ctx, http.MethodPost, provider.baseURL+"/t2a_v2", bytes.NewReader(encoded))
+	if err != nil {
+		return speechSynthesisResult{}, &speechProviderFailure{Code: "provider_invalid_params", Message: "request creation failed"}
+	}
+	request.Header.Set("Content-Type", "application/json")
+	request.Header.Set("Accept", "text/event-stream")
+	request.Header.Set("Accept-Encoding", "identity")
+	request.Header.Set("Authorization", "Bearer "+provider.token)
+	request.Header.Set("User-Agent", speechProviderUserAgent)
+	response, err := provider.client.Do(request)
+	if err != nil {
+		return speechSynthesisResult{}, speechStreamTransportFailure(ctx, err, false)
+	}
+	defer response.Body.Close()
+	if response.StatusCode < 200 || response.StatusCode >= 300 {
+		body, _ := io.ReadAll(io.LimitReader(response.Body, speechResponseMaxBytes))
+		return speechSynthesisResult{}, speechFailureFromHTTP(response.StatusCode, body)
+	}
+	// The stream body is only established with the documented content type; a
+	// 200 JSON answer is a business rejection with no stream body, so it never
+	// counts as possibly billed.
+	if contentType := response.Header.Get("Content-Type"); !strings.HasPrefix(contentType, "text/event-stream") {
+		body, _ := io.ReadAll(io.LimitReader(response.Body, speechResponseMaxBytes))
+		// A 200 JSON answer is a business rejection, not playable audio: map
+		// its base_resp through the same provider dictionary. Only a body with
+		// no business verdict is a malformed stream.
+		var envelope struct {
+			BaseResp speechBaseResp `json:"base_resp"`
+		}
+		if json.Unmarshal(body, &envelope) == nil && envelope.BaseResp.StatusCode != 0 {
+			code := speechProviderCode(envelope.BaseResp.StatusCode)
+			if code == "" {
+				code = "provider_error"
+			}
+			return speechSynthesisResult{}, &speechProviderFailure{Code: code, Message: sanitizeProviderMessage(envelope.BaseResp.StatusMsg), Auth: code == "provider_auth_failed"}
+		}
+		return speechSynthesisResult{}, &speechProviderFailure{Code: "provider_stream_invalid", Message: "provider did not answer an event stream"}
+	}
+	result := speechSynthesisResult{AudioFormat: "mp3", Billed: true}
+	if established != nil {
+		established()
+	}
+
+	var idleFired atomic.Bool
+	idle := time.AfterFunc(speechStreamIdleTimeout, func() {
+		idleFired.Store(true)
+		cancel()
+	})
+	defer idle.Stop()
+
+	reader := bufio.NewReaderSize(response.Body, 64<<10)
+	var data strings.Builder
+	eventBytes := 0
+	emitted := false
+	for {
+		line, readErr := reader.ReadString('\n')
+		if len(line) > 0 {
+			idle.Reset(speechStreamIdleTimeout)
+			eventBytes += len(line)
+			if eventBytes > speechStreamEventMaxBytes {
+				return result, &speechProviderFailure{Code: "provider_stream_invalid", Message: "event exceeds the size bound", Billed: true}
+			}
+			trimmed := strings.TrimRight(line, "\r\n")
+			switch {
+			case trimmed == "":
+				if data.Len() > 0 {
+					segment, usage, trace, format, terminal, failure := speechStreamEvent(data.String())
+					data.Reset()
+					eventBytes = 0
+					if trace != "" {
+						result.TraceID = trace
+					}
+					if format != "" {
+						result.AudioFormat = format
+					}
+					if usage != nil {
+						result.UsageCharacters = usage
+					}
+					if failure != nil {
+						failure.Billed = true
+						return result, failure
+					}
+					if segment != nil {
+						// Only the first emitted segment is structurally
+						// checked; later MP3 frames are forwarded untouched.
+						if !emitted && !speechMP3(segment) {
+							return result, &speechProviderFailure{Code: "provider_audio_invalid", Message: "stream does not start with MP3", Billed: true}
+						}
+						// A terminal aggregated segment is only kept when no
+						// segment was ever emitted, so audio never repeats.
+						if !terminal || !emitted {
+							emitted = true
+							if err := emit(segment); err != nil {
+								return result, err
+							}
+							result.Audio = append(result.Audio, segment...)
+						}
+					}
+					if terminal {
+						if len(result.Audio) == 0 {
+							return result, &speechProviderFailure{Code: "provider_stream_incomplete", Message: "provider stream ended without audio", Billed: true}
+						}
+						return result, nil
+					}
+				}
+			case strings.HasPrefix(trimmed, "data:"):
+				value := strings.TrimPrefix(trimmed, "data:")
+				value = strings.TrimPrefix(value, " ")
+				if data.Len() > 0 {
+					data.WriteByte('\n')
+				}
+				data.WriteString(value)
+			}
+		}
+		if readErr != nil {
+			if idleFired.Load() || errors.Is(ctx.Err(), context.DeadlineExceeded) {
+				return result, &speechProviderFailure{Code: "provider_timeout", Message: "provider stream went idle", Billed: true}
+			}
+			if errors.Is(readErr, context.Canceled) || errors.Is(ctx.Err(), context.Canceled) {
+				return result, readErr
+			}
+			if errors.Is(readErr, io.EOF) {
+				return result, &speechProviderFailure{Code: "provider_stream_incomplete", Message: "provider stream ended before the terminal event", Billed: true}
+			}
+			return result, speechStreamTransportFailure(ctx, readErr, true)
+		}
+	}
+}
+
+// speechStreamEvent decodes one SSE data payload. It returns the audio segment
+// to forward (nil for events without new audio), the receipt fields, whether
+// the event terminates the stream and one typed failure. A terminal (status=2)
+// event's aggregated audio is only accepted when the stream never delivered a
+// segment (the caller enforces that).
+func speechStreamEvent(raw string) ([]byte, *int64, string, string, bool, *speechProviderFailure) {
+	var answer struct {
+		BaseResp speechBaseResp `json:"base_resp"`
+		Data     struct {
+			Audio  string `json:"audio"`
+			Status int    `json:"status"`
+		} `json:"data"`
+		TraceID   string `json:"trace_id"`
+		ExtraInfo struct {
+			AudioFormat     string          `json:"audio_format"`
+			UsageCharacters json.RawMessage `json:"usage_characters"`
+		} `json:"extra_info"`
+	}
+	if json.Unmarshal([]byte(raw), &answer) != nil {
+		return nil, nil, "", "", false, &speechProviderFailure{Code: "provider_stream_invalid", Message: "invalid event JSON"}
+	}
+	if answer.BaseResp.StatusCode != 0 {
+		code := speechProviderCode(answer.BaseResp.StatusCode)
+		if code == "" {
+			code = "provider_error"
+		}
+		return nil, nil, answer.TraceID, answer.ExtraInfo.AudioFormat, false, &speechProviderFailure{Code: code, Message: sanitizeProviderMessage(answer.BaseResp.StatusMsg), Auth: code == "provider_auth_failed"}
+	}
+	var usage *int64
+	if len(answer.ExtraInfo.UsageCharacters) > 0 {
+		var characters int64
+		if json.Unmarshal(answer.ExtraInfo.UsageCharacters, &characters) == nil && characters >= 0 {
+			usage = &characters
+		}
+	}
+	switch answer.Data.Status {
+	case 1, 2:
+		terminal := answer.Data.Status == 2
+		if answer.Data.Audio == "" {
+			return nil, usage, answer.TraceID, answer.ExtraInfo.AudioFormat, terminal, nil
+		}
+		limit := speechStreamEventMaxBytes
+		if terminal {
+			limit = speechAudioMaxBytes
+		}
+		segment, ok := decodeSpeechHexChunk(answer.Data.Audio, limit)
+		if !ok {
+			return nil, usage, answer.TraceID, answer.ExtraInfo.AudioFormat, terminal, &speechProviderFailure{Code: "provider_stream_invalid", Message: "invalid audio hex"}
+		}
+		return segment, usage, answer.TraceID, answer.ExtraInfo.AudioFormat, terminal, nil
+	default:
+		return nil, usage, answer.TraceID, answer.ExtraInfo.AudioFormat, false, &speechProviderFailure{Code: "provider_stream_invalid", Message: fmt.Sprintf("data.status=%d", answer.Data.Status)}
+	}
+}
+
+// speechStreamTransportFailure classifies a streamed transport error. A context
+// cancel that reached the provider is returned unchanged so the lifecycle can
+// distinguish a user stop from an upstream failure.
+func speechStreamTransportFailure(ctx context.Context, err error, billed bool) *speechProviderFailure {
+	if errors.Is(ctx.Err(), context.Canceled) {
+		return &speechProviderFailure{Code: "stream_stopped", Message: "provider stream cancelled", Billed: billed}
+	}
+	if errors.Is(ctx.Err(), context.DeadlineExceeded) || errors.Is(err, context.DeadlineExceeded) || strings.Contains(err.Error(), "timeout") || strings.Contains(err.Error(), "deadline") {
+		return &speechProviderFailure{Code: "provider_timeout", Message: "provider request timed out", Billed: billed}
+	}
+	return &speechProviderFailure{Code: "provider_unavailable", Message: "provider connection failed", Billed: billed}
 }
 
 // speechTransportFailure classifies a transport error: a deadline is a

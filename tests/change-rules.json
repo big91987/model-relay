@@ -76,6 +76,18 @@
         "default_path": "test-results/private/minimax-tts.env"
       }
     },
+    "real-speech-stream-private": {
+      "commands": [
+        ["go", "test", "-count=1", "-v", "./tests/realprovider", "-run", "TestRealProviderSpeechStreamPrivateReference"]
+      ],
+      "budget_ms": 300000,
+      "post": {
+        "requires_env": "REALPROVIDER_SPEECH_ENV_FILE",
+        "report_env": "REALPROVIDER_SPEECH_STREAM_REPORT",
+        "report_name": "real-speech-stream.md",
+        "default_path": "test-results/private/minimax-tts.env"
+      }
+    },
     "real-seedance-private": {
       "commands": [
         ["go", "test", "-race", "-count=1", "-v", "-timeout=50m", "./tests/realprovider", "-run", "^TestRealProviderSeedanceVideo$"]

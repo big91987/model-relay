@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"crypto/rand"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -33,8 +34,14 @@ type fixtureMessage struct {
 const videoArtifactPayload = "controlled-video-artifact-mp4-bytes-for-journey"
 
 // speechAudioPayload is the fixed controlled MP3-shaped artifact (ID3 header)
-// served for every successful speech synthesis.
+// served for every successful synchronous speech synthesis.
 const speechAudioPayload = "ID3\x04\x00\x00\x00\x00\x00\x00controlled-speech-mp3-bytes"
+
+// speechSilenceMP3Base64 is a real, decodable 2 s silent 32 kHz mono MP3
+// generated once with libmp3lame and committed as a test constant. The
+// streamed fixture sends it in two pieces so the browser can start playback
+// before the terminal SSE event; it contains no sensitive data.
+const speechSilenceMP3Base64 = "SUQzBAAAAAAAIlRTU0UAAAAOAAADTGF2ZjYyLjMuMTAwAAAAAAAAAAAAAAD/+yjAAAAAAAAAAAAAAAAAAAAAAABJbmZvAAAADwAAADkAACDEAAkODhISFxcbHx8kJCgoLTExNTU6Oj5DQ0dHS0tQVFRYWF1dYWZmampubnN3d3x8gICEiYmNjZKSlpqan5+jo6isrLCwtbW5vr7CwsbGy8/P1NTY2Nzh4eXl6uru8vL39/v7/wAAAABMYXZjNjIuMTEAAAAAAAAAAAAAAAAkBEAAAAAAAAAgxHcYTeIAAAD/+xjEAAPAAAGkAAAAIAAANIAAAARMQU1FMy4xMDBVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVUxBTUUzLjEwMFVVVVVVVVVVVVX/+xjEPYPAAAGkAAAAIAAANIAAAARVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVUxBTUUzLjEwMFVVVVVVVVVVVVX/+xjEewPAAAGkAAAAIAAANIAAAARVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVUxBTUUzLjEwMFVVVVVVVVVVVVX/+xjEuIPAAAGkAAAAIAAANIAAAARVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVUxBTUUzLjEwMFVVVVVVVVVVVVX/+xjEwgPAAAGkAAAAIAAANIAAAARVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVUxBTUUzLjEwMFVVVVVVVVVVVVX/+xjEwgPAAAGkAAAAIAAANIAAAARVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVUxBTUUzLjEwMFVVVVVVVVVVVVX/+xjEwgPAAAGkAAAAIAAANIAAAARVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVUxBTUUzLjEwMFVVVVVVVVVVVVX/+xjEwgPAAAGkAAAAIAAANIAAAARVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVUxBTUUzLjEwMFVVVVVVVVVVVVX/+xjEwgPAAAGkAAAAIAAANIAAAARVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVUxBTUUzLjEwMFVVVVVVVVVVVVX/+xjEwgPAAAGkAAAAIAAANIAAAARVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVUxBTUUzLjEwMFVVVVVVVVVVVVX/+xjEwgPAAAGkAAAAIAAANIAAAARVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVUxBTUUzLjEwMFVVVVVVVVVVVVX/+xjEwgPAAAGkAAAAIAAANIAAAARVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVUxBTUUzLjEwMFVVVVVVVVVVVVX/+xjEwgPAAAGkAAAAIAAANIAAAARVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVUxBTUUzLjEwMFVVVVVVVVVVVVX/+xjEwgPAAAGkAAAAIAAANIAAAARVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVUxBTUUzLjEwMFVVVVVVVVVVVVX/+xjEwgPAAAGkAAAAIAAANIAAAARVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVUxBTUUzLjEwMFVVVVVVVVVVVVX/+xjEwgPAAAGkAAAAIAAANIAAAARVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVUxBTUUzLjEwMFVVVVVVVVVVVVX/+xjEwgPAAAGkAAAAIAAANIAAAARVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVUxBTUUzLjEwMFVVVVVVVVVVVVX/+xjEwgPAAAGkAAAAIAAANIAAAARVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVUxBTUUzLjEwMFVVVVVVVVVVVVX/+xjEwgPAAAGkAAAAIAAANIAAAARVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVUxBTUUzLjEwMFVVVVVVVVVVVVX/+xjEwgPAAAGkAAAAIAAANIAAAARVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVUxBTUUzLjEwMFVVVVVVVVVVVVX/+xjEwgPAAAGkAAAAIAAANIAAAARVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVUxBTUUzLjEwMFVVVVVVVVVVVVX/+xjEwgPAAAGkAAAAIAAANIAAAARVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVUxBTUUzLjEwMFVVVVVVVVVVVVX/+xjEwgPAAAGkAAAAIAAANIAAAARVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVUxBTUUzLjEwMFVVVVVVVVVVVVX/+xjEwgPAAAGkAAAAIAAANIAAAARVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVUxBTUUzLjEwMFVVVVVVVVVVVVX/+xjEwgPAAAGkAAAAIAAANIAAAARVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVUxBTUUzLjEwMFVVVVVVVVVVVVX/+xjEwgPAAAGkAAAAIAAANIAAAARVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVUxBTUUzLjEwMFVVVVVVVVVVVVX/+xjEwgPAAAGkAAAAIAAANIAAAARVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVUxBTUUzLjEwMFVVVVVVVVVVVVX/+xjEwgPAAAGkAAAAIAAANIAAAARVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVUxBTUUzLjEwMFVVVVVVVVVVVVX/+xjEwgPAAAGkAAAAIAAANIAAAARVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVUxBTUUzLjEwMFVVVVVVVVVVVVX/+xjEwgPAAAGkAAAAIAAANIAAAARVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVUxBTUUzLjEwMFVVVVVVVVVVVVX/+xjEwgPAAAGkAAAAIAAANIAAAARVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVUxBTUUzLjEwMFVVVVVVVVVVVVX/+xjEwgPAAAGkAAAAIAAANIAAAARVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVUxBTUUzLjEwMFVVVVVVVVVVVVX/+xjEwgPAAAGkAAAAIAAANIAAAARVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVUxBTUUzLjEwMFVVVVVVVVVVVVX/+xjEwgPAAAGkAAAAIAAANIAAAARVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVUxBTUUzLjEwMFVVVVVVVVVVVVX/+xjEwgPAAAGkAAAAIAAANIAAAARVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVUxBTUUzLjEwMFVVVVVVVVVVVVX/+xjEwgPAAAGkAAAAIAAANIAAAARVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVUxBTUUzLjEwMFVVVVVVVVVVVVX/+xjEwgPAAAGkAAAAIAAANIAAAARVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVUxBTUUzLjEwMFVVVVVVVVVVVVX/+xjEwgPAAAGkAAAAIAAANIAAAARVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVUxBTUUzLjEwMFVVVVVVVVVVVVX/+xjEwgPAAAGkAAAAIAAANIAAAARVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVUxBTUUzLjEwMFVVVVVVVVVVVVX/+xjEwgPAAAGkAAAAIAAANIAAAARVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVUxBTUUzLjEwMFVVVVVVVVVVVVX/+xjEwgPAAAGkAAAAIAAANIAAAARVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVUxBTUUzLjEwMFVVVVVVVVVVVVX/+xjEwgPAAAGkAAAAIAAANIAAAARVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVUxBTUUzLjEwMFVVVVVVVVVVVVX/+xjEwgPAAAGkAAAAIAAANIAAAARVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVUxBTUUzLjEwMFVVVVVVVVVVVVX/+xjEwgPAAAGkAAAAIAAANIAAAARVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVUxBTUUzLjEwMFVVVVVVVVVVVVX/+xjEwgPAAAGkAAAAIAAANIAAAARVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVUxBTUUzLjEwMFVVVVVVVVVVVVX/+xjEwgPAAAGkAAAAIAAANIAAAARVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVUxBTUUzLjEwMFVVVVVVVVVVVVX/+xjEwgPAAAGkAAAAIAAANIAAAARVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVUxBTUUzLjEwMFVVVVVVVVVVVVX/+xjEwgPAAAGkAAAAIAAANIAAAARVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVUxBTUUzLjEwMFVVVVVVVVVVVVX/+xjEwgPAAAGkAAAAIAAANIAAAARVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVUxBTUUzLjEwMFVVVVVVVVVVVVX/+xjEwgPAAAGkAAAAIAAANIAAAARVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVUxBTUUzLjEwMFVVVVVVVVVVVVX/+xjEwgPAAAGkAAAAIAAANIAAAARVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVUxBTUUzLjEwMFVVVVVVVVVVVVX/+xjEwgPAAAGkAAAAIAAANIAAAARVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVUxBTUUzLjEwMFVVVVVVVVVVVVX/+xjEwgPAAAGkAAAAIAAANIAAAARVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVUxBTUUzLjEwMFVVVVVVVVVVVVX/+xjEwgPAAAGkAAAAIAAANIAAAARVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVX/+xjEwgPAAAGkAAAAIAAANIAAAARVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVX/+xjEwgPAAAGkAAAAIAAANIAAAARVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVX/+xjEwgPAAAGkAAAAIAAANIAAAARVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVU="
 
 // Controlled Ark Seedance 2.0 surface (design §9.2). It is an explicitly
 // labelled test upstream: the journey proves product behavior, never a real
@@ -92,6 +99,19 @@ var (
 	videoOrder      atomic.Int64
 	speechVoices    atomic.Int64
 	speechSyntheses atomic.Int64
+	// Streamed speech fixture state: mode 0 gated normal, 1 stop/hold until the
+	// client cancels, 2 truncated stream, 3 invalid hex. The gated mode withholds
+	// the remaining frames and the terminal event until the journey confirms
+	// actual browser playback and calls /test/speech-stream-release, so the
+	// first-play assertion does not depend on a tuned delay.
+	speechStreamMode        atomic.Int64
+	speechStreamFirstChunk  atomic.Int64
+	speechStreamFirstBytes  atomic.Int64
+	speechStreamReleaseAt   atomic.Int64
+	speechStreamTerminal    atomic.Int64
+	speechStreamCancels     atomic.Int64
+	speechStreamReleaseMu   sync.Mutex
+	speechStreamReleaseGate chan struct{}
 	// speechVoiceMode lets the journey toggle the controlled get_voice answer so
 	// the voice failure/empty/retry states are exercised against the real
 	// product handler: 0 success, 1 empty catalogue, 2 business rejection,
@@ -118,6 +138,15 @@ func resetVideoFixture() {
 	speechVoices.Store(0)
 	speechSyntheses.Store(0)
 	speechVoiceMode.Store(0)
+	speechStreamMode.Store(0)
+	speechStreamFirstChunk.Store(0)
+	speechStreamFirstBytes.Store(0)
+	speechStreamReleaseAt.Store(0)
+	speechStreamTerminal.Store(0)
+	speechStreamCancels.Store(0)
+	speechStreamReleaseMu.Lock()
+	speechStreamReleaseGate = make(chan struct{}, 32)
+	speechStreamReleaseMu.Unlock()
 	seedanceCreates.Store(0)
 	seedanceOrder.Store(0)
 }
@@ -301,6 +330,154 @@ func seedanceQuery(writer http.ResponseWriter, request *http.Request, taskID str
 	json.NewEncoder(writer).Encode(payload)
 }
 
+// speechFrameLength computes one MPEG audio frame length from its header.
+func speechFrameLength(raw []byte, offset int) int {
+	bitrates := []int{0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320}
+	samplerates := []int{44100, 48000, 32000}
+	version := (raw[offset+1] >> 3) & 3
+	bitrate := bitrates[(raw[offset+2]>>4)&0xf]
+	rate := samplerates[(raw[offset+2]>>2)&3]
+	if bitrate == 0 || rate == 0 {
+		return 0
+	}
+	padding := int((raw[offset+2] >> 1) & 1)
+	if version == 3 {
+		return 144*bitrate*1000/rate + padding
+	}
+	return 72*bitrate*1000/rate + padding
+}
+
+// speechStreamAudio repeats whole MPEG frames from the committed silent MP3 to
+// produce about 43 seconds of decodable audio: enough buffered audio for
+// Chromium to start playing while the gated terminal is still withheld, without
+// committing a large blob.
+func speechStreamAudio() []byte {
+	raw, _ := base64.StdEncoding.DecodeString(speechSilenceMP3Base64)
+	start := 0
+	if len(raw) >= 10 && string(raw[:3]) == "ID3" {
+		start = 10 + (int(raw[6])<<21 | int(raw[7])<<14 | int(raw[8])<<7 | int(raw[9]))
+	}
+	frames := [][]byte{}
+	for offset := start; offset+4 <= len(raw); {
+		if raw[offset] != 0xff || raw[offset+1]&0xe0 != 0xe0 {
+			break
+		}
+		length := speechFrameLength(raw, offset)
+		if length <= 0 || offset+length > len(raw) {
+			break
+		}
+		frames = append(frames, raw[offset:offset+length])
+		offset += length
+	}
+	if len(frames) < 2 {
+		return raw
+	}
+	audio := make([]byte, 0, 144*1200)
+	for index := 0; index < 1200; index++ {
+		audio = append(audio, frames[1+index%(len(frames)-1)]...)
+	}
+	return audio
+}
+
+// currentSpeechReleaseGate returns the channel a gated stream waits on.
+func currentSpeechReleaseGate() chan struct{} {
+	speechStreamReleaseMu.Lock()
+	defer speechStreamReleaseMu.Unlock()
+	return speechStreamReleaseGate
+}
+
+// drainSpeechReleaseGate discards tokens left by an earlier generation so each
+// streamed response consumes exactly the release issued for it.
+func drainSpeechReleaseGate() {
+	gate := currentSpeechReleaseGate()
+	for {
+		select {
+		case <-gate:
+		default:
+			return
+		}
+	}
+}
+
+// releaseSpeechTerminal lets the current gated stream send its remaining frames
+// and terminal event.
+func releaseSpeechTerminal() bool {
+	select {
+	case currentSpeechReleaseGate() <- struct{}{}:
+		return true
+	default:
+		return false
+	}
+}
+
+// speechStreamResponse is the controlled SSE answer for `stream:true`. It always
+// writes the first decodable segment immediately and records its timestamp and
+// byte count. The remaining frames and the terminal event are withheld until the
+// journey has observed actual browser playback and explicitly releases them
+// (mode 0), so the first-play assertion is causal rather than delay-tuned. Mode 1
+// holds until the client cancels (stop path), mode 2 truncates and mode 3 is an
+// invalid hex event. The terminal event repeats the aggregated audio so the
+// journey can prove the product never doubles it. All checkpoints are exposed
+// through /test/facts.
+func speechStreamResponse(writer http.ResponseWriter, request *http.Request, text string) {
+	audio := speechStreamAudio()
+	// Most frames go out immediately so the browser decoder has enough buffered
+	// audio to start; the remaining frames and the terminal event follow after
+	// the delay. The frames come from a real silent MP3 and are repeated as
+	// whole frames, so the stream stays decodable.
+	boundary := len(audio) * 4 / 5
+	first, second := audio[:boundary], audio[boundary:]
+	writer.Header().Set("Content-Type", "text/event-stream")
+	writer.Header().Set("Cache-Control", "no-store")
+	flusher, _ := writer.(http.Flusher)
+	emit := func(status int, chunk []byte, tail string) {
+		fmt.Fprintf(writer, "data: {\"base_resp\":{\"status_code\":0},\"data\":{\"audio\":%q,\"status\":%d},\"trace_id\":\"controlled-trace\"%s}\n\n", hex.EncodeToString(chunk), status, tail)
+		if flusher != nil {
+			flusher.Flush()
+		}
+	}
+	mode := speechStreamMode.Load()
+	gate := currentSpeechReleaseGate()
+	emit(1, first, "")
+	speechStreamFirstChunk.Store(time.Now().UnixMilli())
+	speechStreamFirstBytes.Store(int64(len(first)))
+	if flusher != nil {
+		flusher.Flush()
+	}
+	if mode == 2 {
+		return // truncated: no terminal event, the response body just ends
+	}
+	if mode == 3 {
+		fmt.Fprint(writer, "data: {\"base_resp\":{\"status_code\":0},\"data\":{\"audio\":\"zz\",\"status\":1}}\n\n")
+		if flusher != nil {
+			flusher.Flush()
+		}
+		return
+	}
+	if mode == 1 {
+		// Stop path: hold the terminal until the client cancels the upstream.
+		<-request.Context().Done()
+		speechStreamCancels.Add(1)
+		return
+	}
+	// Gated path: the terminal is withheld until the journey has confirmed
+	// actual playback and released it. The product's 30s event-idle timeout is
+	// the only bound; a stuck release fails the test instead of passing early.
+	select {
+	case <-gate:
+	case <-time.After(20 * time.Second):
+		return
+	case <-request.Context().Done():
+		speechStreamCancels.Add(1)
+		return
+	}
+	emit(1, second, "")
+	aggregated := append(append([]byte{}, first...), second...)
+	characters := len([]rune(text))
+	emit(2, aggregated, fmt.Sprintf(",\"extra_info\":{\"audio_format\":\"mp3\",\"usage_characters\":%d}", characters))
+	speechStreamTerminal.Store(time.Now().UnixMilli())
+}
+
 // consoleJourney runs one isolated installation per viewport. The database is
 // created and reopened by the shipped binary with an explicit SQLITE_PATH; the
 // UI is served by the same production handler and SQLite store in-process so
@@ -379,7 +556,37 @@ func consoleJourneyAtWidth(width int) error {
 			last := seedanceLast
 			turnMutex.Unlock()
 			writer.Header().Set("Content-Type", "application/json")
-			json.NewEncoder(writer).Encode(map[string]any{"dispatches": dispatched.Load(), "turns": loggedTurns(), "video_creates": videoCreates.Load(), "speech_voices": speechVoices.Load(), "speech_syntheses": speechSyntheses.Load(), "seedance_creates": seedanceCreates.Load(), "seedance_last": last})
+			json.NewEncoder(writer).Encode(map[string]any{"dispatches": dispatched.Load(), "turns": loggedTurns(), "video_creates": videoCreates.Load(), "speech_voices": speechVoices.Load(), "speech_syntheses": speechSyntheses.Load(), "speech_stream_first_chunk_ms": speechStreamFirstChunk.Load(), "speech_stream_first_chunk_bytes": speechStreamFirstBytes.Load(), "speech_stream_release_ms": speechStreamReleaseAt.Load(), "speech_stream_terminal_ms": speechStreamTerminal.Load(), "speech_stream_cancels": speechStreamCancels.Load(), "seedance_creates": seedanceCreates.Load(), "seedance_last": last})
+			return
+		}
+		if request.Method == "POST" && request.URL.Path == "/test/speech-stream-mode" {
+			var body struct {
+				Mode string `json:"mode"`
+			}
+			_ = json.NewDecoder(request.Body).Decode(&body)
+			switch body.Mode {
+			case "stop":
+				speechStreamMode.Store(1)
+			case "truncated":
+				speechStreamMode.Store(2)
+			case "bad_hex":
+				speechStreamMode.Store(3)
+			default:
+				speechStreamMode.Store(0)
+			}
+			// A new generation starts from a clean gate; each gated streamed
+			// response consumes exactly one explicit release.
+			drainSpeechReleaseGate()
+			speechStreamReleaseAt.Store(0)
+			writer.Header().Set("Content-Type", "application/json")
+			json.NewEncoder(writer).Encode(map[string]any{"mode": body.Mode})
+			return
+		}
+		if request.Method == "POST" && request.URL.Path == "/test/speech-stream-release" {
+			speechStreamReleaseAt.Store(time.Now().UnixMilli())
+			accepted := releaseSpeechTerminal()
+			writer.Header().Set("Content-Type", "application/json")
+			json.NewEncoder(writer).Encode(map[string]any{"released": accepted})
 			return
 		}
 		if request.Method == "POST" && request.URL.Path == "/test/speech-voice-mode" {
@@ -444,14 +651,20 @@ func consoleJourneyAtWidth(width int) error {
 		if request.Method == "POST" && request.URL.Path == "/v1/t2a_v2" {
 			speechSyntheses.Add(1)
 			var input struct {
-				Text string `json:"text"`
+				Text   string `json:"text"`
+				Stream bool   `json:"stream"`
 			}
 			_ = json.NewDecoder(request.Body).Decode(&input)
-			writer.Header().Set("Content-Type", "application/json")
 			if strings.Contains(input.Text, "controlled speech rejected") {
+				writer.Header().Set("Content-Type", "application/json")
 				fmt.Fprint(writer, `{"base_resp":{"status_code":1026,"status_msg":"sensitive content"},"trace_id":"controlled-trace"}`)
 				return
 			}
+			if input.Stream {
+				speechStreamResponse(writer, request, input.Text)
+				return
+			}
+			writer.Header().Set("Content-Type", "application/json")
 			characters := len([]rune(input.Text))
 			fmt.Fprintf(writer, `{"base_resp":{"status_code":0,"status_msg":"success"},"data":{"audio":%q,"status":2},"trace_id":"controlled-trace","extra_info":{"audio_format":"mp3","usage_characters":%d}}`, hex.EncodeToString([]byte(speechAudioPayload)), characters)
 			return

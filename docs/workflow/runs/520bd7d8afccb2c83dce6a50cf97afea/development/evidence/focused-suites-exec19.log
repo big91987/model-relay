@@ -1,0 +1,7 @@
+$ GOCACHE=$TMPDIR/gocache go test -count=1 -run Speech ./internal/relay
+ok  	model-relay/internal/relay	16.086s
+exit=0
+
+$ GOCACHE=$TMPDIR/gocache go test -race -count=1 ./tests/verify
+ok  	model-relay/tests/verify	38.462s
+exit=0

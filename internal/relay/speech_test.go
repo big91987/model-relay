@@ -136,10 +136,18 @@ func newSpeechFixtureFor(t *testing.T, store *Store, password string) *speechFix
 	fixture.server = New(store, Config{Authority: "127.0.0.1:5544", Clock: fixture.now, Policy: Policy{Resolver: fixedResolver{[]netip.Addr{netip.MustParseAddr("8.8.8.8")}}}})
 	fixture.server.client.Transport = fixture.upstream
 	fixture.admin = &consoleClient{test: t, server: fixture.server}
-	if status, _ := fixture.admin.call("POST", "login", map[string]any{"account": "admin", "password": password}, ""); status != 200 {
+	fixture.seed("https://speech.example/v1", "controlled-speech-token")
+	return fixture
+}
+
+// seed configures the single controlled speech upstream, its speech model,
+// tenant grant, key and character price through the shipped admin API.
+func (fixture *speechFixture) seed(upstreamURL, token string) {
+	t := fixture.test
+	if status, _ := fixture.admin.call("POST", "login", map[string]any{"account": "admin", "password": fixture.password}, ""); status != 200 {
 		t.Fatal("speech admin login", status)
 	}
-	if status, _ := fixture.admin.call("POST", "upstreams", map[string]any{"name": "Controlled MiniMax speech", "url": "https://speech.example/v1", "token": "controlled-speech-token", "enabled": true}, "speech-upstream"); status != 201 {
+	if status, _ := fixture.admin.call("POST", "upstreams", map[string]any{"name": "Controlled MiniMax speech", "url": upstreamURL, "token": token, "enabled": true}, "speech-upstream"); status != 201 {
 		t.Fatal("speech upstream", status)
 	}
 	model := map[string]any{"alias": "voice", "kind": "speech", "enabled": true, "candidates": []map[string]any{{"upstream_id": 1, "remote_model": "speech-2.8-hd", "enabled": true, "priority": 0, "weight": 1}}}
@@ -164,7 +172,6 @@ func newSpeechFixtureFor(t *testing.T, store *Store, password string) *speechFix
 	if status, _ := fixture.admin.call("POST", "models/voice/prices", prices, "speech-price"); status != 201 {
 		t.Fatal("speech price", status)
 	}
-	return fixture
 }
 
 func (fixture *speechFixture) voices(refresh bool) (int, map[string]any) {
@@ -635,7 +642,7 @@ func TestSpeechRestartInterruptsStartedRequest(t *testing.T) {
 	}
 	requestID := "speech-interrupted"
 	row := speechSynthesisRow{RequestID: requestID, TenantID: "t1", CreatedBy: "platform-admin", Alias: "voice", UpstreamID: 1, VoiceID: "male-qn-qingse", Params: "{}", TextCharacters: 4, AudioFormat: "mp3", CreatedAt: now.Format(time.RFC3339Nano)}
-	if err := startSpeechRequest(transaction, store, Record{ID: requestID, Time: row.CreatedAt, KeyID: "k1", Alias: "voice", Model: "speech-2.8-hd"}, row); err != nil {
+	if err := startSpeechRequest(transaction, store, Record{ID: requestID, Time: row.CreatedAt, KeyID: "k1", Alias: "voice", Model: "speech-2.8-hd"}, row, false); err != nil {
 		t.Fatal(err)
 	}
 	price := speechPrice{ID: "p1", Upstream: 1, CostRate: 1, TenantRate: 2}
@@ -781,6 +788,85 @@ func TestSpeechLifecycleDelegatesAtomicOperations(t *testing.T) {
 	for _, marker := range []string{"generationOperation(", "claimGenerationOperation(", "admitCharacterReservation(", "requestLedgerVisible("} {
 		if !strings.Contains(store, marker) {
 			t.Fatalf("speech storage operations must reuse the gateway owner %q", marker)
+		}
+	}
+}
+
+// TestSpeechStreamOwnershipContract pins the streamed entry's ownership split
+// the architecture review required: storage keeps one tenant-isolation read
+// primitive plus the operation-level atomic settlements, the lifecycle owner
+// decides the terminal outcome, the pre-dispatch re-check and the complete stop
+// settlement plan, the accounting owner derives the stop charge, the policy
+// owner holds the unknown-fee rule, and the memory-only input sweep never
+// drives the authoritative store clock.
+func TestSpeechStreamOwnershipContract(t *testing.T) {
+	store := readRelaySource(t, "speech_store.go")
+	for _, marker := range []string{"func speechVisibleTenant(", "func (server *Server) settleSpeechStop(", "func (server *Server) abandonSpeechStream(", "func (server *Server) loadSpeechSynthesis(", "func (server *Server) speechAdmissionRatesFor("} {
+		if !strings.Contains(store, marker) {
+			t.Fatalf("speech storage must keep the operation-level owner %q", marker)
+		}
+	}
+	if count := strings.Count(store, "requestLedgerVisible(transaction"); count != 1 {
+		t.Fatalf("speech storage must apply the ledger visibility rule through exactly one primitive, found %d", count)
+	}
+	// The stop settlement writes the use-case-decided plan; it must not read
+	// rates or re-derive the stop billing rule the plan already fixed.
+	stopStart := strings.Index(store, "func (server *Server) settleSpeechStop(")
+	if stopStart < 0 {
+		t.Fatal("speech storage must keep the stop settlement operation")
+	}
+	stopBody := store[stopStart:]
+	if next := strings.Index(stopBody, "\nfunc "); next >= 0 {
+		stopBody = stopBody[:next]
+	}
+	for _, marker := range []string{"speechChargeAmountsFor(", "speechAdmissionRates(", "settlement.Usage"} {
+		if strings.Contains(stopBody, marker) {
+			t.Fatalf("storage must not re-own the stop billing decision: found %q", marker)
+		}
+	}
+	lifecycle := readRelaySource(t, "speech_lifecycle.go")
+	for _, marker := range []string{"func (server *Server) prepareSpeechStream(", "speechStopFeePending(", "func (server *Server) speechStopSettlementFor(", "speechStopChargeFor(", "type speechStopSettlement struct"} {
+		if !strings.Contains(lifecycle, marker) {
+			t.Fatalf("the streamed use case must decide %q", marker)
+		}
+	}
+	policy := readRelaySource(t, "speech_policy.go")
+	if !strings.Contains(policy, "func speechStopFeePending(") {
+		t.Fatal("the unknown-fee rule must live in the policy owner")
+	}
+	accounting := readRelaySource(t, "speech_accounting.go")
+	for _, marker := range []string{"func speechStopChargeFor(", "type speechStopCharge struct"} {
+		if !strings.Contains(accounting, marker) {
+			t.Fatalf("the stop charge rule must live in the accounting owner: %q", marker)
+		}
+	}
+	worker := readRelaySource(t, "speech_worker.go")
+	cleanupStart := strings.Index(worker, "func (server *Server) cleanupSpeechStreams(")
+	if cleanupStart < 0 {
+		t.Fatal("the streamed input sweep must have one owner")
+	}
+	cleanupBody := worker[cleanupStart:]
+	if next := strings.Index(cleanupBody, "\nfunc "); next >= 0 {
+		cleanupBody = cleanupBody[:next]
+	}
+	// The TTL is real elapsed time: the sweep must not read the adjustable wall
+	// clock or the authoritative billing clock, so a host clock change cannot
+	// extend or shorten a pending input.
+	if strings.Contains(cleanupBody, "advanceClock(") {
+		t.Fatal("the memory-only input sweep must not advance the authoritative store clock")
+	}
+	for _, marker := range []string{"wallTime(", "Store.now("} {
+		if strings.Contains(cleanupBody, marker) {
+			t.Fatalf("the input sweep must measure the TTL on elapsed time, not %q", marker)
+		}
+	}
+	if !strings.Contains(cleanupBody, "expired()") {
+		t.Fatal("the input sweep must delegate the elapsed-time expiry to the runtime owner")
+	}
+	runtime := readRelaySource(t, "speech_runtime.go")
+	for _, marker := range []string{"Registered time.Time", "func (runtime *speechStreamRuntime) expiredAt(", "input.Registered.Add(runtime.lifetime())", "time.Now()"} {
+		if !strings.Contains(runtime, marker) {
+			t.Fatalf("the input TTL must use the monotonic elapsed-time rule: missing %q", marker)
 		}
 	}
 }

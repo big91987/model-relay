@@ -35,6 +35,19 @@ type Config struct {
 	// SpeechCleanupInterval overrides the retention worker cadence. Zero means
 	// the worker's product default, resolved by the worker component only.
 	SpeechCleanupInterval time.Duration
+	// SpeechStreamInterval overrides the accepted-stream TTL sweep cadence. Zero
+	// means the stream worker's product default (five seconds).
+	SpeechStreamInterval time.Duration
+	// SpeechStreamTTL overrides the accepted-but-unfetched input lifetime. Zero
+	// means the product default (fifteen seconds); only tests shorten it so the
+	// monotonic elapsed-time rule can be exercised without a real wait. The TTL
+	// is always measured on elapsed time, never on the adjustable wall clock.
+	SpeechStreamTTL time.Duration
+	// SpeechStreamPreDispatch is a test-only seam: when set, the streamed use
+	// case invokes it after the final state re-check and before the session is
+	// registered and the provider call starts, so the controlled concurrency
+	// test can settle a stop in that exact window. Production leaves it nil.
+	SpeechStreamPreDispatch func()
 }
 type session struct {
 	CSRF   string
@@ -95,8 +108,11 @@ func New(store *Store, config Config) *Server {
 	if config.SpeechRetention == 0 {
 		config.SpeechRetention = speechRetentionDefault
 	}
+	if config.SpeechStreamTTL <= 0 {
+		config.SpeechStreamTTL = speechStreamInputTTL
+	}
 	transport := &http.Transport{Proxy: nil, DialContext: config.Policy.Dial, DisableKeepAlives: true, ForceAttemptHTTP2: false, TLSHandshakeTimeout: 5 * time.Second, ResponseHeaderTimeout: config.HeaderTimeout}
-	return &Server{Store: store, Config: config, latency: make(map[string]*latencyPool), sessions: make(map[string]session), routing: make(map[string]*routeRuntime), health: make(map[string]*routeHealth), checking: make(map[int64]bool), passwordSlots: make(chan struct{}, 2), client: &http.Client{Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}, videoPolls: videoPollWorker{interval: config.VideoPollInterval}, speech: speechRuntime{retention: speechRetentionWorker{interval: config.SpeechCleanupInterval}}}
+	return &Server{Store: store, Config: config, latency: make(map[string]*latencyPool), sessions: make(map[string]session), routing: make(map[string]*routeRuntime), health: make(map[string]*routeHealth), checking: make(map[int64]bool), passwordSlots: make(chan struct{}, 2), client: &http.Client{Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}, videoPolls: videoPollWorker{interval: config.VideoPollInterval}, speech: speechRuntime{retention: speechRetentionWorker{interval: config.SpeechCleanupInterval}, streams: speechStreamRuntime{ttl: config.SpeechStreamTTL, cleanup: speechStreamCleanupWorker{interval: config.SpeechStreamInterval}}}}
 }
 func reply(writer http.ResponseWriter, status int, value any) {
 	writer.Header().Set("Content-Type", "application/json")

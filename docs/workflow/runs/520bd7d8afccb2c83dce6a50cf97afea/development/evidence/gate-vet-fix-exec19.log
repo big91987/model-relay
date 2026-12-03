@@ -1,0 +1,15 @@
+$ GOCACHE=$TMPDIR/gocache go vet ./...
+exit=0
+
+$ make vet
+console build up to date (6c99760ec1ec)
+go vet ./...
+exit=0
+
+$ make format-check
+exit=0
+
+$ make build
+console build up to date (6c99760ec1ec)
+go build -trimpath -o bin/model-relay ./cmd/model-relay
+exit=0

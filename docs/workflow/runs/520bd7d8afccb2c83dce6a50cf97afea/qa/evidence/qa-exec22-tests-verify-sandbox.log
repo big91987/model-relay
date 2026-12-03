@@ -1,0 +1,524 @@
+--- FAIL: TestChangeRunsRelayAfterIndependentChecks (0.04s)
+    --- FAIL: TestChangeRunsRelayAfterIndependentChecks/browser_failure_stops_before_relay (0.02s)
+        change_test.go:277: git init -q .: exit status 128
+            fatal: cannot copy '<git-template>/hooks/commit-msg.sample' to '<workspace>/test-results/qa-22/TestChangeRunsRelayAfterIndependentChecksbrowser_failure_stops_3845558679/001/repo/.git/hooks/commit-msg.sample': Operation not permitted
+    --- FAIL: TestChangeRunsRelayAfterIndependentChecks/passing_browser_still_requires_relay (0.02s)
+        change_test.go:277: git init -q .: exit status 128
+            fatal: cannot copy '<git-template>/hooks/commit-msg.sample' to '<workspace>/test-results/qa-22/TestChangeRunsRelayAfterIndependentCheckspassing_browser_still_1787252391/001/repo/.git/hooks/commit-msg.sample': Operation not permitted
+--- FAIL: TestChangeUncappedLongGroupThenCappedGroups (0.04s)
+    --- FAIL: TestChangeUncappedLongGroupThenCappedGroups/long_uncapped_group_completes_and_capped_groups_execute (0.02s)
+        change_test.go:328: git init -q .: exit status 128
+            fatal: cannot copy '<git-template>/hooks/commit-msg.sample' to '<workspace>/test-results/qa-22/TestChangeUncappedLongGroupThenCappedGroupslong_uncapped_group_4020356106/001/repo/.git/hooks/commit-msg.sample': Operation not permitted
+    --- FAIL: TestChangeUncappedLongGroupThenCappedGroups/explicit_stop_cancels_and_preserves_receipt (0.02s)
+        change_test.go:355: git init -q .: exit status 128
+            fatal: cannot copy '<git-template>/hooks/commit-msg.sample' to '<workspace>/test-results/qa-22/TestChangeUncappedLongGroupThenCappedGroupsexplicit_stop_cancel3402499278/001/repo/.git/hooks/commit-msg.sample': Operation not permitted
+--- FAIL: TestChangeDiffCoversAllWorktreeStates (0.02s)
+    change_test.go:541: git init -q .: exit status 128
+        fatal: cannot copy '<git-template>/hooks/commit-msg.sample' to '<workspace>/test-results/qa-22/TestChangeDiffCoversAllWorktreeStates954665423/001/.git/hooks/commit-msg.sample': Operation not permitted
+--- FAIL: TestChangeBaselineResolutionAndBlocking (0.02s)
+    change_test.go:599: git init -q .: exit status 128
+        fatal: cannot copy '<git-template>/hooks/commit-msg.sample' to '<workspace>/test-results/qa-22/TestChangeBaselineResolutionAndBlocking2519401352/001/.git/hooks/commit-msg.sample': Operation not permitted
+--- FAIL: TestChangeBlockedReceipts (0.05s)
+    --- FAIL: TestChangeBlockedReceipts/missing_baseline (0.02s)
+        change_test.go:667: git init -q .: exit status 128
+            fatal: cannot copy '<git-template>/hooks/commit-msg.sample' to '<workspace>/test-results/qa-22/TestChangeBlockedReceiptsmissing_baseline1246978592/001/.git/hooks/commit-msg.sample': Operation not permitted
+    --- FAIL: TestChangeBlockedReceipts/empty_diff (0.02s)
+        change_test.go:684: git init -q .: exit status 128
+            fatal: cannot copy '<git-template>/hooks/commit-msg.sample' to '<workspace>/test-results/qa-22/TestChangeBlockedReceiptsempty_diff930998590/001/.git/hooks/commit-msg.sample': Operation not permitted
+    --- FAIL: TestChangeBlockedReceipts/git_cannot_compare_task_start (0.02s)
+        change_test.go:699: git init -q .: exit status 128
+            fatal: cannot copy '<git-template>/hooks/commit-msg.sample' to '<workspace>/test-results/qa-22/TestChangeBlockedReceiptsgit_cannot_compare_task_start338425815/001/.git/hooks/commit-msg.sample': Operation not permitted
+verification_receipt=test-results/verification/20261203T160433Z-1469050944
+COMMAND_START stage=source-inventory started_utc=2026-12-03T16:04:33.964148Z budget_ms=49
+
+COMMAND_END stage=source-inventory exit=-1 cancelled=true execute_ms=50 group_check_ms=0
+FAILED: source inventory: source-inventory: signal: terminated
+context deadline exceeded
+verification_receipt=test-results/verification/20261203T160435Z-1281986827
+COMMAND_START stage=source-inventory started_utc=2026-12-03T16:04:35.944203Z budget_ms=7994
+input.txt\0
+COMMAND_END stage=source-inventory exit=0 cancelled=false execute_ms=391 group_check_ms=0
+COMMAND_START stage=git-directory started_utc=2026-12-03T16:04:36.336612Z budget_ms=7602
+/fixture/history
+
+COMMAND_END stage=git-directory exit=0 cancelled=false execute_ms=4 group_check_ms=0
+COMMAND_START stage=source-evidence started_utc=2026-12-03T16:04:36.341759Z budget_ms=7597
+{"head":"fixture","working_tree_sha256":"fixture"}
+evidence-stderr-success
+
+COMMAND_END stage=source-evidence exit=0 cancelled=false execute_ms=403 group_check_ms=0
+COMMAND_START stage=source-evidence started_utc=2026-12-03T16:04:36.74522Z budget_ms=7193
+{"head":"fixture","working_tree_sha256":"fixture"}
+evidence-stderr-success
+
+COMMAND_END stage=source-evidence exit=0 cancelled=false execute_ms=14 group_check_ms=0
+COMMAND_START stage=prerequisite-go started_utc=2026-12-03T16:04:36.759577Z budget_ms=7179
+go-fixture
+
+COMMAND_END stage=prerequisite-go exit=0 cancelled=false execute_ms=4 group_check_ms=0
+PREREQUISITE tool=go output=go-fixture
+COMMAND_START stage=prerequisite-node started_utc=2026-12-03T16:04:36.763919Z budget_ms=7175
+node-fixture
+
+COMMAND_END stage=prerequisite-node exit=0 cancelled=false execute_ms=397 group_check_ms=0
+PREREQUISITE tool=node output=node-fixture
+COMMAND_START stage=prerequisite-npm started_utc=2026-12-03T16:04:37.161862Z budget_ms=6777
+npm-fixture
+
+COMMAND_END stage=prerequisite-npm exit=0 cancelled=false execute_ms=383 group_check_ms=0
+PREREQUISITE tool=npm output=npm-fixture
+CLEAN_START {"gate_timeout_ms":1500000,"gate_cancelled":false,"started_utc":"2026-12-03T16:04:35.941379Z","finished_utc":"","command":"make verify -\u003e isolated make verify-gates","isolation":"new private candidate; git history read-only","node_modules_before":false,"clean_start_measured":true,"npm_cache_before":false,"node_modules_after":false,"npm_cache_after":false,"source_unchanged":false,"candidate_unchanged":false,"NODE_PATH":"unset","manual_preinstall":"none","source_before":{"head":"fixture","working_tree_sha256":"fixture"},"versions":{"go":"go-fixture","node":"node-fixture","npm":"npm-fixture"},"gate_exit":-1,"exit_code":1,"log_sha256":"","log_bytes":0,"cleanup":"not_started","auxiliary_commands":[{"stage":"source-inventory","exit":0,"cancelled":false,"owned_group_absent":true,"started_utc":"2026-12-03T16:04:35.944203Z","budget_ms":7994,"execute_ms":391,"group_check_ms":0},{"stage":"git-directory","exit":0,"cancelled":false,"owned_group_absent":true,"started_utc":"2026-12-03T16:04:36.336612Z","budget_ms":7602,"execute_ms":4,"group_check_ms":0},{"stage":"source-evidence","exit":0,"cancelled":false,"owned_group_absent":true,"started_utc":"2026-12-03T16:04:36.341759Z","budget_ms":7597,"execute_ms":403,"group_check_ms":0},{"stage":"source-evidence","exit":0,"cancelled":false,"owned_group_absent":true,"started_utc":"2026-12-03T16:04:36.74522Z","budget_ms":7193,"execute_ms":14,"group_check_ms":0},{"stage":"prerequisite-go","exit":0,"cancelled":false,"owned_group_absent":true,"started_utc":"2026-12-03T16:04:36.759577Z","budget_ms":7179,"execute_ms":4,"group_check_ms":0},{"stage":"prerequisite-node","exit":0,"cancelled":false,"owned_group_absent":true,"started_utc":"2026-12-03T16:04:36.763919Z","budget_ms":7175,"execute_ms":397,"group_check_ms":0},{"stage":"prerequisite-npm","exit":0,"cancelled":false,"owned_group_absent":true,"started_utc":"2026-12-03T16:04:37.161862Z","budget_ms":6777,"execute_ms":383,"group_check_ms":0}]}
+GATE_START timeout_ms=1500000 started_utc=2026-12-03T16:04:37.546333Z
+fixture gates stdout
+fixture gates stderr
+GATE_END exit=0 cancelled=false finished_utc=2026-12-03T16:04:37.951632Z
+COMMAND_START stage=source-evidence started_utc=2026-12-03T16:04:37.952326Z budget_ms=5986
+{"head":"fixture","working_tree_sha256":"fixture"}
+evidence-stderr-success
+
+COMMAND_END stage=source-evidence exit=0 cancelled=false execute_ms=12 group_check_ms=0
+COMMAND_START stage=source-evidence started_utc=2026-12-03T16:04:37.965117Z budget_ms=5973
+{"head":"fixture","working_tree_sha256":"fixture"}
+evidence-stderr-success
+
+COMMAND_END stage=source-evidence exit=0 cancelled=false execute_ms=4 group_check_ms=0
+COMMAND_START stage=dependency-probe started_utc=2026-12-03T16:04:37.969392Z budget_ms=5969
+locked-local-fixture
+
+COMMAND_END stage=dependency-probe exit=0 cancelled=false execute_ms=4 group_check_ms=0
+CLEAN_END gate_exit=0 source_unchanged=true NODE_PATH=unset
+verification_receipt=test-results/verification/20261203T160437Z-1031739664
+COMMAND_START stage=source-inventory started_utc=2026-12-03T16:04:37.977755Z budget_ms=7999
+input.txt\0
+COMMAND_END stage=source-inventory exit=0 cancelled=false execute_ms=320 group_check_ms=0
+COMMAND_START stage=git-directory started_utc=2026-12-03T16:04:38.301028Z budget_ms=7676
+/fixture/history
+
+COMMAND_END stage=git-directory exit=0 cancelled=false execute_ms=15 group_check_ms=0
+COMMAND_START stage=source-evidence started_utc=2026-12-03T16:04:38.317461Z budget_ms=7659
+{"head":"fixture","working_tree_sha256":"fixture"}
+evidence-stderr-success
+
+COMMAND_END stage=source-evidence exit=0 cancelled=false execute_ms=328 group_check_ms=0
+COMMAND_START stage=source-evidence started_utc=2026-12-03T16:04:38.646465Z budget_ms=7330
+evidence-stderr-success
+{"head":"fixture","working_tree_sha256":"fixture"}
+
+COMMAND_END stage=source-evidence exit=0 cancelled=false execute_ms=5 group_check_ms=0
+COMMAND_START stage=prerequisite-go started_utc=2026-12-03T16:04:38.652275Z budget_ms=7324
+go-fixture
+
+COMMAND_END stage=prerequisite-go exit=0 cancelled=false execute_ms=6 group_check_ms=0
+PREREQUISITE tool=go output=go-fixture
+COMMAND_START stage=prerequisite-node started_utc=2026-12-03T16:04:38.658557Z budget_ms=7318
+node-fixture
+
+COMMAND_END stage=prerequisite-node exit=0 cancelled=false execute_ms=315 group_check_ms=0
+PREREQUISITE tool=node output=node-fixture
+COMMAND_START stage=prerequisite-npm started_utc=2026-12-03T16:04:38.974609Z budget_ms=7002
+npm-fixture
+
+COMMAND_END stage=prerequisite-npm exit=0 cancelled=false execute_ms=329 group_check_ms=0
+PREREQUISITE tool=npm output=npm-fixture
+CLEAN_START {"gate_timeout_ms":1500000,"gate_cancelled":false,"started_utc":"2026-12-03T16:04:37.977329Z","finished_utc":"","command":"make verify-quick -\u003e isolated make verify-quick-gates","isolation":"new private candidate; git history read-only","node_modules_before":false,"clean_start_measured":true,"npm_cache_before":false,"node_modules_after":false,"npm_cache_after":false,"source_unchanged":false,"candidate_unchanged":false,"NODE_PATH":"unset","manual_preinstall":"none","source_before":{"head":"fixture","working_tree_sha256":"fixture"},"versions":{"go":"go-fixture","node":"node-fixture","npm":"npm-fixture"},"gate_exit":-1,"exit_code":1,"log_sha256":"","log_bytes":0,"cleanup":"not_started","auxiliary_commands":[{"stage":"source-inventory","exit":0,"cancelled":false,"owned_group_absent":true,"started_utc":"2026-12-03T16:04:37.977755Z","budget_ms":7999,"execute_ms":320,"group_check_ms":0},{"stage":"git-directory","exit":0,"cancelled":false,"owned_group_absent":true,"started_utc":"2026-12-03T16:04:38.301028Z","budget_ms":7676,"execute_ms":15,"group_check_ms":0},{"stage":"source-evidence","exit":0,"cancelled":false,"owned_group_absent":true,"started_utc":"2026-12-03T16:04:38.317461Z","budget_ms":7659,"execute_ms":328,"group_check_ms":0},{"stage":"source-evidence","exit":0,"cancelled":false,"owned_group_absent":true,"started_utc":"2026-12-03T16:04:38.646465Z","budget_ms":7330,"execute_ms":5,"group_check_ms":0},{"stage":"prerequisite-go","exit":0,"cancelled":false,"owned_group_absent":true,"started_utc":"2026-12-03T16:04:38.652275Z","budget_ms":7324,"execute_ms":6,"group_check_ms":0},{"stage":"prerequisite-node","exit":0,"cancelled":false,"owned_group_absent":true,"started_utc":"2026-12-03T16:04:38.658557Z","budget_ms":7318,"execute_ms":315,"group_check_ms":0},{"stage":"prerequisite-npm","exit":0,"cancelled":false,"owned_group_absent":true,"started_utc":"2026-12-03T16:04:38.974609Z","budget_ms":7002,"execute_ms":329,"group_check_ms":0}]}
+GATE_START timeout_ms=1500000 started_utc=2026-12-03T16:04:39.306831Z
+fixture gates stdout
+fixture gates stderr
+GATE_END exit=0 cancelled=false finished_utc=2026-12-03T16:04:39.693581Z
+COMMAND_START stage=source-evidence started_utc=2026-12-03T16:04:39.693652Z budget_ms=6283
+evidence-stderr-success
+{"head":"fixture","working_tree_sha256":"fixture"}
+
+COMMAND_END stage=source-evidence exit=0 cancelled=false execute_ms=5 group_check_ms=0
+COMMAND_START stage=source-evidence started_utc=2026-12-03T16:04:39.699537Z budget_ms=6277
+{"head":"fixture","working_tree_sha256":"fixture"}
+evidence-stderr-success
+
+COMMAND_END stage=source-evidence exit=0 cancelled=false execute_ms=4 group_check_ms=0
+COMMAND_START stage=dependency-probe started_utc=2026-12-03T16:04:39.704214Z budget_ms=6272
+locked-local-fixture
+
+COMMAND_END stage=dependency-probe exit=0 cancelled=false execute_ms=4 group_check_ms=0
+CLEAN_END gate_exit=0 source_unchanged=true NODE_PATH=unset
+verification_receipt=test-results/verification/20261203T160439Z-871316940
+COMMAND_START stage=source-inventory started_utc=2026-12-03T16:04:39.713149Z budget_ms=7999
+input.txt\0
+COMMAND_END stage=source-inventory exit=0 cancelled=false execute_ms=320 group_check_ms=0
+COMMAND_START stage=git-directory started_utc=2026-12-03T16:04:40.033738Z budget_ms=7678
+/fixture/history
+
+COMMAND_END stage=git-directory exit=0 cancelled=false execute_ms=4 group_check_ms=0
+COMMAND_START stage=source-evidence started_utc=2026-12-03T16:04:40.039148Z budget_ms=7673
+{"head":"fixture","working_tree_sha256":"fixture"}
+evidence-stderr-success
+
+COMMAND_END stage=source-evidence exit=0 cancelled=false execute_ms=330 group_check_ms=0
+COMMAND_START stage=source-evidence started_utc=2026-12-03T16:04:40.370299Z budget_ms=7342
+{"head":"fixture","working_tree_sha256":"fixture"}
+evidence-stderr-success
+
+COMMAND_END stage=source-evidence exit=0 cancelled=false execute_ms=13 group_check_ms=0
+COMMAND_START stage=prerequisite-go started_utc=2026-12-03T16:04:40.38396Z budget_ms=7328
+go-fixture
+
+COMMAND_END stage=prerequisite-go exit=0 cancelled=false execute_ms=4 group_check_ms=0
+PREREQUISITE tool=go output=go-fixture
+COMMAND_START stage=prerequisite-node started_utc=2026-12-03T16:04:40.388551Z budget_ms=7323
+node-fixture
+
+COMMAND_END stage=prerequisite-node exit=0 cancelled=false execute_ms=320 group_check_ms=0
+PREREQUISITE tool=node output=node-fixture
+COMMAND_START stage=prerequisite-npm started_utc=2026-12-03T16:04:40.7094Z budget_ms=7003
+npm-fixture
+
+COMMAND_END stage=prerequisite-npm exit=0 cancelled=false execute_ms=324 group_check_ms=0
+PREREQUISITE tool=npm output=npm-fixture
+CLEAN_START {"gate_timeout_ms":1500000,"gate_cancelled":false,"started_utc":"2026-12-03T16:04:39.712687Z","finished_utc":"","command":"make verify -\u003e isolated make verify-gates","isolation":"new private candidate; git history read-only","node_modules_before":false,"clean_start_measured":true,"npm_cache_before":false,"node_modules_after":false,"npm_cache_after":false,"source_unchanged":false,"candidate_unchanged":false,"NODE_PATH":"unset","manual_preinstall":"none","source_before":{"head":"fixture","working_tree_sha256":"fixture"},"versions":{"go":"go-fixture","node":"node-fixture","npm":"npm-fixture"},"gate_exit":-1,"exit_code":1,"log_sha256":"","log_bytes":0,"cleanup":"not_started","auxiliary_commands":[{"stage":"source-inventory","exit":0,"cancelled":false,"owned_group_absent":true,"started_utc":"2026-12-03T16:04:39.713149Z","budget_ms":7999,"execute_ms":320,"group_check_ms":0},{"stage":"git-directory","exit":0,"cancelled":false,"owned_group_absent":true,"started_utc":"2026-12-03T16:04:40.033738Z","budget_ms":7678,"execute_ms":4,"group_check_ms":0},{"stage":"source-evidence","exit":0,"cancelled":false,"owned_group_absent":true,"started_utc":"2026-12-03T16:04:40.039148Z","budget_ms":7673,"execute_ms":330,"group_check_ms":0},{"stage":"source-evidence","exit":0,"cancelled":false,"owned_group_absent":true,"started_utc":"2026-12-03T16:04:40.370299Z","budget_ms":7342,"execute_ms":13,"group_check_ms":0},{"stage":"prerequisite-go","exit":0,"cancelled":false,"owned_group_absent":true,"started_utc":"2026-12-03T16:04:40.38396Z","budget_ms":7328,"execute_ms":4,"group_check_ms":0},{"stage":"prerequisite-node","exit":0,"cancelled":false,"owned_group_absent":true,"started_utc":"2026-12-03T16:04:40.388551Z","budget_ms":7323,"execute_ms":320,"group_check_ms":0},{"stage":"prerequisite-npm","exit":0,"cancelled":false,"owned_group_absent":true,"started_utc":"2026-12-03T16:04:40.7094Z","budget_ms":7003,"execute_ms":324,"group_check_ms":0}]}
+GATE_START timeout_ms=1500000 started_utc=2026-12-03T16:04:41.034526Z
+fixture gates stdout
+fixture gates stderr
+GATE_END exit=23 cancelled=false finished_utc=2026-12-03T16:04:41.426513Z
+COMMAND_START stage=source-evidence started_utc=2026-12-03T16:04:41.426699Z budget_ms=6285
+{"head":"fixture","working_tree_sha256":"fixture"}
+evidence-stderr-success
+
+COMMAND_END stage=source-evidence exit=0 cancelled=false execute_ms=13 group_check_ms=0
+COMMAND_START stage=source-evidence started_utc=2026-12-03T16:04:41.440445Z budget_ms=6271
+{"head":"fixture","working_tree_sha256":"fixture"}
+evidence-stderr-success
+
+COMMAND_END stage=source-evidence exit=0 cancelled=false execute_ms=4 group_check_ms=0
+CLEAN_END gate_exit=23 source_unchanged=true NODE_PATH=unset
+FAILED: exit status 23
+verification_receipt=test-results/verification/20261203T160441Z-1753988785
+COMMAND_START stage=source-inventory started_utc=2026-12-03T16:04:41.449366Z budget_ms=7999
+input.txt\0
+COMMAND_END stage=source-inventory exit=0 cancelled=false execute_ms=335 group_check_ms=0
+COMMAND_START stage=git-directory started_utc=2026-12-03T16:04:41.785914Z budget_ms=7662
+/fixture/history
+
+COMMAND_END stage=git-directory exit=0 cancelled=false execute_ms=10 group_check_ms=0
+COMMAND_START stage=source-evidence started_utc=2026-12-03T16:04:41.79723Z budget_ms=7651
+{"head":"fixture","working_tree_sha256":"fixture"}
+evidence-stderr-success
+
+COMMAND_END stage=source-evidence exit=0 cancelled=false execute_ms=314 group_check_ms=0
+COMMAND_START stage=source-evidence started_utc=2026-12-03T16:04:42.112153Z budget_ms=7336
+evidence-stderr-success
+{"head":"fixture","working_tree_sha256":"fixture"}
+
+COMMAND_END stage=source-evidence exit=0 cancelled=false execute_ms=4 group_check_ms=0
+COMMAND_START stage=prerequisite-go started_utc=2026-12-03T16:04:42.116733Z budget_ms=7331
+go-fixture
+
+COMMAND_END stage=prerequisite-go exit=0 cancelled=false execute_ms=4 group_check_ms=0
+PREREQUISITE tool=go output=go-fixture
+COMMAND_START stage=prerequisite-node started_utc=2026-12-03T16:04:42.121068Z budget_ms=7327
+node-fixture
+
+COMMAND_END stage=prerequisite-node exit=0 cancelled=false execute_ms=327 group_check_ms=0
+PREREQUISITE tool=node output=node-fixture
+COMMAND_START stage=prerequisite-npm started_utc=2026-12-03T16:04:42.450818Z budget_ms=6997
+prerequisite-stderr-diagnostic
+
+COMMAND_END stage=prerequisite-npm exit=24 cancelled=false execute_ms=405 group_check_ms=0
+PREREQUISITE tool=npm output=
+FAILED: npm prerequisite: prerequisite-npm: exit status 24
+verification_receipt=test-results/verification/20261203T160442Z-3089553139
+COMMAND_START stage=source-inventory started_utc=2026-12-03T16:04:42.87249Z budget_ms=7997
+input.txt\0
+COMMAND_END stage=source-inventory exit=0 cancelled=false execute_ms=324 group_check_ms=0
+COMMAND_START stage=git-directory started_utc=2026-12-03T16:04:43.197545Z budget_ms=7672
+/fixture/history
+
+COMMAND_END stage=git-directory exit=0 cancelled=false execute_ms=4 group_check_ms=0
+COMMAND_START stage=source-evidence started_utc=2026-12-03T16:04:43.202269Z budget_ms=7667
+evidence-stderr-diagnostic
+evidence-stdout-diagnostic
+
+COMMAND_END stage=source-evidence exit=25 cancelled=false execute_ms=390 group_check_ms=0
+FAILED: source digest: source-evidence: exit status 25
+verification_receipt=test-results/verification/20261203T160443Z-4096143163
+COMMAND_START stage=source-inventory started_utc=2026-12-03T16:04:43.608569Z budget_ms=7997
+input.txt\0
+COMMAND_END stage=source-inventory exit=0 cancelled=false execute_ms=346 group_check_ms=0
+COMMAND_START stage=git-directory started_utc=2026-12-03T16:04:43.958043Z budget_ms=7647
+/fixture/history
+
+COMMAND_END stage=git-directory exit=0 cancelled=false execute_ms=15 group_check_ms=0
+COMMAND_START stage=source-evidence started_utc=2026-12-03T16:04:43.975181Z budget_ms=7630
+{"head":"fixture","working_tree_sha256":"fixture"}
+evidence-stderr-success
+
+COMMAND_END stage=source-evidence exit=0 cancelled=false execute_ms=321 group_check_ms=0
+COMMAND_START stage=source-evidence started_utc=2026-12-03T16:04:44.296395Z budget_ms=7309
+{"head":"fixture","working_tree_sha256":"fixture"}
+evidence-stderr-success
+
+COMMAND_END stage=source-evidence exit=0 cancelled=false execute_ms=4 group_check_ms=0
+COMMAND_START stage=prerequisite-go started_utc=2026-12-03T16:04:44.301024Z budget_ms=7304
+go-fixture
+
+COMMAND_END stage=prerequisite-go exit=0 cancelled=false execute_ms=4 group_check_ms=0
+PREREQUISITE tool=go output=go-fixture
+COMMAND_START stage=prerequisite-node started_utc=2026-12-03T16:04:44.306077Z budget_ms=7299
+node-fixture
+
+COMMAND_END stage=prerequisite-node exit=0 cancelled=false execute_ms=395 group_check_ms=0
+PREREQUISITE tool=node output=node-fixture
+COMMAND_START stage=prerequisite-npm started_utc=2026-12-03T16:04:44.701445Z budget_ms=6904
+npm-fixture
+
+COMMAND_END stage=prerequisite-npm exit=0 cancelled=false execute_ms=327 group_check_ms=0
+PREREQUISITE tool=npm output=npm-fixture
+CLEAN_START {"gate_timeout_ms":1500000,"gate_cancelled":false,"started_utc":"2026-12-03T16:04:43.606629Z","finished_utc":"","command":"make verify -\u003e isolated make verify-gates","isolation":"new private candidate; git history read-only","node_modules_before":false,"clean_start_measured":true,"npm_cache_before":false,"node_modules_after":false,"npm_cache_after":false,"source_unchanged":false,"candidate_unchanged":false,"NODE_PATH":"unset","manual_preinstall":"none","source_before":{"head":"fixture","working_tree_sha256":"fixture"},"versions":{"go":"go-fixture","node":"node-fixture","npm":"npm-fixture"},"gate_exit":-1,"exit_code":1,"log_sha256":"","log_bytes":0,"cleanup":"not_started","auxiliary_commands":[{"stage":"source-inventory","exit":0,"cancelled":false,"owned_group_absent":true,"started_utc":"2026-12-03T16:04:43.608569Z","budget_ms":7997,"execute_ms":346,"group_check_ms":0},{"stage":"git-directory","exit":0,"cancelled":false,"owned_group_absent":true,"started_utc":"2026-12-03T16:04:43.958043Z","budget_ms":7647,"execute_ms":15,"group_check_ms":0},{"stage":"source-evidence","exit":0,"cancelled":false,"owned_group_absent":true,"started_utc":"2026-12-03T16:04:43.975181Z","budget_ms":7630,"execute_ms":321,"group_check_ms":0},{"stage":"source-evidence","exit":0,"cancelled":false,"owned_group_absent":true,"started_utc":"2026-12-03T16:04:44.296395Z","budget_ms":7309,"execute_ms":4,"group_check_ms":0},{"stage":"prerequisite-go","exit":0,"cancelled":false,"owned_group_absent":true,"started_utc":"2026-12-03T16:04:44.301024Z","budget_ms":7304,"execute_ms":4,"group_check_ms":0},{"stage":"prerequisite-node","exit":0,"cancelled":false,"owned_group_absent":true,"started_utc":"2026-12-03T16:04:44.306077Z","budget_ms":7299,"execute_ms":395,"group_check_ms":0},{"stage":"prerequisite-npm","exit":0,"cancelled":false,"owned_group_absent":true,"started_utc":"2026-12-03T16:04:44.701445Z","budget_ms":6904,"execute_ms":327,"group_check_ms":0}]}
+GATE_START timeout_ms=1500000 started_utc=2026-12-03T16:04:45.030619Z
+fixture gates stdout
+fixture gates stderr
+GATE_END exit=0 cancelled=false finished_utc=2026-12-03T16:04:45.356814Z
+COMMAND_START stage=source-evidence started_utc=2026-12-03T16:04:45.356886Z budget_ms=6249
+{"head":"fixture","working_tree_sha256":"fixture"}
+evidence-stderr-success
+
+COMMAND_END stage=source-evidence exit=0 cancelled=false execute_ms=4 group_check_ms=0
+COMMAND_START stage=source-evidence started_utc=2026-12-03T16:04:45.361629Z budget_ms=6244
+{"head":"fixture","working_tree_sha256":"fixture"}
+evidence-stderr-success
+
+COMMAND_END stage=source-evidence exit=0 cancelled=false execute_ms=5 group_check_ms=0
+COMMAND_START stage=dependency-probe started_utc=2026-12-03T16:04:45.366856Z budget_ms=6239
+probe-stderr-diagnostic
+probe-stdout-diagnostic
+
+COMMAND_END stage=dependency-probe exit=26 cancelled=false execute_ms=5 group_check_ms=0
+CLEAN_END gate_exit=0 source_unchanged=true NODE_PATH=unset
+FAILED: dependency-probe: exit status 26
+verification_receipt=test-results/verification/20261203T160445Z-4080935127
+COMMAND_START stage=source-inventory started_utc=2026-12-03T16:04:45.37652Z budget_ms=7999
+input.txt\0internal/input.txt\0
+COMMAND_END stage=source-inventory exit=0 cancelled=false execute_ms=381 group_check_ms=0
+FAILED: source parent must be a real directory
+verification_receipt=test-results/verification/20261203T160445Z-3564467350
+COMMAND_START stage=source-inventory started_utc=2026-12-03T16:04:45.7726Z budget_ms=7997
+auxiliary-ready
+
+COMMAND_END stage=source-inventory exit=-1 cancelled=true execute_ms=419 group_check_ms=0
+FAILED: source inventory: source-inventory: signal: terminated
+context canceled
+verification_receipt=test-results/verification/20261203T160446Z-1070585893
+COMMAND_START stage=source-inventory started_utc=2026-12-03T16:04:46.203919Z budget_ms=7997
+input.txt\0
+COMMAND_END stage=source-inventory exit=0 cancelled=false execute_ms=395 group_check_ms=0
+COMMAND_START stage=git-directory started_utc=2026-12-03T16:04:46.600303Z budget_ms=7601
+auxiliary-ready
+
+COMMAND_END stage=git-directory exit=-1 cancelled=true execute_ms=8 group_check_ms=0
+FAILED: git-directory: signal: terminated
+context canceled
+verification_receipt=test-results/verification/20261203T160446Z-2136876711
+COMMAND_START stage=source-inventory started_utc=2026-12-03T16:04:46.612489Z budget_ms=7999
+input.txt\0
+COMMAND_END stage=source-inventory exit=0 cancelled=false execute_ms=346 group_check_ms=0
+COMMAND_START stage=git-directory started_utc=2026-12-03T16:04:46.960147Z budget_ms=7651
+/fixture/history
+
+COMMAND_END stage=git-directory exit=0 cancelled=false execute_ms=10 group_check_ms=0
+COMMAND_START stage=source-evidence started_utc=2026-12-03T16:04:46.971629Z budget_ms=7640
+auxiliary-ready
+
+COMMAND_END stage=source-evidence exit=-1 cancelled=true execute_ms=344 group_check_ms=0
+FAILED: source digest: source-evidence: signal: terminated
+context canceled
+verification_receipt=test-results/verification/20261203T160447Z-2345471248
+COMMAND_START stage=source-inventory started_utc=2026-12-03T16:04:47.330584Z budget_ms=7998
+input.txt\0
+COMMAND_END stage=source-inventory exit=0 cancelled=false execute_ms=314 group_check_ms=0
+COMMAND_START stage=git-directory started_utc=2026-12-03T16:04:47.645259Z budget_ms=7683
+/fixture/history
+
+COMMAND_END stage=git-directory exit=0 cancelled=false execute_ms=4 group_check_ms=0
+COMMAND_START stage=source-evidence started_utc=2026-12-03T16:04:47.650818Z budget_ms=7678
+evidence-stderr-success
+{"head":"fixture","working_tree_sha256":"fixture"}
+
+COMMAND_END stage=source-evidence exit=0 cancelled=false execute_ms=328 group_check_ms=0
+COMMAND_START stage=source-evidence started_utc=2026-12-03T16:04:47.97926Z budget_ms=7349
+evidence-stderr-success
+{"head":"fixture","working_tree_sha256":"fixture"}
+
+COMMAND_END stage=source-evidence exit=0 cancelled=false execute_ms=12 group_check_ms=0
+COMMAND_START stage=prerequisite-go started_utc=2026-12-03T16:04:47.99155Z budget_ms=7337
+go-fixture
+
+COMMAND_END stage=prerequisite-go exit=0 cancelled=false execute_ms=4 group_check_ms=0
+PREREQUISITE tool=go output=go-fixture
+COMMAND_START stage=prerequisite-node started_utc=2026-12-03T16:04:47.996469Z budget_ms=7332
+node-fixture
+
+COMMAND_END stage=prerequisite-node exit=0 cancelled=false execute_ms=329 group_check_ms=0
+PREREQUISITE tool=node output=node-fixture
+COMMAND_START stage=prerequisite-npm started_utc=2026-12-03T16:04:48.326028Z budget_ms=7002
+auxiliary-ready
+
+COMMAND_END stage=prerequisite-npm exit=-1 cancelled=true execute_ms=331 group_check_ms=0
+PREREQUISITE tool=npm output=auxiliary-ready
+FAILED: npm prerequisite: prerequisite-npm: signal: terminated
+context canceled
+verification_receipt=test-results/verification/20261203T160448Z-2991385238
+COMMAND_START stage=source-inventory started_utc=2026-12-03T16:04:48.665121Z budget_ms=7999
+input.txt\0
+COMMAND_END stage=source-inventory exit=0 cancelled=false execute_ms=312 group_check_ms=0
+COMMAND_START stage=git-directory started_utc=2026-12-03T16:04:48.977639Z budget_ms=7686
+/fixture/history
+
+COMMAND_END stage=git-directory exit=0 cancelled=false execute_ms=4 group_check_ms=0
+COMMAND_START stage=source-evidence started_utc=2026-12-03T16:04:48.982263Z budget_ms=7682
+evidence-stderr-success
+{"head":"fixture","working_tree_sha256":"fixture"}
+
+COMMAND_END stage=source-evidence exit=0 cancelled=false execute_ms=322 group_check_ms=0
+COMMAND_START stage=source-evidence started_utc=2026-12-03T16:04:49.305427Z budget_ms=7358
+evidence-stderr-success
+{"head":"fixture","working_tree_sha256":"fixture"}
+
+COMMAND_END stage=source-evidence exit=0 cancelled=false execute_ms=16 group_check_ms=0
+COMMAND_START stage=prerequisite-go started_utc=2026-12-03T16:04:49.321739Z budget_ms=7342
+go-fixture
+
+COMMAND_END stage=prerequisite-go exit=0 cancelled=false execute_ms=7 group_check_ms=0
+PREREQUISITE tool=go output=go-fixture
+COMMAND_START stage=prerequisite-node started_utc=2026-12-03T16:04:49.329824Z budget_ms=7334
+node-fixture
+
+COMMAND_END stage=prerequisite-node exit=0 cancelled=false execute_ms=385 group_check_ms=0
+PREREQUISITE tool=node output=node-fixture
+COMMAND_START stage=prerequisite-npm started_utc=2026-12-03T16:04:49.715299Z budget_ms=6949
+npm-fixture
+
+COMMAND_END stage=prerequisite-npm exit=0 cancelled=false execute_ms=322 group_check_ms=0
+PREREQUISITE tool=npm output=npm-fixture
+CLEAN_START {"gate_timeout_ms":1500000,"gate_cancelled":false,"started_utc":"2026-12-03T16:04:48.664581Z","finished_utc":"","command":"make verify -\u003e isolated make verify-gates","isolation":"new private candidate; git history read-only","node_modules_before":false,"clean_start_measured":true,"npm_cache_before":false,"node_modules_after":false,"npm_cache_after":false,"source_unchanged":false,"candidate_unchanged":false,"NODE_PATH":"unset","manual_preinstall":"none","source_before":{"head":"fixture","working_tree_sha256":"fixture"},"versions":{"go":"go-fixture","node":"node-fixture","npm":"npm-fixture"},"gate_exit":-1,"exit_code":1,"log_sha256":"","log_bytes":0,"cleanup":"not_started","auxiliary_commands":[{"stage":"source-inventory","exit":0,"cancelled":false,"owned_group_absent":true,"started_utc":"2026-12-03T16:04:48.665121Z","budget_ms":7999,"execute_ms":312,"group_check_ms":0},{"stage":"git-directory","exit":0,"cancelled":false,"owned_group_absent":true,"started_utc":"2026-12-03T16:04:48.977639Z","budget_ms":7686,"execute_ms":4,"group_check_ms":0},{"stage":"source-evidence","exit":0,"cancelled":false,"owned_group_absent":true,"started_utc":"2026-12-03T16:04:48.982263Z","budget_ms":7682,"execute_ms":322,"group_check_ms":0},{"stage":"source-evidence","exit":0,"cancelled":false,"owned_group_absent":true,"started_utc":"2026-12-03T16:04:49.305427Z","budget_ms":7358,"execute_ms":16,"group_check_ms":0},{"stage":"prerequisite-go","exit":0,"cancelled":false,"owned_group_absent":true,"started_utc":"2026-12-03T16:04:49.321739Z","budget_ms":7342,"execute_ms":7,"group_check_ms":0},{"stage":"prerequisite-node","exit":0,"cancelled":false,"owned_group_absent":true,"started_utc":"2026-12-03T16:04:49.329824Z","budget_ms":7334,"execute_ms":385,"group_check_ms":0},{"stage":"prerequisite-npm","exit":0,"cancelled":false,"owned_group_absent":true,"started_utc":"2026-12-03T16:04:49.715299Z","budget_ms":6949,"execute_ms":322,"group_check_ms":0}]}
+GATE_START timeout_ms=1500000 started_utc=2026-12-03T16:04:50.038254Z
+fixture gates stdout
+fixture gates stderr
+GATE_END exit=0 cancelled=false finished_utc=2026-12-03T16:04:50.355903Z
+COMMAND_START stage=source-evidence started_utc=2026-12-03T16:04:50.355978Z budget_ms=6308
+evidence-stderr-success
+{"head":"fixture","working_tree_sha256":"fixture"}
+
+COMMAND_END stage=source-evidence exit=0 cancelled=false execute_ms=4 group_check_ms=0
+COMMAND_START stage=source-evidence started_utc=2026-12-03T16:04:50.360289Z budget_ms=6304
+evidence-stderr-success
+{"head":"fixture","working_tree_sha256":"fixture"}
+
+COMMAND_END stage=source-evidence exit=0 cancelled=false execute_ms=4 group_check_ms=0
+COMMAND_START stage=dependency-probe started_utc=2026-12-03T16:04:50.364546Z budget_ms=6299
+auxiliary-ready
+
+COMMAND_END stage=dependency-probe exit=-1 cancelled=true execute_ms=7 group_check_ms=0
+CLEAN_END gate_exit=0 source_unchanged=true NODE_PATH=unset
+FAILED: dependency-probe: signal: terminated
+context canceled
+verification_receipt=test-results/verification/20261203T160450Z-4144768914
+COMMAND_START stage=source-inventory started_utc=2026-12-03T16:04:50.376542Z budget_ms=7999
+input.txt\0
+COMMAND_END stage=source-inventory exit=0 cancelled=false execute_ms=331 group_check_ms=0
+COMMAND_START stage=git-directory started_utc=2026-12-03T16:04:50.709773Z budget_ms=7666
+/fixture/history
+
+COMMAND_END stage=git-directory exit=0 cancelled=false execute_ms=17 group_check_ms=0
+COMMAND_START stage=source-evidence started_utc=2026-12-03T16:04:50.728568Z budget_ms=7647
+evidence-stderr-success
+{"head":"fixture","working_tree_sha256":"fixture"}
+
+COMMAND_END stage=source-evidence exit=0 cancelled=false execute_ms=330 group_check_ms=0
+COMMAND_START stage=source-evidence started_utc=2026-12-03T16:04:51.059223Z budget_ms=7316
+evidence-stderr-success
+{"head":"fixture","working_tree_sha256":"fixture"}
+
+COMMAND_END stage=source-evidence exit=0 cancelled=false execute_ms=4 group_check_ms=0
+COMMAND_START stage=prerequisite-go started_utc=2026-12-03T16:04:51.064099Z budget_ms=7311
+go-fixture
+
+COMMAND_END stage=prerequisite-go exit=0 cancelled=false execute_ms=4 group_check_ms=0
+PREREQUISITE tool=go output=go-fixture
+COMMAND_START stage=prerequisite-node started_utc=2026-12-03T16:04:51.068767Z budget_ms=7307
+node-fixture
+
+COMMAND_END stage=prerequisite-node exit=0 cancelled=false execute_ms=322 group_check_ms=0
+PREREQUISITE tool=node output=node-fixture
+COMMAND_START stage=prerequisite-npm started_utc=2026-12-03T16:04:51.391596Z budget_ms=6984
+npm-fixture
+
+COMMAND_END stage=prerequisite-npm exit=0 cancelled=false execute_ms=322 group_check_ms=0
+PREREQUISITE tool=npm output=npm-fixture
+CLEAN_START {"gate_timeout_ms":1500000,"gate_cancelled":false,"started_utc":"2026-12-03T16:04:50.376116Z","finished_utc":"","command":"make verify -\u003e isolated make verify-gates","isolation":"new private candidate; git history read-only","node_modules_before":false,"clean_start_measured":true,"npm_cache_before":false,"node_modules_after":false,"npm_cache_after":false,"source_unchanged":false,"candidate_unchanged":false,"NODE_PATH":"unset","manual_preinstall":"none","source_before":{"head":"fixture","working_tree_sha256":"fixture"},"versions":{"go":"go-fixture","node":"node-fixture","npm":"npm-fixture"},"gate_exit":-1,"exit_code":1,"log_sha256":"","log_bytes":0,"cleanup":"not_started","auxiliary_commands":[{"stage":"source-inventory","exit":0,"cancelled":false,"owned_group_absent":true,"started_utc":"2026-12-03T16:04:50.376542Z","budget_ms":7999,"execute_ms":331,"group_check_ms":0},{"stage":"git-directory","exit":0,"cancelled":false,"owned_group_absent":true,"started_utc":"2026-12-03T16:04:50.709773Z","budget_ms":7666,"execute_ms":17,"group_check_ms":0},{"stage":"source-evidence","exit":0,"cancelled":false,"owned_group_absent":true,"started_utc":"2026-12-03T16:04:50.728568Z","budget_ms":7647,"execute_ms":330,"group_check_ms":0},{"stage":"source-evidence","exit":0,"cancelled":false,"owned_group_absent":true,"started_utc":"2026-12-03T16:04:51.059223Z","budget_ms":7316,"execute_ms":4,"group_check_ms":0},{"stage":"prerequisite-go","exit":0,"cancelled":false,"owned_group_absent":true,"started_utc":"2026-12-03T16:04:51.064099Z","budget_ms":7311,"execute_ms":4,"group_check_ms":0},{"stage":"prerequisite-node","exit":0,"cancelled":false,"owned_group_absent":true,"started_utc":"2026-12-03T16:04:51.068767Z","budget_ms":7307,"execute_ms":322,"group_check_ms":0},{"stage":"prerequisite-npm","exit":0,"cancelled":false,"owned_group_absent":true,"started_utc":"2026-12-03T16:04:51.391596Z","budget_ms":6984,"execute_ms":322,"group_check_ms":0}]}
+GATE_START timeout_ms=1500000 started_utc=2026-12-03T16:04:51.719772Z
+auxiliary-ready
+GATE_END exit=-1 cancelled=true finished_utc=2026-12-03T16:04:52.121265Z
+COMMAND_START stage=source-evidence started_utc=2026-12-03T16:04:52.121388Z budget_ms=0
+
+COMMAND_END stage=source-evidence exit=-1 cancelled=true execute_ms=0 group_check_ms=0
+COMMAND_START stage=source-evidence started_utc=2026-12-03T16:04:52.121528Z budget_ms=0
+
+COMMAND_END stage=source-evidence exit=-1 cancelled=true execute_ms=0 group_check_ms=0
+CLEAN_END gate_exit=-1 source_unchanged=false NODE_PATH=unset
+FAILED: signal: terminated
+context canceled
+source digest: source-evidence: context canceled
+candidate source changed during gates
+source digest: source-evidence: context canceled
+source changed during verification
+verification_receipt=test-results/verification/20261203T160452Z-1395531930
+COMMAND_START stage=source-inventory started_utc=2026-12-03T16:04:52.132352Z budget_ms=14999
+input.txt\0
+COMMAND_END stage=source-inventory exit=0 cancelled=false execute_ms=314 group_check_ms=0
+COMMAND_START stage=git-directory started_utc=2026-12-03T16:04:52.447125Z budget_ms=14684
+/fixture/history
+
+COMMAND_END stage=git-directory exit=0 cancelled=false execute_ms=4 group_check_ms=0
+COMMAND_START stage=source-evidence started_utc=2026-12-03T16:04:52.451646Z budget_ms=14680
+evidence-stderr-success
+{"head":"fixture","working_tree_sha256":"fixture"}
+
+COMMAND_END stage=source-evidence exit=0 cancelled=false execute_ms=327 group_check_ms=0
+COMMAND_START stage=source-evidence started_utc=2026-12-03T16:04:52.779189Z budget_ms=14352
+{"head":"fixture","working_tree_sha256":"fixture"}
+evidence-stderr-success
+
+COMMAND_END stage=source-evidence exit=0 cancelled=false execute_ms=13 group_check_ms=0
+COMMAND_START stage=prerequisite-go started_utc=2026-12-03T16:04:52.792844Z budget_ms=14338
+go-fixture
+
+COMMAND_END stage=prerequisite-go exit=0 cancelled=false execute_ms=5 group_check_ms=0
+PREREQUISITE tool=go output=go-fixture
+COMMAND_START stage=prerequisite-node started_utc=2026-12-03T16:04:52.798586Z budget_ms=14333
+node-fixture
+
+COMMAND_END stage=prerequisite-node exit=0 cancelled=false execute_ms=328 group_check_ms=0
+PREREQUISITE tool=node output=node-fixture
+COMMAND_START stage=prerequisite-npm started_utc=2026-12-03T16:04:53.127354Z budget_ms=14004
+npm-fixture
+
+COMMAND_END stage=prerequisite-npm exit=0 cancelled=false execute_ms=314 group_check_ms=0
+PREREQUISITE tool=npm output=npm-fixture
+CLEAN_START {"gate_timeout_ms":5000,"gate_cancelled":false,"started_utc":"2026-12-03T16:04:52.131882Z","finished_utc":"","command":"make verify -\u003e isolated make verify-gates","isolation":"new private candidate; git history read-only","node_modules_before":false,"clean_start_measured":true,"npm_cache_before":false,"node_modules_after":false,"npm_cache_after":false,"source_unchanged":false,"candidate_unchanged":false,"NODE_PATH":"unset","manual_preinstall":"none","source_before":{"head":"fixture","working_tree_sha256":"fixture"},"versions":{"go":"go-fixture","node":"node-fixture","npm":"npm-fixture"},"gate_exit":-1,"exit_code":1,"log_sha256":"","log_bytes":0,"cleanup":"not_started","auxiliary_commands":[{"stage":"source-inventory","exit":0,"cancelled":false,"owned_group_absent":true,"started_utc":"2026-12-03T16:04:52.132352Z","budget_ms":14999,"execute_ms":314,"group_check_ms":0},{"stage":"git-directory","exit":0,"cancelled":false,"owned_group_absent":true,"started_utc":"2026-12-03T16:04:52.447125Z","budget_ms":14684,"execute_ms":4,"group_check_ms":0},{"stage":"source-evidence","exit":0,"cancelled":false,"owned_group_absent":true,"started_utc":"2026-12-03T16:04:52.451646Z","budget_ms":14680,"execute_ms":327,"group_check_ms":0},{"stage":"source-evidence","exit":0,"cancelled":false,"owned_group_absent":true,"started_utc":"2026-12-03T16:04:52.779189Z","budget_ms":14352,"execute_ms":13,"group_check_ms":0},{"stage":"prerequisite-go","exit":0,"cancelled":false,"owned_group_absent":true,"started_utc":"2026-12-03T16:04:52.792844Z","budget_ms":14338,"execute_ms":5,"group_check_ms":0},{"stage":"prerequisite-node","exit":0,"cancelled":false,"owned_group_absent":true,"started_utc":"2026-12-03T16:04:52.798586Z","budget_ms":14333,"execute_ms":328,"group_check_ms":0},{"stage":"prerequisite-npm","exit":0,"cancelled":false,"owned_group_absent":true,"started_utc":"2026-12-03T16:04:53.127354Z","budget_ms":14004,"execute_ms":314,"group_check_ms":0}]}
+GATE_START timeout_ms=5000 started_utc=2026-12-03T16:04:53.44254Z
+auxiliary-ready
+GATE_END exit=-1 cancelled=true finished_utc=2026-12-03T16:04:58.445321Z
+COMMAND_START stage=source-evidence started_utc=2026-12-03T16:04:58.44556Z budget_ms=8686
+{"head":"fixture","working_tree_sha256":"fixture"}
+evidence-stderr-success
+
+COMMAND_END stage=source-evidence exit=0 cancelled=false execute_ms=16 group_check_ms=0
+COMMAND_START stage=source-evidence started_utc=2026-12-03T16:04:58.462479Z budget_ms=8669
+{"head":"fixture","working_tree_sha256":"fixture"}
+evidence-stderr-success
+
+COMMAND_END stage=source-evidence exit=0 cancelled=false execute_ms=18 group_check_ms=0
+CLEAN_END gate_exit=-1 source_unchanged=true NODE_PATH=unset
+FAILED: signal: terminated
+context deadline exceeded
+FAIL
+FAIL	model-relay/tests/verify	25.168s
+FAIL

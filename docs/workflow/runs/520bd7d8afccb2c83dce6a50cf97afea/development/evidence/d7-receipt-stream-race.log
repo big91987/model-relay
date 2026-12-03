@@ -1,0 +1,60 @@
+=== RUN   TestSpeechStreamForwardsFirstAudioBeforeTerminal
+--- PASS: TestSpeechStreamForwardsFirstAudioBeforeTerminal (2.58s)
+=== RUN   TestSpeechStreamStopCancelsUpstreamAndAllowsNextGeneration
+--- PASS: TestSpeechStreamStopCancelsUpstreamAndAllowsNextGeneration (2.58s)
+=== RUN   TestSpeechStreamStopSettlementOwnsBillingDecision
+--- PASS: TestSpeechStreamStopSettlementOwnsBillingDecision (2.54s)
+=== RUN   TestSpeechStreamClientDisconnectSettlesStopped
+--- PASS: TestSpeechStreamClientDisconnectSettlesStopped (2.55s)
+=== RUN   TestSpeechStreamFailureMatrix
+=== RUN   TestSpeechStreamFailureMatrix/reject
+=== RUN   TestSpeechStreamFailureMatrix/http
+=== RUN   TestSpeechStreamFailureMatrix/incomplete
+=== RUN   TestSpeechStreamFailureMatrix/bad_hex
+=== RUN   TestSpeechStreamFailureMatrix/not_mp3
+=== RUN   TestSpeechStreamFailureMatrix/bad_status
+--- PASS: TestSpeechStreamFailureMatrix (15.76s)
+    --- PASS: TestSpeechStreamFailureMatrix/reject (2.61s)
+    --- PASS: TestSpeechStreamFailureMatrix/http (2.62s)
+    --- PASS: TestSpeechStreamFailureMatrix/incomplete (2.62s)
+    --- PASS: TestSpeechStreamFailureMatrix/bad_hex (2.62s)
+    --- PASS: TestSpeechStreamFailureMatrix/not_mp3 (2.63s)
+    --- PASS: TestSpeechStreamFailureMatrix/bad_status (2.65s)
+=== RUN   TestSpeechStreamTTLFollowsElapsedTimeNotWallClock
+=== RUN   TestSpeechStreamTTLFollowsElapsedTimeNotWallClock/rollback_does_not_extend_the_TTL
+2026/12/03 23:26:34 effective_clock_rollback: UTC high water retained; verify host time synchronization; do not reset database windows
+=== RUN   TestSpeechStreamTTLFollowsElapsedTimeNotWallClock/forward_jump_alone_does_not_expire_a_fresh_input
+--- PASS: TestSpeechStreamTTLFollowsElapsedTimeNotWallClock (5.47s)
+    --- PASS: TestSpeechStreamTTLFollowsElapsedTimeNotWallClock/rollback_does_not_extend_the_TTL (2.85s)
+    --- PASS: TestSpeechStreamTTLFollowsElapsedTimeNotWallClock/forward_jump_alone_does_not_expire_a_fresh_input (2.62s)
+=== RUN   TestSpeechStreamTTLReleasesAdmissionWithoutFetch
+--- PASS: TestSpeechStreamTTLReleasesAdmissionWithoutFetch (2.83s)
+=== RUN   TestSpeechStreamIdempotentReplayDoesNotOpenSecondStream
+--- PASS: TestSpeechStreamIdempotentReplayDoesNotOpenSecondStream (2.80s)
+=== RUN   TestSpeechStreamTenantIsolationAndStopBeforeFetch
+--- PASS: TestSpeechStreamTenantIsolationAndStopBeforeFetch (5.20s)
+=== RUN   TestSpeechStreamStopAfterProviderReturnKeepsReceiptPending
+--- PASS: TestSpeechStreamStopAfterProviderReturnKeepsReceiptPending (2.62s)
+=== RUN   TestSpeechStreamStopBeforeCommitChargesKnownReceiptOnce
+--- PASS: TestSpeechStreamStopBeforeCommitChargesKnownReceiptOnce (2.62s)
+=== RUN   TestSpeechStreamSuccessWinsBeforeStop
+--- PASS: TestSpeechStreamSuccessWinsBeforeStop (2.62s)
+=== RUN   TestSpeechStreamFailureWinsBeforeStop
+--- PASS: TestSpeechStreamFailureWinsBeforeStop (2.63s)
+=== RUN   TestSpeechStreamSettlementFailureRetainsDispatchedReceiptPending
+2026/12/03 23:27:01 storage_write_failed
+--- PASS: TestSpeechStreamSettlementFailureRetainsDispatchedReceiptPending (2.63s)
+=== RUN   TestSpeechStreamSettlementRetrySettlesRetainedStream
+2026/12/03 23:27:03 storage_write_failed
+2026/12/03 23:27:03 storage_write_failed
+--- PASS: TestSpeechStreamSettlementRetrySettlesRetainedStream (2.68s)
+=== RUN   TestSpeechStreamStopBetweenCheckAndFetchNeverStartsUpstream
+--- PASS: TestSpeechStreamStopBetweenCheckAndFetchNeverStartsUpstream (2.63s)
+=== RUN   TestSpeechStreamRetainedSessionRetentionBound
+--- PASS: TestSpeechStreamRetainedSessionRetentionBound (0.00s)
+=== RUN   TestSpeechStreamSyncEntryStillReturnsCompleteAudio
+--- PASS: TestSpeechStreamSyncEntryStillReturnsCompleteAudio (2.61s)
+=== RUN   TestSpeechStreamOwnershipContract
+--- PASS: TestSpeechStreamOwnershipContract (0.00s)
+PASS
+ok  	model-relay/internal/relay	64.953s
