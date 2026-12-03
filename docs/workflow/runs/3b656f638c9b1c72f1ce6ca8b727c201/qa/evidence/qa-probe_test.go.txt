@@ -1,0 +1,172 @@
+package relay
+
+// QA-only probes for the acceptance gaps that the durable speech suite does
+// not yet assert: controlled voice failure/empty states, expired idempotent
+// replay, and speech-route permission denial. This file is removed after the
+// QA run; it does not change product code.
+
+import (
+	"bytes"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+	"time"
+)
+
+func qaSpeechPost(t *testing.T, fixture *speechFixture, tenant, keyID string, cookie *http.Cookie, operation, alias string) (int, map[string]any) {
+	t.Helper()
+	payload, _ := json.Marshal(map[string]any{"alias": alias, "voice_id": "male-qn-qingse", "text": "权限探测"})
+	request := httptest.NewRequest("POST", "http://127.0.0.1:5544/admin/api/speech/syntheses?tenant="+tenant, bytes.NewReader(payload))
+	request.Header.Set("Content-Type", "application/json")
+	request.Header.Set("Origin", "http://127.0.0.1:5544")
+	request.Header.Set("X-CSRF-Token", fixture.admin.csrf)
+	if keyID != "" {
+		request.Header.Set("X-Console-Key-ID", keyID)
+	}
+	request.Header.Set("Idempotency-Key", operation)
+	if cookie != nil {
+		request.AddCookie(cookie)
+	}
+	writer := httptest.NewRecorder()
+	fixture.server.ServeHTTP(writer, request)
+	var result map[string]any
+	_ = json.Unmarshal(writer.Body.Bytes(), &result)
+	return writer.Code, result
+}
+
+func qaErrorCode(t *testing.T, result map[string]any) string {
+	t.Helper()
+	failure, ok := result["error"].(map[string]any)
+	if !ok {
+		return ""
+	}
+	code, _ := failure["code"].(string)
+	return code
+}
+
+func TestQAProbeVoiceFailureAndEmptyStates(t *testing.T) {
+	fixture := newSpeechFixture(t)
+
+	// A valid empty catalogue is a success with no injected placeholder voice.
+	fixture.upstream.voiceBody = `{"base_resp":{"status_code":0},"system_voice":[]}`
+	status, body := fixture.voices(true)
+	if status != 200 {
+		t.Fatalf("empty catalogue: %d %v", status, body)
+	}
+	voices, ok := body["voices"].([]any)
+	if !ok || len(voices) != 0 || body["fetched_at"] == "" {
+		t.Fatalf("empty catalogue must not inject voices: %v", body)
+	}
+
+	// A business rejection is a typed provider failure, not an empty success.
+	fixture.upstream.voiceBody = `{"base_resp":{"status_code":1004,"status_msg":"invalid api key"}}`
+	status, body = fixture.voices(true)
+	if status != 502 || qaErrorCode(t, body) != "provider_auth_failed" {
+		t.Fatalf("voice auth rejection: %d %v", status, body)
+	}
+
+	// An HTTP failure is distinguishable as unavailable.
+	fixture.upstream.voiceCode = 500
+	fixture.upstream.voiceBody = `{"base_resp":{"status_code":1000,"status_msg":"server"}}`
+	status, body = fixture.voices(true)
+	if status != 502 || qaErrorCode(t, body) != "provider_unavailable" {
+		t.Fatalf("voice HTTP failure: %d %v", status, body)
+	}
+
+	// A malformed answer is rejected, and a later refresh is not served from cache.
+	fixture.upstream.voiceCode = 200
+	fixture.upstream.voiceBody = `not-json`
+	status, body = fixture.voices(true)
+	if status != 502 || qaErrorCode(t, body) != "provider_voice_invalid" {
+		t.Fatalf("voice malformed answer: %d %v", status, body)
+	}
+	fixture.upstream.voiceBody = `{"base_resp":{"status_code":0},"system_voice":[{"voice_id":"male-qn-qingse","voice_name":"青涩青年音色"}]}`
+	status, body = fixture.voices(false)
+	if status != 200 || body["cached"] == true {
+		t.Fatalf("failure must not be cached: %d %v", status, body)
+	}
+}
+
+func TestQAProbeExpiredIdempotentReplay(t *testing.T) {
+	fixture := newSpeechFixture(t)
+	input := map[string]any{"alias": "voice", "voice_id": "male-qn-qingse", "text": "保留测试"}
+	status, result := fixture.synthesize("qa-expiry-op", input)
+	if status != 200 || result["audio_state"] != "ready" {
+		t.Fatalf("synthesis: %d %v", status, result)
+	}
+	requestID := result["request_id"].(string)
+	hits := fixture.upstream.synthHits
+	fixture.advance(24*time.Hour + time.Second)
+
+	status, replay := fixture.synthesize("qa-expiry-op", input)
+	if status != 200 || replay["request_id"] != requestID {
+		t.Fatalf("expired replay must return the same request: %d %v", status, replay)
+	}
+	if replay["audio_state"] != "expired" {
+		t.Fatalf("expired replay must not claim ready audio: %v", replay["audio_state"])
+	}
+	if fixture.upstream.synthHits != hits {
+		t.Fatalf("expired replay reached the provider: %d -> %d", hits, fixture.upstream.synthHits)
+	}
+	audio := fixture.audio(requestID, nil)
+	if audio.Code != 410 {
+		t.Fatalf("expired audio: %d", audio.Code)
+	}
+	var charges int
+	if err := fixture.server.Store.DB.QueryRow("SELECT count(*) FROM charge_entries WHERE request_id=?", requestID).Scan(&charges); err != nil || charges != 1 {
+		t.Fatalf("expiry must not duplicate charges: %d %v", charges, err)
+	}
+}
+
+func TestQAProbeSpeechPermissionDenials(t *testing.T) {
+	fixture := newSpeechFixture(t)
+
+	// No session is rejected before the provider.
+	status, body := qaSpeechPost(t, fixture, fixture.tenant, fixture.keyID, nil, "qa-no-session", "voice")
+	if status != 401 || fixture.upstream.synthHits != 0 {
+		t.Fatalf("no session: %d %v hits=%d", status, body, fixture.upstream.synthHits)
+	}
+	// An unknown key is rejected in the requested tenant.
+	status, body = qaSpeechPost(t, fixture, fixture.tenant, "qa-missing-key", fixture.admin.cookie, "qa-bad-key", "voice")
+	if status != 401 || fixture.upstream.synthHits != 0 {
+		t.Fatalf("unknown key: %d %v hits=%d", status, body, fixture.upstream.synthHits)
+	}
+	// A key owned by another tenant cannot be used with this tenant.
+	status, other := fixture.admin.call("POST", "tenants", map[string]any{"name": "QA other"}, "")
+	if status != 201 {
+		t.Fatalf("other tenant: %d", status)
+	}
+	otherTenant := other["id"].(string)
+	if status, _ := fixture.admin.call("PUT", "models/voice/tenant-grants", map[string]any{"tenants": []string{fixture.tenant, otherTenant}}, "qa-grant"); status != 200 {
+		t.Fatalf("grant other tenant: %d", status)
+	}
+	status, otherKey := fixture.admin.call("POST", "tenants/"+otherTenant+"/keys", KeyInput{Name: "qa other key", Application: "tests", Enabled: true, Models: []string{"voice"}, Revision: 1}, "qa-other-key")
+	if status != 201 {
+		t.Fatalf("other key: %d", status)
+	}
+	status, body = qaSpeechPost(t, fixture, fixture.tenant, otherKey["id"].(string), fixture.admin.cookie, "qa-cross-tenant", "voice")
+	if status != 401 || fixture.upstream.synthHits != 0 {
+		t.Fatalf("cross-tenant key: %d %v hits=%d", status, body, fixture.upstream.synthHits)
+	}
+	// A speech model granted to the tenant but not to the key is forbidden.
+	model := map[string]any{"alias": "qa-ungranted", "kind": "speech", "enabled": true, "candidates": []map[string]any{{"upstream_id": 1, "remote_model": "speech-2.8-hd", "enabled": true, "priority": 0, "weight": 1}}}
+	if status, _ := fixture.admin.call("POST", "models", model, "qa-ungranted-model"); status != 201 {
+		t.Fatalf("ungranted model: %d", status)
+	}
+	if status, _ := fixture.admin.call("PUT", "models/qa-ungranted/tenant-grants", map[string]any{"tenants": []string{fixture.tenant}}, "qa-ungranted-grant"); status != 200 {
+		t.Fatalf("ungranted tenant grant: %d", status)
+	}
+	status, body = qaSpeechPost(t, fixture, fixture.tenant, fixture.keyID, fixture.admin.cookie, "qa-ungranted", "qa-ungranted")
+	if status != 403 || qaErrorCode(t, body) != "model_forbidden" || fixture.upstream.synthHits != 0 {
+		t.Fatalf("ungranted model: %d %v hits=%d", status, body, fixture.upstream.synthHits)
+	}
+	// A paused tenant is rejected by the shared admission gate before dispatch.
+	if _, err := fixture.server.Store.DB.Exec("UPDATE tenants SET active=0 WHERE id=?", fixture.tenant); err != nil {
+		t.Fatalf("pause tenant: %v", err)
+	}
+	status, body = qaSpeechPost(t, fixture, fixture.tenant, fixture.keyID, fixture.admin.cookie, "qa-paused", "voice")
+	if status != 403 || qaErrorCode(t, body) != "tenant_paused" || fixture.upstream.synthHits != 0 {
+		t.Fatalf("paused tenant: %d %v hits=%d", status, body, fixture.upstream.synthHits)
+	}
+}

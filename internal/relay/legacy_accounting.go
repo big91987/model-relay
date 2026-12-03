@@ -75,8 +75,8 @@ func (server *Server) reconcileLegacy(writer http.ResponseWriter, request *http.
 		failure(writer, 400, "all_dispatch_evidence_required", "")
 		return
 	}
-	var closed int
-	if transaction.QueryRow("SELECT count(*) FROM bills WHERE tenant_id=? AND period=?", tenantID, period).Scan(&closed) != nil || closed != 0 {
+	closed, err := billPeriodClosed(transaction, tenantID, period)
+	if err != nil || closed {
 		failure(writer, 409, "closed_bill_requires_correction", "")
 		return
 	}
@@ -111,7 +111,7 @@ func (server *Server) reconcileLegacy(writer http.ResponseWriter, request *http.
 			return
 		}
 		if !existing {
-			if _, err := transaction.Exec("INSERT INTO request_prices VALUES(?,?,?,?,?,?,?,?,?)", requestID, attempt.Upstream, "legacy_unpriced", 0, 0, 0, 0, 0, 0); err != nil {
+			if _, err := transaction.Exec("INSERT INTO request_prices(request_id,upstream_id,price_id,cost_input,cost_output,tenant_input,tenant_output,max_input,max_output,cost_characters,tenant_characters) VALUES(?,?,?,?,?,?,?,?,?,NULL,NULL)", requestID, attempt.Upstream, "legacy_unpriced", 0, 0, 0, 0, 0, 0); err != nil {
 				failure(writer, 503, "storage_unavailable", "")
 				return
 			}
@@ -128,7 +128,7 @@ func (server *Server) reconcileLegacy(writer http.ResponseWriter, request *http.
 			return
 		}
 		if actualAttempts == 0 {
-			_, err = transaction.Exec("INSERT INTO charge_entries VALUES(?,?,?,?,?,?,?,?,?,?,?)", randomSecret(16), requestID, attempt.Ordinal, revision+1, period, attempt.Input, attempt.Output, cost, fee, input.Reason, input.Evidence)
+			_, err = transaction.Exec("INSERT INTO charge_entries(id,request_id,ordinal,revision,period,input_tokens,output_tokens,cost,fee,reason,evidence,characters) VALUES(?,?,?,?,?,?,?,?,?,?,?,0)", randomSecret(16), requestID, attempt.Ordinal, revision+1, period, attempt.Input, attempt.Output, cost, fee, input.Reason, input.Evidence)
 		} else {
 			_, err = transaction.Exec("INSERT INTO usage_reconciliations VALUES(?,?,?,?,?,?,?)", requestID, attempt.Ordinal, revision+1, attempt.Input, attempt.Output, input.Reason, input.Evidence)
 		}

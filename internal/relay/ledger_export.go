@@ -176,10 +176,32 @@ const requestLedgerExportProjection = "r.id,r.time,c.tenant_id,r.key_id,r.alias,
 // request row already carries its request-time identity snapshot.
 const requestLedgerFrom = " FROM requests r LEFT JOIN key_controls c ON c.key_id=r.key_id LEFT JOIN admissions a ON a.request_id=r.id"
 
+// requestLedgerTenant reads the tenant a request's key belongs to. Request-
+// scoped console reads (the speech artifact route) resolve their visibility
+// scope through this one lookup instead of their own join.
+func requestLedgerTenant(transaction *sql.Tx, requestID string) (string, error) {
+	var tenantID string
+	err := transaction.QueryRow("SELECT c.tenant_id FROM requests r JOIN key_controls c ON c.key_id=r.key_id WHERE r.id=?", requestID).Scan(&tenantID)
+	return tenantID, err
+}
+
+// requestLedgerVisible reports whether one request is inside the resolved
+// report visibility. It reuses the ledger's join boundary and scope predicate,
+// so an artifact route cannot drift from the call-log visibility rule.
+func requestLedgerVisible(transaction *sql.Tx, visibility reportVisibility, requestID string) (bool, error) {
+	scope := requestLedgerExportScope{reportVisibility: visibility, RequestID: requestID}
+	where, args := scope.predicate()
+	var count int
+	if err := transaction.QueryRow("SELECT count(*)"+requestLedgerFrom+" WHERE "+where, args...).Scan(&count); err != nil {
+		return false, err
+	}
+	return count > 0, nil
+}
+
 // requestLedgerExportColumns is the ordered projection this capability
 // publishes. The adapter serializes exactly these columns, so a projection
 // change cannot silently diverge from the read model.
-var requestLedgerExportColumns = []string{"id", "time", "tenant_id", "key_id", "alias", "state", "error_code", "duration_ms", "prompt_tokens", "completion_tokens", "total_tokens", "confirmed_input_tokens", "confirmed_output_tokens", "period", "pending", "fee_reserved", "cost_micro_usd", "fee_micro_usd", "legacy_pending", "fee_status"}
+var requestLedgerExportColumns = []string{"id", "time", "tenant_id", "key_id", "alias", "state", "error_code", "duration_ms", "prompt_tokens", "completion_tokens", "total_tokens", "confirmed_input_tokens", "confirmed_output_tokens", "period", "pending", "fee_reserved", "cost_micro_usd", "fee_micro_usd", "legacy_pending", "usage_unit", "usage_characters", "confirmed_characters", "voice_id", "voice_name", "audio_state", "retained_until", "fee_status"}
 
 // requestLedgerExportResult is the capability's result contract: the matching
 // total and the capped rows from the same transaction snapshot.

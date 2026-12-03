@@ -43,3 +43,13 @@ Relay 模块组使用 `make verify-relay-module MODULE=<模块>`，在同一 Go 
 新增用例放到已有分组，例如 `internal/relay/*_test.go`、`web/tests/` 或 `tests/browser/*.test.mjs`。新模块和跨模块依赖在规则表登记。合入前可用 `make verify-change-selftest` 在临时检出中验证样式和 Go 两类真实改动。
 
 在输出的 `verification_receipt` 目录打开 `state.json` 和 `verify.log`，查看比较起点、改动文件、选测原因、实际执行命令、退出码和耗时。选测结果覆盖回执里实际执行的检查。
+
+## 私有真实供应商用例（语音）
+
+`tests/change-rules.json` 的 `real-speech-private` 组带 `post` 标记：它不参与普通选测，只在所有已选受控检查成功后运行，并且只在明确提供私有配置时运行。
+
+- 私有配置来源：环境变量 `REALPROVIDER_SPEECH_ENV_FILE`（可给相对工作区的路径），或本工作区被 Git 忽略的 `test-results/private/minimax-tts.env`。文件只由测试进程读取；选择器不读取、不打印、不复制其内容，也不把它写入回执。
+- 没有私有配置（常规 CI、其他工作区）时，回执 `real_speech.status=not_run`、`reason=private_config_absent`，固定回归照常通过。
+- 受控检查失败时不启动真实用例（`reason=controlled_regression_failed`），避免无意义计费。
+- 真实用例只做一次系统音色查询和一次短文本合成，无自动计费重试；失败时回执 `real_speech.status=failed`、`exit=1`，并在回执目录写脱敏报告 `real-speech.md`（仅模型、音色、字符用量、格式、字节、耗时、费用/成本与产品错误码）。
+- 安全边界：不关闭出站策略、不指定自定义 IP、不放宽重定向或私网规则；授权、余额、网络或协议错误直接留证并停止。

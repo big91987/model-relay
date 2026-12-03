@@ -27,8 +27,9 @@ type ControlledKey struct {
 	// the set form of the same key∧tenant grant predicate the admission
 	// transaction enforces. Both are safe to expose: neither reveals a
 	// credential or digest.
-	Usable     bool     `json:"usable"`
-	ChatModels []string `json:"chat_models"`
+	Usable       bool     `json:"usable"`
+	ChatModels   []string `json:"chat_models"`
+	SpeechModels []string `json:"speech_models"`
 }
 
 // modelGrantJoin is the one definition of "this key may call this model": the
@@ -116,9 +117,11 @@ func stringList(transaction *sql.Tx, query string, arguments ...any) ([]string, 
 // callableChatModels returns the chat aliases a key may call right now: the
 // enabled chat models that are both tenant-granted and key-granted. It is the
 // set form of the same grant predicate the gateway authorizes with, so the
-// console dropdown and the admission decision come from one rule.
+// console dropdown and the admission decision come from one rule. The speech
+// equivalent lives beside the speech authorization rule in speech_policy.go
+// (speechCallableModels); each capability owns its own grant projection.
 func callableChatModels(transaction *sql.Tx, keyID string) ([]string, error) {
-	return stringList(transaction, "SELECT m.alias FROM models m JOIN "+modelGrantJoin+" WHERE k.key_id=? AND m.alias=k.alias AND m.enabled=1 AND m.kind='chat' ORDER BY m.alias", keyID)
+	return stringList(transaction, "SELECT m.alias FROM models m JOIN "+modelGrantJoin+" WHERE k.key_id=? AND m.alias=k.alias AND m.enabled=1 AND m.kind=? ORDER BY m.alias", keyID, endpointChat)
 }
 
 // fillKeyAvailability sets the derived facts the console renders for a key.
@@ -134,6 +137,11 @@ func fillKeyAvailability(transaction *sql.Tx, value *ControlledKey, tenantActive
 		return err
 	}
 	value.ChatModels = models
+	speech, err := speechCallableModels(transaction, value.ID)
+	if err != nil {
+		return err
+	}
+	value.SpeechModels = speech
 	return nil
 }
 

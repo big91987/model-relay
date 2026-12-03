@@ -33,6 +33,21 @@ describe('ApiClient', () => {
     expect(init.headers['Idempotency-Key']).toBe('operation-1');
   });
 
+  it('turns a selected key identifier into the declared protocol header', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response('{"ok":true}', { status: 200 }));
+    vi.stubGlobal('fetch', fetchMock);
+    const { api } = client();
+    await api.request('speech/syntheses?tenant=t1', 'POST', { text: 'x' }, 'operation-1', { keyID: 'key-1' });
+    const [, init] = fetchMock.mock.calls[0];
+    expect(init.headers['X-Console-Key-ID']).toBe('key-1');
+    expect(init.headers['X-CSRF-Token']).toBe('csrf-token');
+  });
+
+  it('builds same-origin management asset URLs through the shared path owner', () => {
+    const { api } = client();
+    expect(api.url('speech/syntheses/req-1/audio?tenant=t1')).toBe('/admin/api/speech/syntheses/req-1/audio?tenant=t1');
+  });
+
   it('maps server error codes and signs out on 401', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('{"error":{"code":"unauthorized"}}', { status: 401 })));
     const { api, state } = client();

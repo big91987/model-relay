@@ -39,50 +39,10 @@ INSERT INTO models_video_upgrade SELECT alias,enabled,revision,legacy_remote_mod
 DROP TABLE models;
 ALTER TABLE models_video_upgrade RENAME TO models;`
 
-// videoRebuildChildren lists the tables that reference models(alias); their
-// row counts must be identical before and after the rebuild so a broken
-// foreign-key graph can never be committed.
-var videoRebuildChildren = []string{"route_candidates", "tenant_model_grants", "key_model_grants", "model_bounds", "prices", "model_favorites", "model_route_policies"}
-
+// rebuildModelsForVideo widens the kind domain through the single models-kind
+// rebuild seam in model_identity_schema.go; it only supplies the frozen DDL.
 func rebuildModelsForVideo(transaction *sql.Tx) error {
-	// Children may not exist yet on older upgrade paths (the routing
-	// extension lands after this step on a 1→6 climb); conservation applies
-	// to whichever child tables exist at this point.
-	counts := func() (map[string]int, error) {
-		values := map[string]int{}
-		for _, table := range append([]string{"models"}, videoRebuildChildren...) {
-			var present int
-			if err := transaction.QueryRow("SELECT count(*) FROM sqlite_master WHERE type='table' AND name=?", table).Scan(&present); err != nil {
-				return nil, err
-			}
-			if present == 0 {
-				continue
-			}
-			var count int
-			if err := transaction.QueryRow("SELECT count(*) FROM " + table).Scan(&count); err != nil {
-				return nil, err
-			}
-			values[table] = count
-		}
-		return values, nil
-	}
-	before, err := counts()
-	if err != nil {
-		return err
-	}
-	if _, err := transaction.Exec(videoKindUpgrade); err != nil {
-		return err
-	}
-	after, err := counts()
-	if err != nil {
-		return err
-	}
-	for table, count := range before {
-		if after[table] != count {
-			return errors.New("video kind migration lost rows in " + table)
-		}
-	}
-	return validateModelKinds(transaction)
+	return rebuildModelsKind(transaction, videoKindUpgrade)
 }
 
 // validateVideoSchema verifies the schema 6 video contract: table shape via

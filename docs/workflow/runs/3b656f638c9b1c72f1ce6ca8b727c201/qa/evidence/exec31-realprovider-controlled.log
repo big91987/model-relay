@@ -1,0 +1,28 @@
+=== RUN   TestSpeechBillingComparisonCatchesMismatches
+=== RUN   TestSpeechBillingComparisonCatchesMismatches/missing_response_usage
+=== RUN   TestSpeechBillingComparisonCatchesMismatches/response_confirmed_mismatch
+=== RUN   TestSpeechBillingComparisonCatchesMismatches/detail_usage_mismatch
+=== RUN   TestSpeechBillingComparisonCatchesMismatches/detail_confirmed_mismatch
+=== RUN   TestSpeechBillingComparisonCatchesMismatches/missing_charge_entry
+=== RUN   TestSpeechBillingComparisonCatchesMismatches/charge_characters_mismatch
+=== RUN   TestSpeechBillingComparisonCatchesMismatches/missing_response_fee
+=== RUN   TestSpeechBillingComparisonCatchesMismatches/response_fee_mismatch
+=== RUN   TestSpeechBillingComparisonCatchesMismatches/charge_fee_not_matching_rate
+=== RUN   TestSpeechBillingComparisonCatchesMismatches/missing_response_cost
+=== RUN   TestSpeechBillingComparisonCatchesMismatches/charge_cost_mismatch
+--- PASS: TestSpeechBillingComparisonCatchesMismatches (0.00s)
+    --- PASS: TestSpeechBillingComparisonCatchesMismatches/missing_response_usage (0.00s)
+    --- PASS: TestSpeechBillingComparisonCatchesMismatches/response_confirmed_mismatch (0.00s)
+    --- PASS: TestSpeechBillingComparisonCatchesMismatches/detail_usage_mismatch (0.00s)
+    --- PASS: TestSpeechBillingComparisonCatchesMismatches/detail_confirmed_mismatch (0.00s)
+    --- PASS: TestSpeechBillingComparisonCatchesMismatches/missing_charge_entry (0.00s)
+    --- PASS: TestSpeechBillingComparisonCatchesMismatches/charge_characters_mismatch (0.00s)
+    --- PASS: TestSpeechBillingComparisonCatchesMismatches/missing_response_fee (0.00s)
+    --- PASS: TestSpeechBillingComparisonCatchesMismatches/response_fee_mismatch (0.00s)
+    --- PASS: TestSpeechBillingComparisonCatchesMismatches/charge_fee_not_matching_rate (0.00s)
+    --- PASS: TestSpeechBillingComparisonCatchesMismatches/missing_response_cost (0.00s)
+    --- PASS: TestSpeechBillingComparisonCatchesMismatches/charge_cost_mismatch (0.00s)
+=== RUN   TestSpeechBillingComparisonReadsProductFields
+--- PASS: TestSpeechBillingComparisonReadsProductFields (0.00s)
+PASS
+ok  	model-relay/tests/realprovider	0.467s

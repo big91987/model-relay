@@ -1,0 +1,17 @@
+=== RUN   TestDeploymentContractAndIdempotentUpgradeCLI
+--- PASS: TestDeploymentContractAndIdempotentUpgradeCLI (2.40s)
+=== RUN   TestCLIManagementConfigurationContract
+--- PASS: TestCLIManagementConfigurationContract (0.26s)
+=== RUN   TestCLIInstallationCommands
+    main_test.go:145: CLI port occupancy verification unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+--- FAIL: TestCLIInstallationCommands (1.94s)
+=== RUN   TestCLIServeRejectsLegacySchema
+--- PASS: TestCLIServeRejectsLegacySchema (1.86s)
+=== RUN   TestCLISQLitePathLifecycle
+--- PASS: TestCLISQLitePathLifecycle (2.15s)
+=== RUN   TestCLIServeVideoWorkerShutdownContract
+--- PASS: TestCLIServeVideoWorkerShutdownContract (0.00s)
+FAIL
+FAIL	model-relay/cmd/model-relay	9.106s
+FAIL
+EXIT=1

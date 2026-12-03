@@ -1,0 +1,20 @@
+BROWSER_PHASE name=console state=start utc=2026-12-03T00:08:12.378489Z
+BROWSER_CONSOLE_SETUP width=1280 schema=8 sqlite=custom serve=in-process-production-handler policy=controlled-loopback video_poll=1s
+{"suite":"console-editor-interruption","width":1280,"result":"passed"}
+{"suite":"console-faults","width":1280,"result":"passed","cases":["issuance-lost-response","rotation-lost-response","double-normal","double-sse"]}
+{"suite":"console-theme","width":1280,"result":"passed"}
+{"suite":"console-real-go-ui","width":1280,"result":"passed","provider":"controlled_http_not_supplier","speech_stages":"model create/grant/character price/key grant, server voices with fetched_at, 16/10000 count, synthesis 200, request id, audio src, usage 16, fee 0.000016 USD, MP3 download filename, ledger row voice + token N/A, controlled upstream rejection with no audio"}
+BROWSER_CONSOLE width=1280 result=passed provider=controlled_http_not_supplier
+BROWSER_CONSOLE_SETUP width=1440 schema=8 sqlite=custom serve=in-process-production-handler policy=controlled-loopback video_poll=1s
+{"suite":"console-editor-interruption","width":1440,"result":"passed"}
+{"suite":"console-faults","width":1440,"result":"passed"}
+{"suite":"console-theme","width":1440,"result":"passed"}
+{"suite":"console-real-go-ui","width":1440,"result":"passed","provider":"controlled_http_not_supplier","speech_stages":"same assertions as 1280"}
+BROWSER_CONSOLE width=1440 result=passed provider=controlled_http_not_supplier
+BROWSER_CONSOLE_SETUP width=390 schema=8 sqlite=custom serve=in-process-production-handler policy=controlled-loopback video_poll=1s
+{"suite":"console-editor-interruption","width":390,"result":"passed"}
+{"suite":"console-faults","width":390,"result":"passed"}
+{"suite":"console-theme","width":390,"result":"passed"}
+{"suite":"console-real-go-ui","width":390,"result":"passed","provider":"controlled_http_not_supplier","speech_stages":"same assertions as 1280; 390px layout retained"}
+BROWSER_CONSOLE width=390 result=passed provider=controlled_http_not_supplier
+BROWSER_PHASE name=console state=end utc=2026-12-03T00:10:02.978028Z elapsed_ms=110598 ok=true

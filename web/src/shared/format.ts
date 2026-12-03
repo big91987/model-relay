@@ -1,3 +1,11 @@
+// characterCount is the browser-side presentation mirror of the server's
+// speech text rule: Unicode code points (Array.from splits surrogate pairs).
+// It is not an authority: the server re-counts every submission and rejects an
+// over-limit text. Keeping the count here means no page re-implements it.
+export function characterCount(value: string): number {
+  return Array.from(value).length;
+}
+
 export function list(value: any): any[] {
   if (Array.isArray(value)) return value;
   if (value && Array.isArray(value.items)) return value.items;

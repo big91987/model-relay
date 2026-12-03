@@ -45,8 +45,10 @@ func tenantSummary(transaction *sql.Tx, tenantID string, now time.Time) (map[str
 func modelSummary(transaction *sql.Tx, principal Principal, tenantID, alias string, now time.Time) (map[string]any, error) {
 	sources, err := queryMaps(transaction, `SELECT c.upstream_id,u.name,coalesce(s.source_kind,'unspecified') AS source_kind,c.enabled,c.priority,c.weight,
 (SELECT p.tenant_input FROM prices p WHERE p.alias=c.alias AND p.upstream_id=c.upstream_id AND p.upstream_execution=u.execution_revision AND p.candidate_execution=c.execution_revision AND julianday(p.effective)<=julianday(?) ORDER BY julianday(p.effective) DESC,p.id DESC LIMIT 1) AS tenant_input_rate,
-(SELECT p.tenant_output FROM prices p WHERE p.alias=c.alias AND p.upstream_id=c.upstream_id AND p.upstream_execution=u.execution_revision AND p.candidate_execution=c.execution_revision AND julianday(p.effective)<=julianday(?) ORDER BY julianday(p.effective) DESC,p.id DESC LIMIT 1) AS tenant_output_rate
-FROM route_candidates c JOIN upstream u ON u.id=c.upstream_id LEFT JOIN service_profiles s ON s.upstream_id=u.id WHERE c.alias=? ORDER BY c.priority DESC,c.upstream_id`, now.Format(time.RFC3339Nano), now.Format(time.RFC3339Nano), alias)
+(SELECT p.tenant_output FROM prices p WHERE p.alias=c.alias AND p.upstream_id=c.upstream_id AND p.upstream_execution=u.execution_revision AND p.candidate_execution=c.execution_revision AND julianday(p.effective)<=julianday(?) ORDER BY julianday(p.effective) DESC,p.id DESC LIMIT 1) AS tenant_output_rate,
+(SELECT p.cost_characters FROM prices p WHERE p.alias=c.alias AND p.upstream_id=c.upstream_id AND p.upstream_execution=u.execution_revision AND p.candidate_execution=c.execution_revision AND julianday(p.effective)<=julianday(?) ORDER BY julianday(p.effective) DESC,p.id DESC LIMIT 1) AS cost_character_rate,
+(SELECT p.tenant_characters FROM prices p WHERE p.alias=c.alias AND p.upstream_id=c.upstream_id AND p.upstream_execution=u.execution_revision AND p.candidate_execution=c.execution_revision AND julianday(p.effective)<=julianday(?) ORDER BY julianday(p.effective) DESC,p.id DESC LIMIT 1) AS tenant_character_rate
+FROM route_candidates c JOIN upstream u ON u.id=c.upstream_id LEFT JOIN service_profiles s ON s.upstream_id=u.id WHERE c.alias=? ORDER BY c.priority DESC,c.upstream_id`, now.Format(time.RFC3339Nano), now.Format(time.RFC3339Nano), now.Format(time.RFC3339Nano), now.Format(time.RFC3339Nano), alias)
 	if err != nil {
 		return nil, err
 	}

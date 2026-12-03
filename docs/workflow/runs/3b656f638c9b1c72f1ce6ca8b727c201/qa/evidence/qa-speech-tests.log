@@ -1,0 +1,54 @@
+=== RUN   TestSpeechVoicesCacheAndSynthesisJourney
+--- PASS: TestSpeechVoicesCacheAndSynthesisJourney (2.70s)
+=== RUN   TestSpeechInputValidationNeverCallsProvider
+=== RUN   TestSpeechInputValidationNeverCallsProvider/blank
+=== RUN   TestSpeechInputValidationNeverCallsProvider/too_long
+=== RUN   TestSpeechInputValidationNeverCallsProvider/speed
+=== RUN   TestSpeechInputValidationNeverCallsProvider/volume
+=== RUN   TestSpeechInputValidationNeverCallsProvider/pitch
+=== RUN   TestSpeechInputValidationNeverCallsProvider/voice
+--- PASS: TestSpeechInputValidationNeverCallsProvider (2.66s)
+    --- PASS: TestSpeechInputValidationNeverCallsProvider/blank (0.00s)
+    --- PASS: TestSpeechInputValidationNeverCallsProvider/too_long (0.01s)
+    --- PASS: TestSpeechInputValidationNeverCallsProvider/speed (0.00s)
+    --- PASS: TestSpeechInputValidationNeverCallsProvider/volume (0.00s)
+    --- PASS: TestSpeechInputValidationNeverCallsProvider/pitch (0.00s)
+    --- PASS: TestSpeechInputValidationNeverCallsProvider/voice (0.00s)
+=== RUN   TestSpeechFailureMatrix
+=== RUN   TestSpeechFailureMatrix/http_auth
+=== RUN   TestSpeechFailureMatrix/balance
+=== RUN   TestSpeechFailureMatrix/rate
+=== RUN   TestSpeechFailureMatrix/server
+=== RUN   TestSpeechFailureMatrix/content
+=== RUN   TestSpeechFailureMatrix/status
+=== RUN   TestSpeechFailureMatrix/bad_hex
+=== RUN   TestSpeechFailureMatrix/not_mp3
+=== RUN   TestSpeechFailureMatrix/timeout
+--- PASS: TestSpeechFailureMatrix (23.66s)
+    --- PASS: TestSpeechFailureMatrix/http_auth (2.62s)
+    --- PASS: TestSpeechFailureMatrix/balance (2.64s)
+    --- PASS: TestSpeechFailureMatrix/rate (2.63s)
+    --- PASS: TestSpeechFailureMatrix/server (2.62s)
+    --- PASS: TestSpeechFailureMatrix/content (2.64s)
+    --- PASS: TestSpeechFailureMatrix/status (2.62s)
+    --- PASS: TestSpeechFailureMatrix/bad_hex (2.62s)
+    --- PASS: TestSpeechFailureMatrix/not_mp3 (2.61s)
+    --- PASS: TestSpeechFailureMatrix/timeout (2.68s)
+=== RUN   TestSpeechUnknownUsageStaysPendingUntilReconciliation
+--- PASS: TestSpeechUnknownUsageStaysPendingUntilReconciliation (2.62s)
+=== RUN   TestSpeechRetentionExpiryAndTenantIsolation
+--- PASS: TestSpeechRetentionExpiryAndTenantIsolation (5.14s)
+=== RUN   TestSpeechAuthorizationAndPricingGates
+--- PASS: TestSpeechAuthorizationAndPricingGates (2.55s)
+=== RUN   TestSpeechPricePublishRuleIsOneOwner
+--- PASS: TestSpeechPricePublishRuleIsOneOwner (0.00s)
+=== RUN   TestSpeechStorageOwnershipContract
+--- PASS: TestSpeechStorageOwnershipContract (0.01s)
+=== RUN   TestSpeechRestartInterruptsStartedRequest
+--- PASS: TestSpeechRestartInterruptsStartedRequest (1.31s)
+=== RUN   TestSpeechTransportOwnsNoSql
+--- PASS: TestSpeechTransportOwnsNoSql (0.00s)
+=== RUN   TestSpeechAdmissionReusesGatewayGate
+--- PASS: TestSpeechAdmissionReusesGatewayGate (0.00s)
+PASS
+ok  	model-relay/internal/relay	42.764s

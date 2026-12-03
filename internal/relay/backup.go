@@ -59,7 +59,7 @@ func backupLockedAt(location Location, output string) error {
 		return err
 	}
 	var version int
-	if err = db.QueryRow("SELECT version FROM meta").Scan(&version); err != nil || (version != 1 && version != 2 && version != 3 && version != 4 && version != 5 && version != 6 && version != 7) {
+	if err = db.QueryRow("SELECT version FROM meta").Scan(&version); err != nil || (version != 1 && version != 2 && version != 3 && version != 4 && version != 5 && version != 6 && version != 7 && version != 8) {
 		db.Close()
 		return errors.New("unsupported database version")
 	}
@@ -280,7 +280,7 @@ func extractArchive(input, directory string) (string, int, error) {
 			return "", 0, errors.New("unexpected backup entry")
 		}
 	}
-	if !seen["manifest.json"] || !seen["relay.db"] || (metadata.Version != 1 && metadata.Version != 2 && metadata.Version != 3 && metadata.Version != 4 && metadata.Version != 5 && metadata.Version != 6 && metadata.Version != 7) || checksum != metadata.SHA256 {
+	if !seen["manifest.json"] || !seen["relay.db"] || (metadata.Version != 1 && metadata.Version != 2 && metadata.Version != 3 && metadata.Version != 4 && metadata.Version != 5 && metadata.Version != 6 && metadata.Version != 7 && metadata.Version != 8) || checksum != metadata.SHA256 {
 		return "", 0, errors.New("backup checksum or version invalid")
 	}
 	return filepath.Join(directory, "relay.db"), metadata.Version, nil

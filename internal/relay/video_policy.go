@@ -58,10 +58,38 @@ const (
 // instead of embedding the rules (architecture review round 2:
 // business_rule_ownership).
 func kindCapabilities(kind string) (protocol string, stream bool, rateUnit any) {
-	if kind == endpointVideo {
+	switch kind {
+	case endpointVideo:
 		return "minimax.video.v2", false, nil
+	case endpointSpeech:
+		return "minimax.speech.v2", false, "micro_usd_per_million_characters"
+	default:
+		return "chat.completions", true, "micro_usd_per_million_tokens"
 	}
-	return "chat.completions", true, "micro_usd_per_million_tokens"
+}
+
+// kindTenantRateProjection selects the tenant rate group the catalog
+// publishes for a kind: speech publishes the character rate only, token kinds
+// the token rates only. The unused group is null instead of a misleading
+// zero, so the transport does not encode the per-kind rate rule itself.
+func kindTenantRateProjection(kind string, input, output, characters *int64) (*int64, *int64, *int64) {
+	if kind == endpointSpeech {
+		return nil, nil, characters
+	}
+	return input, output, nil
+}
+
+// kindRateUnit is the price unit string the finance endpoints publish for a
+// kind. It derives from the one kind-capability table instead of re-declaring
+// the per-kind rule, so the catalog and the finance lists cannot diverge
+// (architecture review: business_rule_ownership). Video is not priced yet and
+// keeps the token label the console already returned.
+func kindRateUnit(kind string) string {
+	_, _, rateUnit := kindCapabilities(kind)
+	if unit, ok := rateUnit.(string); ok {
+		return unit
+	}
+	return "micro_usd_per_million_tokens"
 }
 
 // videoCreateContext detaches the provider create call from the HTTP request

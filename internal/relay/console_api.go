@@ -264,7 +264,12 @@ func (server *Server) manageModelFinance(writer http.ResponseWriter, request *ht
 		return
 	}
 	if request.Method == http.MethodGet {
-		rows, err := transaction.Query("SELECT id,upstream_id,effective,cost_input,cost_output,tenant_input,tenant_output FROM prices WHERE alias=? ORDER BY effective DESC,id DESC", alias)
+		var kind string
+		if transaction.QueryRow("SELECT kind FROM models WHERE alias=?", alias).Scan(&kind) != nil {
+			failure(writer, 404, "not_found", "")
+			return
+		}
+		rows, err := transaction.Query("SELECT id,upstream_id,effective,cost_input,cost_output,tenant_input,tenant_output,cost_characters,tenant_characters FROM prices WHERE alias=? ORDER BY effective DESC,id DESC", alias)
 		if err != nil {
 			failure(writer, 503, "storage_unavailable", "")
 			return
@@ -274,11 +279,21 @@ func (server *Server) manageModelFinance(writer http.ResponseWriter, request *ht
 		for rows.Next() {
 			var price PriceSnapshot
 			var effective string
-			if rows.Scan(&price.ID, &price.Upstream, &effective, &price.CostIn, &price.CostOut, &price.FeeIn, &price.FeeOut) != nil {
+			var costCharacters, feeCharacters sql.NullInt64
+			if rows.Scan(&price.ID, &price.Upstream, &effective, &price.CostIn, &price.CostOut, &price.FeeIn, &price.FeeOut, &costCharacters, &feeCharacters) != nil {
 				failure(writer, 503, "storage_unavailable", "")
 				return
 			}
-			values = append(values, map[string]any{"price": price, "effective_at": effective, "currency": "USD", "unit": "micro_usd_per_million_tokens"})
+			unit := kindRateUnit(kind)
+			var costRate, feeRate *int64
+			if costCharacters.Valid {
+				costRate = &costCharacters.Int64
+			}
+			if feeCharacters.Valid {
+				feeRate = &feeCharacters.Int64
+			}
+			price = speechPriceRowView(kind, price, costRate, feeRate)
+			values = append(values, map[string]any{"price": price, "effective_at": effective, "currency": "USD", "unit": unit})
 		}
 		if rows.Err() != nil {
 			failure(writer, 503, "storage_unavailable", "")
@@ -327,20 +342,38 @@ func (server *Server) manageModelFinance(writer http.ResponseWriter, request *ht
 		failure(writer, 400, "all_candidate_prices_required", "")
 		return
 	}
+	var kind string
+	if transaction.QueryRow("SELECT kind FROM models WHERE alias=?", alias).Scan(&kind) != nil {
+		failure(writer, 404, "not_found", "")
+		return
+	}
 	for _, price := range input.Prices {
-		if price.FeeIn != input.Prices[0].FeeIn || price.FeeOut != input.Prices[0].FeeOut {
-			failure(writer, 400, "tenant_rates_must_match", "")
-			return
-		}
 		if seen[price.Upstream] {
 			failure(writer, 400, "duplicate_price", "")
 			return
 		}
 		seen[price.Upstream] = true
-		for _, rate := range []int64{price.CostIn, price.CostOut, price.FeeIn, price.FeeOut} {
-			if rate < 0 || rate > 1000000000000 {
-				failure(writer, 400, "invalid_rate", "")
+		if kind == endpointSpeech {
+			// The speech row-shape/rate rule is owned by speech_policy.go; the
+			// handler only maps the returned public code to a 400 response.
+			if code := speechPricePublishError(price, input.Prices[0]); code != "" {
+				failure(writer, 400, code, "")
 				return
+			}
+		} else {
+			if price.CostCharacters != nil || price.FeeCharacters != nil {
+				failure(writer, 400, "invalid_prices", "")
+				return
+			}
+			if price.FeeIn != input.Prices[0].FeeIn || price.FeeOut != input.Prices[0].FeeOut {
+				failure(writer, 400, "tenant_rates_must_match", "")
+				return
+			}
+			for _, rate := range []int64{price.CostIn, price.CostOut, price.FeeIn, price.FeeOut} {
+				if rate < 0 || rate > 1000000000000 {
+					failure(writer, 400, "invalid_rate", "")
+					return
+				}
 			}
 		}
 		price.ID = randomSecret(16)
@@ -349,16 +382,24 @@ func (server *Server) manageModelFinance(writer http.ResponseWriter, request *ht
 			failure(writer, 400, "route_candidate_required", "")
 			return
 		}
-		if _, err := transaction.Exec("INSERT INTO prices VALUES(?,?,?,?,?,?,?,?,?,?)", price.ID, alias, price.Upstream, effective.UTC().Format(time.RFC3339Nano), price.CostIn, price.CostOut, price.FeeIn, price.FeeOut, sourceExecution, candidateExecution); err != nil {
+		var costCharacters, feeCharacters any
+		if price.CostCharacters != nil {
+			costCharacters = *price.CostCharacters
+		}
+		if price.FeeCharacters != nil {
+			feeCharacters = *price.FeeCharacters
+		}
+		if _, err := transaction.Exec("INSERT INTO prices(id,alias,upstream_id,effective,cost_input,cost_output,tenant_input,tenant_output,upstream_execution,candidate_execution,cost_characters,tenant_characters) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)", price.ID, alias, price.Upstream, effective.UTC().Format(time.RFC3339Nano), price.CostIn, price.CostOut, price.FeeIn, price.FeeOut, sourceExecution, candidateExecution, costCharacters, feeCharacters); err != nil {
 			failure(writer, 503, "storage_unavailable", "")
 			return
 		}
 	}
+	unit := kindRateUnit(kind)
 	if operationFinish(transaction, principal.ID, operation, fingerprint, "price.publish", alias, "") != nil || transaction.Commit() != nil {
 		failure(writer, 503, "storage_unavailable", "")
 		return
 	}
-	reply(writer, 201, map[string]any{"id": alias, "currency": "USD", "unit": "micro_usd_per_million_tokens"})
+	reply(writer, 201, map[string]any{"id": alias, "currency": "USD", "unit": unit})
 }
 
 func (server *Server) catalog(writer http.ResponseWriter, request *http.Request, transaction *sql.Tx, principal Principal) {
@@ -381,9 +422,9 @@ func (server *Server) catalog(writer http.ResponseWriter, request *http.Request,
 			failure(writer, 503, "storage_unavailable", "")
 			return
 		}
-		var tenantInput, tenantOutput *int64
+		var tenantInput, tenantOutput, tenantCharacters *int64
 		var effective *string
-		err := transaction.QueryRow("SELECT p.tenant_input,p.tenant_output,p.effective FROM prices p JOIN upstream u ON u.id=p.upstream_id JOIN route_candidates c ON c.alias=p.alias AND c.upstream_id=p.upstream_id WHERE p.alias=? AND p.upstream_execution=u.execution_revision AND p.candidate_execution=c.execution_revision AND julianday(p.effective)<=julianday(?) ORDER BY julianday(p.effective) DESC,p.id DESC LIMIT 1", alias, server.Store.now().Format(time.RFC3339Nano)).Scan(&tenantInput, &tenantOutput, &effective)
+		err := transaction.QueryRow("SELECT p.tenant_input,p.tenant_output,p.tenant_characters,p.effective FROM prices p JOIN upstream u ON u.id=p.upstream_id JOIN route_candidates c ON c.alias=p.alias AND c.upstream_id=p.upstream_id WHERE p.alias=? AND p.upstream_execution=u.execution_revision AND p.candidate_execution=c.execution_revision AND julianday(p.effective)<=julianday(?) ORDER BY julianday(p.effective) DESC,p.id DESC LIMIT 1", alias, server.Store.now().Format(time.RFC3339Nano)).Scan(&tenantInput, &tenantOutput, &tenantCharacters, &effective)
 		if err != nil && err != sql.ErrNoRows {
 			failure(writer, 503, "storage_unavailable", "")
 			return
@@ -397,7 +438,10 @@ func (server *Server) catalog(writer http.ResponseWriter, request *http.Request,
 		// the policy module's contract (video_policy.go), not a projection
 		// decision (architecture review round 2: business_rule_ownership).
 		protocol, stream, rateUnit := kindCapabilities(kind)
-		values = append(values, map[string]any{"alias": alias, "kind": kind, "enabled": enabled, "revision": revision, "routing_strategy": strategy, "tenant_input_rate": tenantInput, "tenant_output_rate": tenantOutput, "effective_at": effective, "currency": "USD", "unit": rateUnit, "protocol": protocol, "stream": stream, "summary": summary})
+		// The per-kind rate group is a capability rule, not a projection
+		// decision: video_policy.go's shared table owns which group applies.
+		tenantInput, tenantOutput, tenantCharacters = kindTenantRateProjection(kind, tenantInput, tenantOutput, tenantCharacters)
+		values = append(values, map[string]any{"alias": alias, "kind": kind, "enabled": enabled, "revision": revision, "routing_strategy": strategy, "tenant_input_rate": tenantInput, "tenant_output_rate": tenantOutput, "tenant_character_rate": tenantCharacters, "effective_at": effective, "currency": "USD", "unit": rateUnit, "protocol": protocol, "stream": stream, "summary": summary})
 	}
 	replyCollection(writer, request, values)
 }

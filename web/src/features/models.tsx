@@ -15,6 +15,7 @@ export function protocol(value: any): string {
   if (kind === 'chat') return 'Chat Completions · 普通 / SSE（以服务核验和调用证据为准）';
   if (kind === 'embeddings') return 'Embeddings 文本向量（以服务核验和调用证据为准）';
   if (kind === 'video') return '视频生成（管理 API 提交，网关对话/向量端点拒绝）';
+  if (kind === 'speech') return '语音合成（管理 API 提交，字符计量；网关对话/向量端点拒绝）';
   return `能力类型（${String(kind)}）（以服务核验和调用证据为准）`;
 }
 
@@ -25,6 +26,9 @@ function sources(model: any): string {
 
 function prices(model: any): string {
   const items = model.summary?.sources ?? [];
+  if (model.kind === 'speech') {
+    return items.map((source: any) => `${source.name}：${money(source.tenant_character_rate)} / 百万字符`).join('；') || '未定价';
+  }
   return items.map((source: any) => `${source.name}：输入 ${money(source.tenant_input_rate)} / 输出 ${money(source.tenant_output_rate)} / 百万Token`).join('；') || '未定价';
 }
 

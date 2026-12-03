@@ -89,7 +89,7 @@ async function consoleSnapshot(page) {
   return page.evaluate(()=>{
     const editor=document.getElementById('editor'),save=document.getElementById('editor-save'),callKey=document.getElementById('call-key');
     const selected=document.querySelector('#navigation [aria-current="page"]')?.dataset.page;
-    const allowedPages=['overview','models','services','playground','videos','keys','tenants','limits','usage','billing','records'];
+    const allowedPages=['overview','models','services','playground','videos','speech','keys','tenants','limits','usage','billing','records'];
     const notice=document.getElementById('notice')?.textContent??'',editorError=document.getElementById('editor-error')?.textContent??'';
     const modelSelect=document.getElementById('field-models');
     return {
@@ -392,6 +392,7 @@ try {
     });
     const pressNav=async title=>{if(width===390&&await page.locator('#sidebar').evaluate(element=>!element.classList.contains('open')))await page.getByRole('button',{name:'菜单',exact:true}).click();await navigate(page,title);};
     stage=`login-${width}`;await page.goto(origin+'/admin/');await page.locator('#login-panel').waitFor({state:'visible'});await page.screenshot({path:`test-results/login-${width}.png`,fullPage:true});await page.getByLabel('账号',{exact:true}).fill('admin');await page.getByLabel('密码',{exact:true}).fill(process.env.RELAY_CONSOLE_PASSWORD);await page.getByRole('button',{name:'登录',exact:true}).click();await page.locator('#workspace').waitFor({state:'visible'});
+    stage=`overview-nav-${width}`;await page.screenshot({path:`test-results/overview-nav-${width}.png`,fullPage:true});
     stage=`logout-style-${width}`;
     const logoutButton=page.locator('#logout');
     assert.deepEqual(await logoutButton.evaluate(element=>{const style=getComputedStyle(element);return {background:style.backgroundColor,color:style.color};}),{background:'rgb(255, 241, 242)',color:'rgb(159, 18, 57)'});
@@ -1269,6 +1270,127 @@ try {
     assert.equal(await page.locator('[data-video-task-id]').count(),4);
     diagnostics.video_refresh_readback=true;
     await page.screenshot({path:`test-results/videos-${width}.png`,fullPage:true});
+    // 语音合成：kind=speech 模型、字符定价、Key 授权、真实服务端音色查询、
+    // 生成/试听/下载/日志关联与受控上游失败。受控 MiniMax 夹具不是真实供应商。
+    stage=`speech-model-${width}`;
+    await pressNav('模型托管');
+    await page.getByRole('button',{name:'接入模型',exact:true}).click();
+    await page.getByLabel('公共模型名',{exact:true}).fill('voice-'+width);
+    await page.getByLabel('能力类型',{exact:true}).selectOption('speech');
+    await page.getByLabel('服务',{exact:true}).selectOption(String(upstream));
+    await page.getByLabel('远端模型名',{exact:true}).fill('speech-2.8-hd');
+    await save(page,'/admin/api/models');
+    stage=`speech-grant-${width}`;
+    const speechModelRow=page.getByRole('row').filter({hasText:'voice-'+width});
+    await speechModelRow.getByRole('button',{name:'租户授权',exact:true}).click();
+    await page.getByLabel('允许使用此模型的租户',{exact:true}).selectOption([tenant]);
+    await save(page,`/admin/api/models/voice-${width}/tenant-grants`,'PUT',200);
+    stage=`speech-price-${width}`;
+    await pressNav('定价与账单');
+    const speechPriceRow=page.getByRole('row').filter({hasText:'voice-'+width});
+    await speechPriceRow.getByRole('button',{name:'发布新价',exact:true}).click();
+    await page.getByLabel('服务ID',{exact:true}).fill(String(upstream));
+    await page.getByLabel('供应商成本（微美元 / 百万字符）').fill('500000');
+    await page.getByLabel('租户价格（微美元 / 百万字符）').fill('1000000');
+    await save(page,`/admin/api/models/voice-${width}/prices`);
+    stage=`speech-key-grant-${width}`;
+    await pressNav('API Keys');
+    const speechKeyRow=page.getByRole('row').filter({hasText:'Application '+width});
+    await speechKeyRow.getByRole('button',{name:'编辑',exact:true}).click();
+    await page.getByLabel('模型授权（可多选）').selectOption(['model-'+width,'voice-'+width]);
+    await save(page,`/admin/api/tenants/${tenant}/keys/${issued.id}`,'PATCH',200);
+    stage=`speech-voices-${width}`;
+    await pressNav('语音合成');
+    await page.locator('#speech-model option[value="voice-'+width+'"]').waitFor({state:'attached',timeout:20000});
+    await page.getByLabel('语音模型').selectOption('voice-'+width);
+    await page.locator('#speech-voice option[value="male-qn-qingse"]').waitFor({state:'attached',timeout:20000});
+    assert.ok((await page.locator('#speech-voice').textContent()).includes('青涩青年音色'),'server voice list must render voice_name');
+    diagnostics.speech_fetched_at=(await page.locator('text=音色获取时间：').first().textContent()).includes('T');
+    await page.getByLabel('文本').fill('你好，这是一段受控语音合成文本。');
+    assert.equal(await page.locator('[data-speech-char-count]').textContent(),'16');
+    await page.screenshot({path:`test-results/speech-form-${width}.png`,fullPage:true});
+    const speechResponsePromise=page.waitForResponse(response=>new URL(response.url()).pathname==='/admin/api/speech/syntheses'&&response.request().method()==='POST');
+    await page.getByRole('button',{name:'生成语音',exact:true}).click();
+    const speechResponse=await speechResponsePromise;
+    assert.equal(speechResponse.status(),200);
+    const speechResult=await speechResponse.json();
+    await page.locator('[data-speech-request-id]').filter({hasText:speechResult.request_id}).waitFor();
+    const speechAudio=await page.locator('[data-speech-audio]').getAttribute('src');
+    assert.ok(speechAudio.includes(`/admin/api/speech/syntheses/${speechResult.request_id}/audio`));
+    assert.equal(await page.locator('[data-speech-usage]').textContent(),'16');
+    assert.equal(await page.locator('[data-speech-fee]').textContent(),'0.000016 USD');
+    const downloadPromise=page.waitForEvent('download');
+    await page.getByRole('button',{name:'下载 MP3',exact:true}).click();
+    const speechDownload=await downloadPromise;
+    assert.ok(speechDownload.suggestedFilename().endsWith('.mp3'),'download name must identify MP3');
+    await page.screenshot({path:`test-results/speech-result-${width}.png`,fullPage:true});
+    stage=`speech-ledger-${width}`;
+    await page.getByRole('button',{name:'在调用日志核对',exact:true}).click();
+    await page.locator('#page-title').filter({hasText:'调用日志'}).waitFor();
+    await page.waitForFunction(id=>document.body.textContent.includes(id),speechResult.request_id);
+    const speechLedgerRow=page.getByRole('row').filter({hasText:speechResult.request_id});
+    assert.ok((await speechLedgerRow.textContent()).includes('male-qn-qingse'),'ledger row must show the voice id');
+    assert.ok((await speechLedgerRow.textContent()).includes('不适用'),'speech token columns must read not applicable');
+    // AC-5: the same request's ledger detail must carry exactly the synthesis
+    // result's characters and fee/cost, not just the list row.
+    const speechLedgerResponse=await page.request.get(origin+'/admin/api/workspace/requests/'+encodeURIComponent(speechResult.request_id)+'?tenant='+encodeURIComponent(tenant));
+    assert.equal(speechLedgerResponse.status(),200,'speech ledger detail');
+    const speechLedger=await speechLedgerResponse.json();
+    assert.equal(speechLedger.usage_characters,speechResult.usage_characters,'ledger usage characters equal the synthesis result');
+    assert.equal(speechLedger.confirmed_characters,speechResult.usage_characters,'confirmed characters equal the synthesis result');
+    const speechCharge=speechLedger.charge_entries?.[0];
+    assert.ok(speechCharge,'speech ledger must carry the charge entry');
+    assert.equal(speechCharge.characters,speechResult.usage_characters,'charge entry characters equal usage');
+    assert.equal(speechCharge.fee,String(speechResult.fee_micro_usd),'charge entry fee equals the result fee');
+    assert.equal(speechCharge.cost,String(speechResult.cost_micro_usd),'charge entry cost equals the result cost');
+    await speechLedgerRow.getByRole('button',{name:'详情 / 核对',exact:true}).click();
+    await page.locator('#detail-content').getByText('追加计费明细').waitFor();
+    const speechDetailText=await page.locator('#detail-content').textContent();
+    assert.ok(speechDetailText.includes('租户费用（微美元）'),'ledger detail renders the fee label');
+    assert.ok(speechDetailText.includes(String(speechCharge.fee)),'ledger detail renders the same fee');
+    await page.getByRole('button',{name:'关闭详情',exact:true}).click();
+    diagnostics.speech_ledger_fee_match=true;
+    // AC-2: the controlled upstream toggles an empty catalogue, a business
+    // rejection and success so the page's empty state, readable failure and
+    // retry are exercised against the real handler.
+    stage=`speech-voice-recovery-${width}`;
+    const upstreamOrigin=new URL(process.env.RELAY_CONSOLE_UPSTREAM).origin;
+    const setVoiceMode=async mode=>{
+      const response=await page.request.post(upstreamOrigin+'/test/speech-voice-mode',{headers:{Authorization:'Bearer controlled-console-upstream','Content-Type':'application/json'},data:{mode}});
+      assert.equal(response.status(),200,'controlled voice mode '+mode);
+    };
+    await setVoiceMode('empty');
+    await pressNav('语音合成');
+    await page.locator('#speech-model option[value="voice-'+width+'"]').waitFor({state:'attached',timeout:20000});
+    await page.getByLabel('语音模型').selectOption('voice-'+width);
+    await page.waitForFunction(()=>Boolean(document.getElementById('speech-key')?.value));
+    // refresh=1 bypasses the five-minute catalogue cache populated earlier.
+    await page.getByRole('button',{name:'重新查询音色',exact:true}).click();
+    await page.locator('#speech-voice option').filter({hasText:'上游未返回系统音色'}).waitFor({state:'attached'});
+    assert.equal(await page.locator('[data-speech-audio]').count(),0);
+    await setVoiceMode('rejected');
+    await page.getByRole('button',{name:'重新查询音色',exact:true}).click();
+    await page.locator('[data-speech-voice-error]').waitFor();
+    assert.ok((await page.locator('[data-speech-voice-error]').textContent()).includes('上游鉴权失败'),'voice authorization failure is readable');
+    await setVoiceMode('ok');
+    await page.getByRole('button',{name:'重新查询音色',exact:true}).click();
+    await page.locator('#speech-voice option[value="male-qn-qingse"]').waitFor({state:'attached',timeout:20000});
+    diagnostics.speech_voice_recovery=true;
+    stage=`speech-failure-${width}`;
+    await pressNav('语音合成');
+    await page.locator('#speech-model option[value="voice-'+width+'"]').waitFor({state:'attached',timeout:20000});
+    await page.getByLabel('语音模型').selectOption('voice-'+width);
+    await page.locator('#speech-voice option[value="male-qn-qingse"]').waitFor({state:'attached',timeout:20000});
+    await page.getByLabel('文本').fill('controlled speech rejected');
+    await page.getByRole('button',{name:'生成语音',exact:true}).click();
+    await page.locator('[data-speech-form-error]').waitFor();
+    const speechFailure=await page.locator('[data-speech-form-error]').textContent();
+    assert.ok(speechFailure.includes('上游拒绝了当前文本'),'upstream rejection must be readable');
+    assert.equal(await page.locator('[data-speech-audio]').count(),0,'failed response must not become audio');
+    const speechFacts=await videoFacts();
+    assert.equal(speechFacts.speech_syntheses,2,'one success and one rejected synthesis');
+    assert.ok(speechFacts.speech_voices>=1);
+    diagnostics.speech_journey=true;
     stage=`quota-${width}`;await pressNav('配额与预算');await page.getByRole('button',{name:'调整租户限额'}).click();await page.getByLabel('本周期次数').fill('3');await save(page,`/admin/api/tenants/${tenant}/limits`,'PUT',200);await pressNav('调用测试');await page.getByLabel('应用API Key（不会保存）').fill(issued.key);await page.locator('#call-model').selectOption('model-'+width);await page.getByLabel('消息',{exact:true}).fill('second controlled input');const denied=page.waitForResponse(response=>new URL(response.url()).pathname==='/v1/chat/completions');await page.getByRole('button',{name:'发送',exact:true}).click();assert.equal((await denied).status(),429);await page.locator('#call-output').getByText('本周期调用次数已用尽').waitFor();diagnostics.playground_limit_reason=true;
     stage=`usage-summary-${width}`;
     // Harness-only fixture preparation: one isolated tenant with 26 alias
@@ -1455,6 +1577,6 @@ try {
     stage=`keyboard-navigation-${width}`;await pressNav('API Keys');await keyboardJourney(page,width);
     stage=`secret-free-screenshot-${width}`;assert.ok(await page.evaluate(()=>[...document.querySelectorAll('.secret,input[type=password]')].every(input=>input.value==='')));await page.screenshot({path:`test-results/console-${width}.png`,fullPage:true});await page.getByRole('button',{name:'退出',exact:true}).click();await page.locator('#login-panel').waitFor({state:'visible'});assert.equal(await page.getByRole('radiogroup',{name:'主题'}).count(),1,'login page keeps the theme group after logout');assert.ok(await page.evaluate(()=>[...document.querySelectorAll('.secret,input[type=password]')].every(input=>input.value==='')));await context.close();
     await themeJourney(width);
-    console.log(JSON.stringify({suite:'console-real-go-ui',width,result:'passed',provider:'controlled_http_not_supplier',coverage:'eleven-pages + video text/first-frame submit idempotent-success-preview-download-failure-correction-refresh + keys list search filter and clear recovery + scoped issuance/call/ledger/limit rejection + dialog keyboard + secret cleanup + playground multi-turn streaming context usage refresh-clear and recovery + markdown export order/privacy/pending-stopped-failed states and empty-failure-recovery + records request-id exact query with empty state and invalid-time recovery'}));
+    console.log(JSON.stringify({suite:'console-real-go-ui',width,result:'passed',provider:'controlled_http_not_supplier',coverage:'twelve-pages + video text/first-frame submit idempotent-success-preview-download-failure-correction-refresh + keys list search filter and clear recovery + scoped issuance/call/ledger/limit rejection + dialog keyboard + secret cleanup + playground multi-turn streaming context usage refresh-clear and recovery + markdown export order/privacy/pending-stopped-failed states and empty-failure-recovery + records request-id exact query with empty state and invalid-time recovery'}));
   }
 } catch(error) {const errorKind=error.message?.includes('strict mode violation')?'ambiguous_locator':error.name==='TimeoutError'?'timeout':error.name==='AssertionError'?'assertion':'other';const errorName=['TimeoutError','AssertionError','Error'].includes(error.name)?error.name:'Other';let snapshot={snapshot_available:false};if(activePage)try{snapshot={snapshot_available:true,...await consoleSnapshot(activePage)};}catch{}console.error(JSON.stringify({suite:'console-real-go-ui',stage,result:'failed',error_name:errorName,error_kind:errorKind,error_text:String(error.message??'').slice(0,400),...diagnostics,...snapshot}));process.exitCode=1;} finally {await browser.close();}

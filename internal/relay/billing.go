@@ -201,6 +201,17 @@ func (server *Server) manageBill(writer http.ResponseWriter, request *http.Reque
 	reply(writer, 201, map[string]any{"id": id, "original_fee": strconv.FormatInt(originalFee, 10), "adjustment": strconv.FormatInt(input.Amount, 10), "adjustment_period": input.Period})
 }
 
+// billPeriodClosed reports whether the tenant already has a bill row for the
+// period, which closes it against retroactive usage changes. It is the one
+// closed-period rule the usage, legacy and speech reconciliation gates share.
+func billPeriodClosed(transaction *sql.Tx, tenantID, period string) (bool, error) {
+	var count int
+	if err := transaction.QueryRow("SELECT count(*) FROM bills WHERE tenant_id=? AND period=?", tenantID, period).Scan(&count); err != nil {
+		return false, err
+	}
+	return count > 0, nil
+}
+
 func (server *Server) reconcileUsage(writer http.ResponseWriter, request *http.Request, transaction *sql.Tx, principal Principal, requestID, ordinalText string) {
 	if !principal.Platform {
 		failure(writer, 403, "forbidden", "")
@@ -251,15 +262,16 @@ func (server *Server) reconcileUsage(writer http.ResponseWriter, request *http.R
 		failure(writer, 409, "cumulative_usage_cannot_decrease", "")
 		return
 	}
-	var count int
-	if transaction.QueryRow("SELECT count(*) FROM bills WHERE tenant_id=? AND period=?", tenantID, period).Scan(&count) != nil {
+	closed, err := billPeriodClosed(transaction, tenantID, period)
+	if err != nil {
 		failure(writer, 503, "storage_unavailable", "")
 		return
 	}
-	if count > 0 {
+	if closed {
 		failure(writer, 409, "closed_bill_requires_correction", "")
 		return
 	}
+	var count int
 	if transaction.QueryRow("SELECT count(*) FROM request_attempts a JOIN attempt_dispatches d ON d.request_id=a.request_id AND d.ordinal=a.ordinal WHERE a.request_id=? AND a.ordinal=? AND d.possible=1", requestID, ordinal).Scan(&count) != nil || count != 1 {
 		failure(writer, 404, "not_found", "")
 		return

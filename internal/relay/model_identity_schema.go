@@ -60,6 +60,44 @@ func countModelIdentityTables(transaction *sql.Tx) (map[string]int, error) {
 	return values, nil
 }
 
+// rebuildModelsKind is the single owner of a models-table kind-domain rebuild.
+// It applies one frozen kind-widening DDL, proves every model child table kept
+// its row count and validates the widened kind domain. The schema 6 video step
+// and the schema 8 speech step both call it; neither carries its own copy of
+// the count/rebuild/validate sequence.
+func rebuildModelsKind(transaction *sql.Tx, ddl string) error {
+	before, err := countModelIdentityTables(transaction)
+	if err != nil {
+		return err
+	}
+	if _, err := transaction.Exec(ddl); err != nil {
+		return err
+	}
+	after, err := countModelIdentityTables(transaction)
+	if err != nil {
+		return err
+	}
+	for table, count := range before {
+		if after[table] != count {
+			return errors.New("model kind migration lost rows in " + table)
+		}
+	}
+	return validateModelKinds(transaction)
+}
+
+// modelsRebuilt reports whether an upgrade from one schema to another crosses
+// a models-table rebuild (schema steps 5 through 8). Only those migrations need
+// the connection-level foreign_keys pragma off, so the pragma decision derives
+// from the migration sequence instead of a blanket range.
+func modelsRebuilt(from, target int) bool {
+	for step := 5; step <= 8; step++ {
+		if from < step && target >= step {
+			return true
+		}
+	}
+	return false
+}
+
 // upgradeModelIdentity rebuilds models with model_id/display_name, adds the
 // request snapshot columns and backfills provable historical identity. It runs
 // inside the caller's single migration transaction with foreign keys already

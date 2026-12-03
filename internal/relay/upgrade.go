@@ -111,6 +111,11 @@ func validateStorage(db *sql.DB, version int) error {
 			return err
 		}
 	}
+	if version >= 8 {
+		if err := validateSpeechSchema(transaction); err != nil {
+			return err
+		}
+	}
 	if version >= 2 {
 		if err := routingExtension(transaction, false); err != nil {
 			return err
@@ -129,7 +134,7 @@ func validateModelKinds(transaction *sql.Tx) error {
 	}
 	rows.Close()
 	var foreign int
-	if err := transaction.QueryRow("SELECT count(*) FROM models WHERE kind NOT IN('chat','embeddings','video')").Scan(&foreign); err != nil || foreign != 0 {
+	if err := transaction.QueryRow("SELECT count(*) FROM models WHERE kind NOT IN('chat','embeddings','video','speech')").Scan(&foreign); err != nil || foreign != 0 {
 		return errors.New("model kind domain invalid")
 	}
 	return nil
@@ -148,12 +153,12 @@ func UpgradeConsole(directory, keyFile, output string) (UpgradeResult, error) {
 	if err != nil {
 		return UpgradeResult{}, err
 	}
-	return upgradeToAt(location, output, 7)
+	return upgradeToAt(location, output, 8)
 }
 
 // UpgradeConsoleAt upgrades an installation at an already resolved location.
 func UpgradeConsoleAt(location Location, output string) (UpgradeResult, error) {
-	return upgradeToAt(location, output, 7)
+	return upgradeToAt(location, output, 8)
 }
 
 func upgradeToAt(location Location, output string, target int) (UpgradeResult, error) {
@@ -186,7 +191,10 @@ func upgradeToAt(location Location, output string, target int) (UpgradeResult, e
 	// transaction opens and restored after the commit. Every failure path
 	// closes the store, which discards the connection-level pragma with it.
 	from := store.Schema
-	foreignKeysOff := from < 7 && target >= 7
+	// Only a climb that crosses a models-table rebuild renames it; SQLite
+	// rewrites child REFERENCES on rename unless the pragma is off for the whole
+	// migration. The rebuild-step owner decides which climbs qualify.
+	foreignKeysOff := modelsRebuilt(from, target)
 	if foreignKeysOff {
 		if _, err = store.DB.Exec("PRAGMA foreign_keys=OFF"); err != nil {
 			return UpgradeResult{}, errors.New("upgrade foreign key preparation failed")
@@ -297,6 +305,14 @@ func upgradeToAt(location Location, output string, target int) (UpgradeResult, e
 			return UpgradeResult{}, err
 		}
 		if err := validateModelIdentity(transaction); err != nil {
+			return UpgradeResult{}, err
+		}
+	}
+	if target >= 8 && from < 8 {
+		if err := applySpeechSchema(transaction); err != nil {
+			return UpgradeResult{}, fmt.Errorf("speech schema migration failed; source retained: %w", err)
+		}
+		if _, err := transaction.Exec("UPDATE meta SET version=8"); err != nil {
 			return UpgradeResult{}, err
 		}
 	}

@@ -64,6 +64,17 @@
       "needs_node_deps": true,
       "budget_ms": 1500000
     },
+    "real-speech-private": {
+      "commands": [
+        ["go", "test", "-count=1", "-v", "./tests/realprovider", "-run", "TestRealProviderSpeechPrivateReference"]
+      ],
+      "budget_ms": 300000,
+      "post": {
+        "requires_env": "REALPROVIDER_SPEECH_ENV_FILE",
+        "report_env": "REALPROVIDER_SPEECH_REPORT",
+        "report_name": "real-speech.md"
+      }
+    },
     "node-react-components": {
       "commands": [
         ["make", "console-test"]
@@ -77,6 +88,12 @@
       ],
       "needs_node_deps": true,
       "budget_ms": 420000
+    },
+    "go-tests-realprovider": {
+      "commands": [
+        ["go", "test", "-race", "-count=1", "./tests/realprovider"]
+      ],
+      "budget_ms": 600000
     }
   },
   "rules": [
@@ -238,6 +255,16 @@
         "go-tests-verify"
       ],
       "note": "verification runner changes run the verification package tests"
+    },
+    {
+      "id": "realprovider-harness",
+      "match": [
+        "tests/realprovider/**"
+      ],
+      "groups": [
+        "go-tests-realprovider"
+      ],
+      "note": "真实供应商入口的受控断言运行 realprovider 包；带私有配置的 post 组不在此列"
     },
     {
       "id": "verify-support",

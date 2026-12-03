@@ -332,6 +332,7 @@ const (
 	endpointChat       = "chat"
 	endpointEmbeddings = "embeddings"
 	endpointVideo      = "video"
+	endpointSpeech     = "speech"
 )
 
 // embeddingsRequestFields is the single owner of the embeddings request
