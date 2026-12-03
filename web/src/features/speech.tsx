@@ -3,10 +3,11 @@ import { useConsole } from '../shared/context';
 import { ConsoleError, errorMessage } from '../shared/errors';
 import { characterCount, list, money } from '../shared/format';
 
-// 语音合成页（issue #174）：选择可用 Key 与已授权语音模型，由服务端用上游
-// 凭据查询系统音色，输入文本并调整语速/音量/音调后同步生成 MP3，在同页
-// 试听和下载，并以同一 Request ID 跳转调用日志核对。文本与音频不写浏览器
-// 存储或 URL；切换租户/Key/模型会清空音色、结果与在途响应。
+// 语音合成页（issue #174、#178）：选择可用 Key 与已授权语音模型，由服务端用
+// 上游凭据查询系统音色，输入文本并调整语速/音量/音调后提交流式朗读。页面
+// 先受理（POST stream=true），再用同源 <audio> 打开一次性音频流，第一段音频
+// 到达即开始播放；停止会立即静音断流并调用幂等停止端点。文本与音频不写浏览器
+// 存储或 URL；切换租户/Key/模型会清空音色、结果与在途媒体。
 
 const TEXT_LIMIT = 10000;
 const SPEED_MIN = 0.5;
@@ -15,6 +16,9 @@ const VOL_MIN = 0.1;
 const VOL_MAX = 10;
 const PITCH_MIN = -12;
 const PITCH_MAX = 12;
+const STATUS_POLL_MS = 2000;
+
+type SpeechPhase = 'idle' | 'preparing' | 'connecting' | 'generating' | 'blocked' | 'stopping' | 'completed' | 'stopped' | 'failed';
 
 // 失败码 → 纠正方向。原因文本来自共享词典。
 const corrections: Record<string, string> = {
@@ -38,7 +42,13 @@ const corrections: Record<string, string> = {
   provider_voice_invalid: '上游未返回有效系统音色，请重新查询。',
   provider_timeout: '上游响应超时，请稍后重试。',
   provider_unavailable: '上游服务暂时不可用，请稍后重试。',
-  provider_audio_invalid: '上游返回的音频无效，本次未计费；请重新生成。',
+  provider_audio_invalid: '上游返回的音频无效，请重新生成；费用以调用日志回执为准。',
+  provider_stream_invalid: '上游流式响应格式错误，请重新生成；费用以调用日志回执为准。',
+  provider_stream_incomplete: '上游在完成前中断了音频流，请重新生成；费用以调用日志回执为准。',
+  speech_audio_too_large: '生成的音频超过大小上限，已停止本次播放；费用以调用日志回执为准。',
+  stream_stopped: '朗读已停止。停止会尽力取消上游，但不保证供应商停止计费；费用以调用日志回执为准。',
+  stream_not_opened: '音频流未被打开，本次请求已取消。',
+  stream_unavailable: '音频流已结束或已被取走，请重新生成。',
   provider_error: '上游返回错误，请稍后重试。',
   speech_audio_expired: '音频已过保留期，请使用新的操作标识重新生成。',
 };
@@ -51,6 +61,24 @@ function parseNumber(value: string, fallback: number): number | null {
   if (value.trim() === '') return fallback;
   const parsed = Number(value);
   return Number.isFinite(parsed) ? parsed : null;
+}
+
+const phaseText: Record<SpeechPhase, string> = {
+  idle: '待提交',
+  preparing: '正在受理…',
+  connecting: '正在连接上游音频…',
+  generating: '正在生成并播放…',
+  blocked: '浏览器已阻止自动播放',
+  stopping: '正在停止…',
+  completed: '已完成',
+  stopped: '已停止',
+  failed: '失败',
+};
+
+function terminalPhase(state: string): SpeechPhase {
+  if (state === 'success') return 'completed';
+  if (state === 'stopped') return 'stopped';
+  return 'failed';
 }
 
 export function SpeechPage() {
@@ -76,10 +104,15 @@ export function SpeechPage() {
   const busyRef = useRef(false);
   const [formError, setFormError] = useState('');
   const [result, setResult] = useState<any>(null);
+  const [phase, setPhase] = useState<SpeechPhase>('idle');
+  const phaseRef = useRef<SpeechPhase>('idle');
+  const [audioSrc, setAudioSrc] = useState('');
+  const audioRef = useRef<HTMLAudioElement | null>(null);
   const [schemaRequired, setSchemaRequired] = useState(false);
   const [audioDownload, setAudioDownload] = useState('');
   const submitted = useRef<{ operation: string; fingerprint: string } | null>(null);
   const voiceEpoch = useRef(0);
+  const playbackEpoch = useRef(0);
   const objectURL = useRef('');
 
   const characters = characterCount(text);
@@ -88,6 +121,13 @@ export function SpeechPage() {
   const availableKeys = (keys ?? []).filter(key => key?.usable && (key?.speech_models ?? []).includes(alias));
   const selectedKey = availableKeys.find(key => key.id === keyID);
   const eligibleModels = (models ?? []).filter(model => !keys || (keys ?? []).some(key => key.usable && (key.speech_models ?? []).includes(model.alias)));
+  const streaming = phase === 'connecting' || phase === 'generating' || phase === 'blocked';
+  const stoppable = streaming || phase === 'stopping';
+
+  const setPhaseSafe = useCallback((next: SpeechPhase) => {
+    phaseRef.current = next;
+    setPhase(next);
+  }, []);
 
   // 目录与 Key 随当前租户读取；失败保留可重试入口。
   useEffect(() => {
@@ -134,9 +174,31 @@ export function SpeechPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [keys, alias, keyID]);
 
-  // 选择 Key/模型变化时清空旧音色、结果和错误；迟到的音色响应由 epoch 丢弃。
+  // 立即静音并断流：移除 src 会中止浏览器媒体请求，服务端上下文随之取消并
+  // 结算停止；同时清空轮询与下载地址。播放器元素保留供再次渲染。
+  const releaseAudio = useCallback(() => {
+    const audio = audioRef.current;
+    if (audio) {
+      try {
+        audio.pause();
+      } catch {
+        // jsdom 或浏览器拒绝暂停时仍然移除 src。
+      }
+      audio.removeAttribute('src');
+      try {
+        audio.load();
+      } catch {
+        // 未实现 load() 的环境忽略。
+      }
+    }
+    setAudioSrc('');
+  }, []);
+
+  // 选择 Key/模型/租户变化时清空旧音色、结果与在途播放；迟到的音色响应由
+  // epoch 丢弃，迟到的媒体/轮询回调由 playbackEpoch 丢弃。
   const resetSelection = useCallback(() => {
     voiceEpoch.current += 1;
+    playbackEpoch.current += 1;
     setVoices(null);
     setVoiceError('');
     setVoiceCorrection('');
@@ -145,13 +207,37 @@ export function SpeechPage() {
     setVoiceID('');
     setResult(null);
     setFormError('');
+    setPhaseSafe('idle');
+    releaseAudio();
     submitted.current = null;
-  }, []);
+  }, [releaseAudio, setPhaseSafe]);
 
   useEffect(() => {
     resetSelection();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [alias, keyID, c.tenant]);
+
+  // 离开页面（卸载）时立即断流：暂停并移除媒体源会中止浏览器读流，服务端
+  // 请求上下文随之取消并按停止结算。这里直接操作元素，避免卸载后再设置状态。
+  useEffect(() => () => {
+    playbackEpoch.current += 1;
+    const audio = audioRef.current;
+    if (audio) {
+      try {
+        audio.pause();
+      } catch {
+        // 忽略未实现 pause() 的环境。
+      }
+      audio.removeAttribute('src');
+      try {
+        audio.load();
+      } catch {
+        // 忽略未实现 load() 的环境。
+      }
+    }
+    if (objectURL.current) URL.revokeObjectURL(objectURL.current);
+    objectURL.current = '';
+  }, []);
 
   const loadVoices = useCallback(async (refresh: boolean) => {
     if (!c.tenant || !alias || !keyID) return;
@@ -184,15 +270,79 @@ export function SpeechPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [alias, keyID, c.tenant, schemaRequired]);
 
-  useEffect(() => () => {
-    if (objectURL.current) URL.revokeObjectURL(objectURL.current);
-    objectURL.current = '';
-  }, []);
+  // 受理后把 <audio> 指向一次性流并尝试自动播放。被浏览器策略拒绝时显示
+  // 显式「开始播放」，保留同一 src 与已缓冲数据，不新建请求。
+  useEffect(() => {
+    if (!audioSrc) return;
+    const audio = audioRef.current;
+    if (!audio) return;
+    const epoch = playbackEpoch.current;
+    let result: any;
+    try {
+      result = audio.play();
+    } catch {
+      if (epoch === playbackEpoch.current) setPhaseSafe('blocked');
+      return;
+    }
+    if (result && typeof result.catch === 'function') {
+      result.catch(() => {
+        if (epoch !== playbackEpoch.current) return;
+        if (phaseRef.current === 'connecting' || phaseRef.current === 'generating') setPhaseSafe('blocked');
+      });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [audioSrc]);
+
+  const readBack = useCallback(async (requestID: string) => {
+    const epoch = playbackEpoch.current;
+    const value = await c.api.request(c.scoped(`speech/syntheses/${encodeURIComponent(requestID)}`));
+    if (epoch !== playbackEpoch.current) return null;
+    setResult((current: any) => ({ ...(current ?? {}), ...value }));
+    return value;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [c.tenant]);
+
+  // 生成期间每 2 秒回读终态与费用；停止端点响应是权威终态，不再轮询。
+  useEffect(() => {
+    if (!result?.request_id || !streaming) return;
+    const requestID = result.request_id;
+    const epoch = playbackEpoch.current;
+    let failures = 0;
+    let stopped = false;
+    const timer = setInterval(async () => {
+      try {
+        const value = await readBack(requestID);
+        if (!value || stopped || epoch !== playbackEpoch.current) return;
+        failures = 0;
+        if (value.state !== 'started') {
+          stopped = true;
+          setPhaseSafe(terminalPhase(value.state));
+          if (value.state !== 'success' && value.state !== 'stopped') setFormError(correctionFor(value.error_code));
+        }
+      } catch {
+        if (epoch !== playbackEpoch.current) return;
+        failures += 1;
+        if (failures >= 3) {
+          setFormError('状态未知，请在调用日志核对本次请求。');
+          failures = 0;
+        }
+      }
+    }, STATUS_POLL_MS);
+    return () => {
+      stopped = true;
+      clearInterval(timer);
+    };
+  }, [result?.request_id, streaming, readBack, setPhaseSafe]);
 
   const fingerprint = () => JSON.stringify({ alias, keyID, voiceID, text, speed, vol, pitch });
 
   const submit = async () => {
     if (busyRef.current) return;
+    // The button props also disable submission, but a click that lands between
+    // the accepted response and the next render must not start a second
+    // generation. The phase is authoritative for the whole stream lifecycle.
+    const currentPhase = phaseRef.current;
+    if (currentPhase === 'preparing' || currentPhase === 'connecting' || currentPhase === 'generating' || currentPhase === 'blocked' || currentPhase === 'stopping') return;
     setFormError('');
     if (!c.tenant) return setFormError('请先选择租户');
     if (!alias) return setFormError('请先选择语音模型');
@@ -209,41 +359,132 @@ export function SpeechPage() {
     if (pitchValue === null || pitchValue < PITCH_MIN || pitchValue > PITCH_MAX) return setFormError(`音调需在 ${PITCH_MIN}–${PITCH_MAX} 之间`);
     busyRef.current = true;
     setBusy(true);
+    releaseAudio();
+    setResult(null);
+    setPhaseSafe('preparing');
+    playbackEpoch.current += 1;
+    const epoch = playbackEpoch.current;
     // 同输入重试复用操作标识以便安全读回；任何输入变化都会产生新标识。
     const current = fingerprint();
     const same = submitted.current?.fingerprint === current;
     const operation = same ? submitted.current!.operation : crypto.randomUUID();
-    // Optimistically pin the operation: if the transport fails without a
-    // definite response, the same input must read back with this id instead of
-    // generating twice. A definite response clears it below.
     submitted.current = { operation, fingerprint: current };
     try {
       const value = await c.api.request(
         `speech/syntheses?tenant=${encodeURIComponent(c.tenant)}`,
         'POST',
-        { alias, voice_id: voiceID, text, speed: speedValue, vol: volValue, pitch: pitchValue },
+        { alias, voice_id: voiceID, text, speed: speedValue, vol: volValue, pitch: pitchValue, stream: true },
         operation,
         { keyID },
       );
-      // A definite response ends this operation: the next user-initiated
-      // generation (same input or corrected) must use a new operation id, so an
-      // expired replay can never trap the user on the same expired request.
+      if (epoch !== playbackEpoch.current) return;
+      // 明确的受理响应结束本次操作标识；下一次用户生成使用新标识。
       submitted.current = null;
       setResult(value);
+      if (value?.stream_url && value?.request_id) {
+        setPhaseSafe('connecting');
+        setAudioSrc(c.api.url(c.scoped(value.stream_url)));
+      } else if (value?.state === 'started') {
+        // 幂等回放不返回 stream_url（不会开启第二条上游流）。这里只回读同一
+        // 请求的终态，保留停止入口，不猜测或重放流地址。
+        setPhaseSafe('connecting');
+      } else {
+        setPhaseSafe(terminalPhase(value?.state ?? 'failed'));
+      }
       setFormError('');
-      if (objectURL.current) URL.revokeObjectURL(objectURL.current);
-      objectURL.current = '';
-      setAudioDownload('');
     } catch (error) {
+      if (epoch !== playbackEpoch.current) return;
       const code = error instanceof ConsoleError ? error.code : '';
-      // 明确的失败响应意味着本次请求已结束：人工重试应使用新的操作标识。
       if (code) submitted.current = null;
       if (code === 'storage_schema_required') setSchemaRequired(true);
+      setPhaseSafe('failed');
       setFormError(`${error instanceof Error ? error.message : String(error)}${code ? ` ${correctionFor(code)}` : '写入结果未知，请使用同一操作标识安全读回，不要重复提交。'}`);
     } finally {
       busyRef.current = false;
       setBusy(false);
     }
+  };
+
+  const startPlayback = () => {
+    const audio = audioRef.current;
+    if (!audio) return;
+    const epoch = playbackEpoch.current;
+    try {
+      const playing = audio.play();
+      if (playing && typeof playing.catch === 'function') {
+        playing.catch(() => {
+          if (epoch === playbackEpoch.current) setPhaseSafe('blocked');
+        });
+      }
+    } catch {
+      setPhaseSafe('blocked');
+    }
+  };
+
+  const stop = async () => {
+    if (!result?.request_id || phaseRef.current === 'stopping') return;
+    const requestID = result.request_id;
+    const epoch = playbackEpoch.current;
+    setPhaseSafe('stopping');
+    releaseAudio();
+    try {
+      const value = await c.api.request(c.scoped(`speech/syntheses/${encodeURIComponent(requestID)}/stop`), 'POST', {}, crypto.randomUUID());
+      if (epoch !== playbackEpoch.current) return;
+      setResult((current: any) => ({ ...(current ?? {}), ...value }));
+      setPhaseSafe(value?.state === 'success' ? 'completed' : 'stopped');
+      if (value?.error_code && value.error_code !== 'stream_stopped') setFormError(correctionFor(value.error_code));
+    } catch (error) {
+      if (epoch !== playbackEpoch.current) return;
+      const code = error instanceof ConsoleError ? error.code : '';
+      // 媒体已断流；停止端点失败时如实显示「已停止（终态待回读）」。
+      setPhaseSafe('stopped');
+      setFormError(`${error instanceof Error ? error.message : String(error)}${code ? ` ${correctionFor(code)}` : '停止结果未知，请在调用日志核对。'}`);
+    }
+  };
+
+  const onMediaPlaying = () => {
+    if (phaseRef.current === 'connecting' || phaseRef.current === 'blocked') setPhaseSafe('generating');
+  };
+
+  const onMediaTimeUpdate = () => {
+    if (phaseRef.current === 'connecting' || phaseRef.current === 'blocked') setPhaseSafe('generating');
+  };
+
+  const onMediaError = async () => {
+    if (!result?.request_id) return;
+    if (phaseRef.current !== 'connecting' && phaseRef.current !== 'generating' && phaseRef.current !== 'blocked') return;
+    const requestID = result.request_id;
+    const epoch = playbackEpoch.current;
+    releaseAudio();
+    try {
+      const value = await readBack(requestID);
+      if (!value || epoch !== playbackEpoch.current) return;
+      if (value.state === 'started') {
+        // 本地播放失败也要取消上游：调用幂等停止端点，避免后台继续生成。
+        try {
+          const projection = await c.api.request(c.scoped(`speech/syntheses/${encodeURIComponent(requestID)}/stop`), 'POST', {}, crypto.randomUUID());
+          if (epoch === playbackEpoch.current && projection) setResult((current: any) => ({ ...(current ?? {}), ...projection }));
+        } catch {
+          // 忽略：终态由回读与调用日志核对。
+        }
+        if (epoch !== playbackEpoch.current) return;
+        setPhaseSafe('failed');
+        setFormError(correctionFor('provider_stream_incomplete'));
+        return;
+      }
+      setPhaseSafe(terminalPhase(value.state));
+      if (value.state !== 'success' && value.state !== 'stopped') setFormError(correctionFor(value.error_code));
+    } catch (error) {
+      if (epoch !== playbackEpoch.current) return;
+      setPhaseSafe('failed');
+      setFormError(error instanceof Error ? error.message : String(error));
+    }
+  };
+
+  const replay = () => {
+    if (!result?.request_id) return;
+    playbackEpoch.current += 1;
+    setAudioSrc(c.api.url(c.scoped(`speech/syntheses/${encodeURIComponent(result.request_id)}/audio`)));
   };
 
   const download = async () => {
@@ -263,9 +504,8 @@ export function SpeechPage() {
     }
   };
 
-  const audioSource = result?.request_id
-    ? c.api.url(c.scoped(`speech/syntheses/${encodeURIComponent(result.request_id)}/audio`))
-    : '';
+  const audioStateText = result?.audio_state === 'ready' ? result.retained_until ?? '未知' : '未保留完整音频';
+  const usageUnknownText = phase === 'stopped' ? '未知（待确认）' : '未知（待上游回执）';
 
   return (
     <section>
@@ -331,43 +571,67 @@ export function SpeechPage() {
         <input id="speech-vol" type="text" inputMode="decimal" autoComplete="off" placeholder="1.0" value={vol} onChange={event => setVol(event.target.value)} />
         <label htmlFor="speech-pitch">音调 pitch（-12–12，默认 0）</label>
         <input id="speech-pitch" type="text" inputMode="numeric" autoComplete="off" placeholder="0" value={pitch} onChange={event => setPitch(event.target.value)} />
-        <small>输出格式固定为 MP3；hex 解码与音频校验只在服务端处理。</small>
+        <small>输出格式固定为 MP3；第一段音频到达即开始播放，停止会立即静音并尽力取消上游。</small>
 
         {formError ? <div className="error" data-speech-form-error>{formError}</div> : null}
         <div className="actions">
-          <button type="submit" className="primary" data-speech-submit data-speech-busy={busy ? '1' : '0'} disabled={busy || !priced || !availableKeys.length || !voices?.length}>
-            生成语音
+          <button type="submit" className="primary" data-speech-submit data-speech-busy={busy ? '1' : '0'} disabled={busy || !priced || !availableKeys.length || !voices?.length || phase === 'preparing' || streaming || phase === 'stopping'}>
+            生成并朗读
           </button>
         </div>
       </form>
 
       {result ? (
-          <div className="card" data-speech-result>
-            <h2>本次生成</h2>
-            <dl className="speech-result">
-              <dt>Request ID</dt><dd data-speech-request-id>{result.request_id}</dd>
-              <dt>状态</dt><dd>{result.state}</dd>
-              <dt>音色</dt><dd>{result.voice_name ? `${result.voice_name}（${result.voice_id}）` : result.voice_id}</dd>
-              <dt>字符用量</dt><dd data-speech-usage>{result.usage_characters === null || result.usage_characters === undefined ? '未知（待确认）' : result.usage_characters}</dd>
-              <dt>平台费用</dt><dd data-speech-fee>{result.fee_micro_usd === null || result.fee_micro_usd === undefined ? '未知（待确认）' : money(result.fee_micro_usd)}</dd>
-              <dt>音频保留至</dt><dd>{result.audio_state === 'ready' ? result.retained_until ?? '未知' : '音频已过期，请重新生成'}</dd>
-            </dl>
-            {result.audio_state === 'ready' && audioSource ? (
-              <>
-                {/* 播放器与下载使用同一 BLOB；会话 Cookie 鉴权，不放宽 CSP。 */}
-                <audio controls preload="none" src={audioSource} data-speech-audio />
-                <div className="actions">
-                  <button type="button" data-speech-download onClick={() => void download()}>下载 MP3</button>
-                  <button type="button" data-speech-log-link onClick={() => { c.setFilters({ request_id: result.request_id }); c.navigate('records'); }}>在调用日志核对</button>
-                </div>
-                {audioDownload ? <small data-speech-download-name>{`已下载 ${audioDownload}`}</small> : null}
-              </>
-            ) : (
+        <div className="card" data-speech-result>
+          <h2>本次朗读</h2>
+          <dl className="speech-result">
+            <dt>状态</dt><dd data-speech-state={phase} data-speech-status-text>{phaseText[phase]}</dd>
+            <dt>Request ID</dt><dd data-speech-request-id>{result.request_id}</dd>
+            <dt>音色</dt><dd>{result.voice_name ? `${result.voice_name}（${result.voice_id}）` : result.voice_id}</dd>
+            <dt>字符用量</dt><dd data-speech-usage>{result.usage_characters === null || result.usage_characters === undefined ? usageUnknownText : result.usage_characters}</dd>
+            <dt>平台费用</dt><dd data-speech-fee>{result.fee_micro_usd === null || result.fee_micro_usd === undefined ? usageUnknownText : money(result.fee_micro_usd)}</dd>
+            <dt>音频保留至</dt><dd>{audioStateText}</dd>
+          </dl>
+          {phase === 'blocked' ? (
+            <>
+              <div className="error" data-speech-autoplay-hint>浏览器已阻止自动播放：点击「开始播放」继续（音频已缓冲，不会重新生成）。</div>
               <div className="actions">
-                <button type="button" data-speech-log-link onClick={() => { c.setFilters({ request_id: result.request_id }); c.navigate('records'); }}>在调用日志核对</button>
+                <button type="button" data-speech-autoplay onClick={startPlayback}>开始播放</button>
               </div>
-            )}
-          </div>
+            </>
+          ) : null}
+          {stoppable ? (
+            <div className="actions">
+              <button type="button" data-speech-stop onClick={() => void stop()} disabled={phase === 'stopping'}>停止朗读</button>
+              <small>停止会尽力取消上游，但不保证供应商停止计费；费用以调用日志回执为准。</small>
+            </div>
+          ) : null}
+          {audioSrc ? (
+            <audio
+              ref={audioRef}
+              controls
+              preload="auto"
+              src={audioSrc}
+              data-speech-audio
+              data-speech-stream={phase === 'connecting' || phase === 'generating' || phase === 'blocked' ? '1' : '0'}
+              onPlaying={onMediaPlaying}
+              onTimeUpdate={onMediaTimeUpdate}
+              onError={() => void onMediaError()}
+            />
+          ) : null}
+          {phase === 'completed' && result.audio_state === 'ready' ? (
+            <div className="actions">
+              <button type="button" data-speech-replay onClick={replay}>从头试听</button>
+              <button type="button" data-speech-download onClick={() => void download()}>下载 MP3</button>
+              <button type="button" data-speech-log-link onClick={() => { c.setFilters({ request_id: result.request_id }); c.navigate('records'); }}>在调用日志核对</button>
+            </div>
+          ) : (
+            <div className="actions">
+              <button type="button" data-speech-log-link onClick={() => { c.setFilters({ request_id: result.request_id }); c.navigate('records'); }}>在调用日志核对</button>
+            </div>
+          )}
+          {audioDownload ? <small data-speech-download-name>{`已下载 ${audioDownload}`}</small> : null}
+        </div>
       ) : null}
     </section>
   );

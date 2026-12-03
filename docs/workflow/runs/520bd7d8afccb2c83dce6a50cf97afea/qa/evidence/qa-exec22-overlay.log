@@ -1,0 +1,21 @@
+=== RUN   TestQAExec22KnownReceiptStopChargesOnce
+    qa_exec22_test.go:59: QA22_KNOWN_RECEIPT state=stopped code=stream_stopped audio=none pending=0 running=0 charges=1 fee_status=confirmed
+--- PASS: TestQAExec22KnownReceiptStopChargesOnce (2.64s)
+=== RUN   TestQAExec22SettlementFailureKeepsDispatchedPending
+2026/12/04 00:03:32 storage_write_failed
+    qa_exec22_test.go:131: QA22_SETTLEMENT_FAULT state=stopped code=stream_stopped audio=none pending=1 running=0 charges=0
+--- PASS: TestQAExec22SettlementFailureKeepsDispatchedPending (2.62s)
+=== RUN   TestQAExec22StopBetweenCheckAndFetch
+    qa_exec22_test.go:208: QA22_PRE_BEGIN round=0 state=stopped code=stream_stopped audio=none pending=0 running=0 charges=0
+    qa_exec22_test.go:208: QA22_PRE_BEGIN round=1 state=stopped code=stream_stopped audio=none pending=0 running=0 charges=0
+    qa_exec22_test.go:208: QA22_PRE_BEGIN round=2 state=stopped code=stream_stopped audio=none pending=0 running=0 charges=0
+--- PASS: TestQAExec22StopBetweenCheckAndFetch (2.61s)
+=== RUN   TestQAExec22TTLWallClockRollback
+    qa_exec22_test.go:235: QA22_TTL state=canceled code=stream_not_opened audio=none pending=0 running=0 charges=0
+2026/12/04 00:03:53 effective_clock_rollback: UTC high water retained; verify host time synchronization; do not reset database windows
+--- PASS: TestQAExec22TTLWallClockRollback (18.14s)
+=== RUN   TestQAExec22UnknownReceiptStopStaysPending
+    qa_exec22_test.go:279: QA22_UNKNOWN_RECEIPT state=stopped code=stream_stopped pending=1 running=0 charges=0 fee_status=pending
+--- PASS: TestQAExec22UnknownReceiptStopStaysPending (2.63s)
+PASS
+ok  	model-relay/internal/relay	30.690s

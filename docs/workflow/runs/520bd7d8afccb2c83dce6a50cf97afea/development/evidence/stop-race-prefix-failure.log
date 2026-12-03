@@ -1,0 +1,12 @@
+# Captured from the pre-fix run of the new regression (before speech_runtime.end
+# retained the finished session). Output verbatim; line numbers refer to the
+# test file at that moment.
+=== RUN   TestSpeechStreamStopAfterProviderReturnKeepsReceiptPending
+    speech_stream_test.go:787: stop in the settlement window: 200 map[audio_bytes:0 audio_format:mp3 audio_state:none confirmed_characters:0 cost_micro_usd:<nil> error_code:stream_stopped fee_micro_usd:<nil> fee_status:confirmed request_id:g5S9gEtjI4Sz_zO3AAMz0w retained_until:<nil> state:stopped text_characters:4 usage_characters:<nil> usage_unit:characters voice_id:male-qn-qingse voice_name:]
+--- FAIL: TestSpeechStreamStopAfterProviderReturnKeepsReceiptPending (0.28s)
+=== RUN   TestSpeechStreamSuccessWinsBeforeStop
+--- PASS: TestSpeechStreamSuccessWinsBeforeStop (0.25s)
+=== RUN   TestSpeechStreamFailureWinsBeforeStop
+--- PASS: TestSpeechStreamFailureWinsBeforeStop (0.26s)
+FAIL
+FAIL	model-relay/internal/relay	1.291s

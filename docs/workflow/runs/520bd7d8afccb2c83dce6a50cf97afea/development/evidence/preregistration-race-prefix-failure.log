@@ -1,0 +1,8 @@
+# Captured before beginIfStarted / the stop intent existed: a stop settled
+# between the fetch's last state read and session registration, then the paused
+# fetch resumed and still called the controlled upstream (200 audio, one hit).
+=== RUN   TestSpeechStreamStopBetweenCheckAndFetchNeverStartsUpstream
+    speech_stream_test.go:1054: round 0 stopped fetch must answer JSON 409: 200 "audio/mpeg" 16
+--- FAIL: TestSpeechStreamStopBetweenCheckAndFetchNeverStartsUpstream (0.27s)
+FAIL
+FAIL	model-relay/internal/relay	1.175s

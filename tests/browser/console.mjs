@@ -8,7 +8,7 @@ const origin=process.env.RELAY_CONSOLE_ORIGIN;
 const selectedWidth=Number(process.env.RELAY_CONSOLE_WIDTH||0);
 const consoleWidths=[1280,1440,390];
 if(selectedWidth&&!consoleWidths.includes(selectedWidth))throw new Error('unsupported console viewport');
-const browser=await chromium.launch({headless:true});
+const browser=await chromium.launch({headless:true,args:['--autoplay-policy=no-user-gesture-required','--mute-audio']});
 
 // 受控首帧图：确定性 PNG（zlib deflate + 手写 CRC），尺寸可参数化用于
 // 合法（320×300）与非法（100×100）两条路径；字节不含任何敏感内容。
@@ -1270,8 +1270,6 @@ try {
     assert.equal(await page.locator('[data-video-task-id]').count(),4);
     diagnostics.video_refresh_readback=true;
     await page.screenshot({path:`test-results/videos-${width}.png`,fullPage:true});
-    // 语音合成：kind=speech 模型、字符定价、Key 授权、真实服务端音色查询、
-    // 生成/试听/下载/日志关联与受控上游失败。受控 MiniMax 夹具不是真实供应商。
     stage=`speech-model-${width}`;
     await pressNav('模型托管');
     await page.getByRole('button',{name:'接入模型',exact:true}).click();
@@ -1299,8 +1297,13 @@ try {
     await speechKeyRow.getByRole('button',{name:'编辑',exact:true}).click();
     await page.getByLabel('模型授权（可多选）').selectOption(['model-'+width,'voice-'+width]);
     await save(page,`/admin/api/tenants/${tenant}/keys/${issued.id}`,'PATCH',200);
+    // 语音合成（流式）：kind=speech 模型、字符定价、Key 授权、真实服务端音色
+    // 查询、边生成边播放、停止后立即续接、失败恢复与自动播放拒绝。受控 SSE
+    // 夹具显式标注为测试上游，不是真实供应商；无头 Chromium 没有声卡，
+    // playing/currentTime 只是首播代理指标。
     stage=`speech-voices-${width}`;
     await pressNav('语音合成');
+    await page.locator('#speech-form').waitFor({state:'attached'});
     await page.locator('#speech-model option[value="voice-'+width+'"]').waitFor({state:'attached',timeout:20000});
     await page.getByLabel('语音模型').selectOption('voice-'+width);
     await page.locator('#speech-voice option[value="male-qn-qingse"]').waitFor({state:'attached',timeout:20000});
@@ -1309,16 +1312,113 @@ try {
     await page.getByLabel('文本').fill('你好，这是一段受控语音合成文本。');
     assert.equal(await page.locator('[data-speech-char-count]').textContent(),'16');
     await page.screenshot({path:`test-results/speech-form-${width}.png`,fullPage:true});
-    const speechResponsePromise=page.waitForResponse(response=>new URL(response.url()).pathname==='/admin/api/speech/syntheses'&&response.request().method()==='POST');
-    await page.getByRole('button',{name:'生成语音',exact:true}).click();
-    const speechResponse=await speechResponsePromise;
-    assert.equal(speechResponse.status(),200);
-    const speechResult=await speechResponse.json();
-    await page.locator('[data-speech-request-id]').filter({hasText:speechResult.request_id}).waitFor();
-    const speechAudio=await page.locator('[data-speech-audio]').getAttribute('src');
-    assert.ok(speechAudio.includes(`/admin/api/speech/syntheses/${speechResult.request_id}/audio`));
-    assert.equal(await page.locator('[data-speech-usage]').textContent(),'16');
-    assert.equal(await page.locator('[data-speech-fee]').textContent(),'0.000016 USD');
+    const upstreamOrigin=new URL(process.env.RELAY_CONSOLE_UPSTREAM).origin;
+    const setStreamMode=async mode=>{
+      const response=await page.request.post(upstreamOrigin+'/test/speech-stream-mode',{headers:{Authorization:'Bearer controlled-console-upstream','Content-Type':'application/json'},data:{mode}});
+      assert.equal(response.status(),200,'controlled stream mode '+mode);
+    };
+    const speechFacts=async()=>await videoFacts();
+    const submitSpeech=async label=>{
+      await page.getByLabel('文本').fill(label);
+      const accepted=page.waitForResponse(response=>new URL(response.url()).pathname==='/admin/api/speech/syntheses'&&response.request().method()==='POST');
+      await page.getByRole('button',{name:'生成并朗读',exact:true}).click();
+      const response=await accepted;
+      assert.equal(response.status(),200,'speech stream acceptance');
+      const projection=await response.json();
+      await page.locator('[data-speech-request-id]').filter({hasText:projection.request_id}).waitFor();
+      return projection;
+    };
+    const releaseSpeechTerminal=async ()=>{
+      const response=await page.request.post(upstreamOrigin+'/test/speech-stream-release',{headers:{Authorization:'Bearer controlled-console-upstream','Content-Type':'application/json'},data:{}});
+      assert.equal(response.status(),200,'release controlled speech terminal');
+      return (await response.json()).released;
+    };
+    // One in-page probe for the product HTTP -> media pipeline: it records when
+    // decodable bytes reached the element (readyState>=2 or a non-empty buffered
+    // range) and when playback actually started (playing event with decoded data
+    // or non-zero currentTime). Both are page-side timestamps on the same audio
+    // element as the upstream first-chunk / release / terminal timestamps.
+    const waitDecodableAndPlayback=async ()=>await page.evaluate(()=>new Promise((resolve,reject)=>{
+      const audio=document.querySelector('[data-speech-audio]');
+      if(!audio)return reject(new Error('audio element missing'));
+      const probe={install_at:Date.now(),buffered_at:0,play_at:0,ready_state:0,buffered_end:0,current_time:0};
+      let timer,timeout,settled=false;
+      const cleanup=()=>{clearInterval(timer);clearTimeout(timeout);audio.removeEventListener('playing',onPlaying);};
+      const snapshot=()=>{
+        probe.ready_state=audio.readyState;
+        probe.buffered_end=audio.buffered.length?audio.buffered.end(0):0;
+        probe.current_time=audio.currentTime;
+        if(!probe.buffered_at&&(audio.readyState>=2||probe.buffered_end>0))probe.buffered_at=Date.now();
+      };
+      const finish=()=>{
+        if(settled)return;
+        settled=true;
+        snapshot();
+        probe.play_at=Date.now();
+        cleanup();
+        resolve(probe);
+      };
+      function onPlaying(){if(audio.readyState>=3||audio.currentTime>0)finish();}
+      const tick=()=>{
+        snapshot();
+        if(audio.currentTime>0)finish();
+      };
+      audio.addEventListener('playing',onPlaying);
+      timer=setInterval(tick,20);
+      timeout=setTimeout(()=>{cleanup();reject(new Error('actual playback timeout'))},20000);
+      tick();
+    }));
+    stage=`speech-stream-${width}`;
+    await setStreamMode('normal');
+    const speechResult=await submitSpeech('你好，这是一段受控语音合成文本。');
+    assert.equal(speechResult.state,'started','acceptance returns a started request');
+    assert.equal(speechResult.usage_characters,null,'acceptance does not invent usage');
+    assert.equal(speechResult.fee_status,'pending','acceptance does not claim a final fee');
+    assert.equal(speechResult.stream_url,`speech/syntheses/${speechResult.request_id}/stream`,'acceptance returns the one-shot stream url');
+    await page.locator('[data-speech-audio][data-speech-stream="1"]').waitFor();
+    const playback=await waitDecodableAndPlayback();
+    assert.ok(playback.buffered_at>0,'decodable audio reached the media element');
+    assert.ok(playback.buffered_at<=playback.play_at,'decodable bytes precede actual playback');
+    // Sample the media clock shortly after the playing event: a non-zero
+    // currentTime proves the element is actually advancing, not merely loaded.
+    const progress=await page.evaluate(()=>new Promise(resolve=>setTimeout(()=>{
+      const audio=document.querySelector('[data-speech-audio]');
+      resolve({at:Date.now(),current_time:audio?.currentTime??0,ready_state:audio?.readyState??0,paused:audio?.paused??true});
+    },150)));
+    assert.ok(progress.current_time>0,'playback progress advances after the playing event');
+    const statusAtFirstPlay=(await page.locator('[data-speech-status-text]').textContent()).trim();
+    assert.ok(!statusAtFirstPlay.includes('已完成'),'page must still be generating at first playback: '+statusAtFirstPlay);
+    // The controlled upstream withholds the remaining frames and the terminal
+    // until this release, so the terminal cannot arrive before playback.
+    const beforeRelease=await speechFacts();
+    assert.ok(beforeRelease.speech_stream_first_chunk_ms>0,'controlled upstream first chunk recorded');
+    assert.ok(beforeRelease.speech_stream_first_chunk_ms<=playback.buffered_at,'upstream first chunk precedes the browser decodable checkpoint');
+    assert.equal(beforeRelease.speech_stream_terminal_ms,0,'upstream terminal is withheld until playback is confirmed');
+    assert.equal(beforeRelease.speech_stream_release_ms,0,'no release was sent before playback');
+    await page.screenshot({path:`test-results/speech-stream-${width}.png`,fullPage:true});
+    assert.equal(await releaseSpeechTerminal(),true,'a gated stream was waiting for release');
+    const releaseAt=Date.now();
+    assert.ok(playback.play_at<=releaseAt,'release requested only after actual playback');
+    let terminalAt=0;
+    for(let attempt=0;attempt<120;attempt+=1){
+      const facts=await speechFacts();
+      if(facts.speech_stream_terminal_ms>0){terminalAt=facts.speech_stream_terminal_ms;break;}
+      await page.waitForTimeout(100);
+    }
+    assert.ok(terminalAt>0,'controlled upstream terminal timestamp recorded after release');
+    assert.ok(releaseAt<=terminalAt,'upstream terminal follows the test release');
+    assert.ok(playback.play_at<terminalAt,'first playback must precede the upstream terminal event');
+    diagnostics.speech_first_chunk_ms=beforeRelease.speech_stream_first_chunk_ms;
+    diagnostics.speech_first_chunk_bytes=beforeRelease.speech_stream_first_chunk_bytes;
+    diagnostics.speech_first_buffer_ms=playback.buffered_at;
+    diagnostics.speech_first_play_ms=playback.play_at;
+    diagnostics.speech_release_ms=releaseAt;
+    diagnostics.speech_terminal_ms=terminalAt;
+    diagnostics.speech_first_play_before_terminal=true;
+    console.log(JSON.stringify({suite:'speech-stream-timeline',width,request_id:speechResult.request_id,first_chunk_ms:beforeRelease.speech_stream_first_chunk_ms,first_chunk_bytes:beforeRelease.speech_stream_first_chunk_bytes,first_buffered_ms:playback.buffered_at,first_play_ms:playback.play_at,release_ms:releaseAt,terminal_ms:terminalAt,ready_state_at_play:playback.ready_state,buffered_end_at_play:playback.buffered_end,current_time_at_play:playback.current_time,progress_ms:progress.at,progress_current_time:progress.current_time,first_play_before_terminal:true}));
+    await page.locator('[data-speech-state="completed"]').waitFor({timeout:20000});
+    assert.equal(await page.locator('[data-speech-usage]').textContent(),'16','completed receipt shows provider characters');
+    assert.equal(await page.locator('[data-speech-fee]').textContent(),'0.000016 USD','completed receipt shows the confirmed fee');
     const downloadPromise=page.waitForEvent('download');
     await page.getByRole('button',{name:'下载 MP3',exact:true}).click();
     const speechDownload=await downloadPromise;
@@ -1331,30 +1431,109 @@ try {
     const speechLedgerRow=page.getByRole('row').filter({hasText:speechResult.request_id});
     assert.ok((await speechLedgerRow.textContent()).includes('male-qn-qingse'),'ledger row must show the voice id');
     assert.ok((await speechLedgerRow.textContent()).includes('不适用'),'speech token columns must read not applicable');
-    // AC-5: the same request's ledger detail must carry exactly the synthesis
-    // result's characters and fee/cost, not just the list row.
     const speechLedgerResponse=await page.request.get(origin+'/admin/api/workspace/requests/'+encodeURIComponent(speechResult.request_id)+'?tenant='+encodeURIComponent(tenant));
     assert.equal(speechLedgerResponse.status(),200,'speech ledger detail');
     const speechLedger=await speechLedgerResponse.json();
-    assert.equal(speechLedger.usage_characters,speechResult.usage_characters,'ledger usage characters equal the synthesis result');
-    assert.equal(speechLedger.confirmed_characters,speechResult.usage_characters,'confirmed characters equal the synthesis result');
+    assert.equal(speechLedger.usage_characters,16,'ledger usage characters equal the streamed receipt');
+    assert.equal(speechLedger.confirmed_characters,16,'confirmed characters equal the streamed receipt');
     const speechCharge=speechLedger.charge_entries?.[0];
     assert.ok(speechCharge,'speech ledger must carry the charge entry');
-    assert.equal(speechCharge.characters,speechResult.usage_characters,'charge entry characters equal usage');
-    assert.equal(speechCharge.fee,String(speechResult.fee_micro_usd),'charge entry fee equals the result fee');
-    assert.equal(speechCharge.cost,String(speechResult.cost_micro_usd),'charge entry cost equals the result cost');
+    assert.equal(speechCharge.characters,16,'charge entry characters equal usage');
+    assert.equal(String(speechCharge.fee),'16','charge entry fee equals the confirmed fee');
+    assert.equal(String(speechCharge.cost),'8','charge entry cost equals the confirmed cost');
     await speechLedgerRow.getByRole('button',{name:'详情 / 核对',exact:true}).click();
     await page.locator('#detail-content').getByText('追加计费明细').waitFor();
     const speechDetailText=await page.locator('#detail-content').textContent();
     assert.ok(speechDetailText.includes('租户费用（微美元）'),'ledger detail renders the fee label');
-    assert.ok(speechDetailText.includes(String(speechCharge.fee)),'ledger detail renders the same fee');
+    assert.ok(speechDetailText.includes('16'),'ledger detail renders the same fee');
     await page.getByRole('button',{name:'关闭详情',exact:true}).click();
     diagnostics.speech_ledger_fee_match=true;
+    // 停止：长延迟夹具保证终止事件尚未发送；页面立即断流并调用幂等停止端点，
+    // 上游请求被取消，随后同一页面可立即开始下一次朗读。
+    stage=`speech-stop-${width}`;
+    await pressNav('语音合成');
+    await page.locator('#speech-model option[value="voice-'+width+'"]').waitFor({state:'attached',timeout:20000});
+    await page.getByLabel('语音模型').selectOption('voice-'+width);
+    await page.waitForFunction(()=>Boolean(document.getElementById('speech-key')?.value));
+    await page.locator('#speech-voice option[value="male-qn-qingse"]').waitFor({state:'attached',timeout:20000});
+    await setStreamMode('stop');
+    const cancelsBefore=(await speechFacts()).speech_stream_cancels;
+    const stopSubmission=await submitSpeech('你好，这是一段用于停止的流式朗读文本。');
+    await page.locator('[data-speech-audio][data-speech-stream="1"]').waitFor();
+    const stopPlayback=await waitDecodableAndPlayback();
+    assert.ok(stopPlayback.play_at>0,'stop path reached actual playback before stopping');
+    await page.getByRole('button',{name:'停止朗读',exact:true}).click();
+    await page.locator('[data-speech-state="stopped"]').waitFor({timeout:15000});
+    assert.equal(await page.locator('[data-speech-audio]').count(),0,'stop must detach the media element');
+    assert.ok((await page.locator('[data-speech-usage]').textContent()).includes('未知'),'stopped fee stays unknown without a receipt');
+    assert.ok((await page.locator('[data-speech-fee]').textContent()).includes('未知'),'stopped fee is not shown as zero');
+    let cancelSeen=false;
+    for(let attempt=0;attempt<50;attempt+=1){
+      if((await speechFacts()).speech_stream_cancels>cancelsBefore){cancelSeen=true;break;}
+      await page.waitForTimeout(100);
+    }
+    assert.ok(cancelSeen,'stop must cancel the upstream request');
+    await setStreamMode('normal');
+    const restarted=await submitSpeech('停止后立即开始的第二段流式朗读文本。');
+    assert.notEqual(restarted.request_id,stopSubmission.request_id,'a new generation uses a new request');
+    await page.locator('[data-speech-audio][data-speech-stream="1"]').waitFor();
+    await waitDecodableAndPlayback();
+    assert.equal(await releaseSpeechTerminal(),true,'restart stream was gated');
+    await page.locator('[data-speech-state="completed"]').waitFor({timeout:20000});
+    diagnostics.speech_stop_and_restart=true;
+    stage=`speech-double-${width}`;
+    await page.getByLabel('文本').fill('双击提交只应产生一次上游合成的文本。');
+    const beforeDouble=(await speechFacts()).speech_syntheses;
+    const doubleAccepted=page.waitForResponse(response=>new URL(response.url()).pathname==='/admin/api/speech/syntheses'&&response.request().method()==='POST');
+    // Two synchronous clicks: Playwright's sequential click() would wait for
+    // the disabled button to re-enable after the first generation, which is a
+    // second user action rather than a double click.
+    await page.evaluate(()=>{const button=document.querySelector('[data-speech-submit]');button.click();button.click();});
+    assert.equal((await doubleAccepted).status(),200);
+    await page.locator('[data-speech-audio][data-speech-stream="1"]').waitFor();
+    assert.equal(await releaseSpeechTerminal(),true,'double-submit stream was gated');
+    await page.locator('[data-speech-state="completed"]').waitFor({timeout:20000});
+    assert.equal((await speechFacts()).speech_syntheses,beforeDouble+1,'double click opens exactly one upstream synthesis');
+    diagnostics.speech_double_submit_once=true;
+    stage=`speech-truncated-${width}`;
+    await setStreamMode('truncated');
+    await submitSpeech('上游截断的受控语音文本。');
+    await page.locator('[data-speech-audio]').waitFor();
+    await page.locator('[data-speech-state="failed"]').waitFor({timeout:20000});
+    assert.ok((await page.locator('[data-speech-form-error]').textContent()).length>0,'truncated stream shows a readable reason');
+    await setStreamMode('normal');
+    await submitSpeech('失败后恢复的受控语音文本。');
+    await page.locator('[data-speech-audio][data-speech-stream="1"]').waitFor();
+    assert.equal(await releaseSpeechTerminal(),true,'recovered stream was gated');
+    await page.locator('[data-speech-state="completed"]').waitFor({timeout:20000});
+    diagnostics.speech_failure_recovery=true;
+    stage=`speech-autoplay-${width}`;
+    await page.evaluate(()=>{
+      window.__speechOriginalPlay=HTMLMediaElement.prototype.play;
+      let denied=false;
+      HTMLMediaElement.prototype.play=function(){
+        if(!denied){denied=true;return Promise.reject(new DOMException('blocked','NotAllowedError'));}
+        return window.__speechOriginalPlay.apply(this,arguments);
+      };
+    });
+    await setStreamMode('normal');
+    await submitSpeech('浏览器阻止自动播放的受控文本。');
+    await page.locator('[data-speech-autoplay]').waitFor({timeout:15000});
+    assert.ok((await page.locator('[data-speech-autoplay-hint]').textContent()).includes('浏览器已阻止自动播放'),'autoplay rejection is explained');
+    // The blocked state already opened the one stream fetch; the explicit play
+    // click must reuse it and never create another upstream request.
+    const beforeExplicitPlay=(await speechFacts()).speech_syntheses;
+    await page.getByRole('button',{name:'开始播放',exact:true}).click();
+    await waitDecodableAndPlayback();
+    assert.equal(await releaseSpeechTerminal(),true,'autoplay stream was gated');
+    await page.locator('[data-speech-state="completed"]').waitFor({timeout:20000});
+    assert.equal((await speechFacts()).speech_syntheses,beforeExplicitPlay,'explicit play must not create a second upstream request');
+    await page.evaluate(()=>{HTMLMediaElement.prototype.play=window.__speechOriginalPlay;});
+    diagnostics.speech_autoplay_recovery=true;
     // AC-2: the controlled upstream toggles an empty catalogue, a business
     // rejection and success so the page's empty state, readable failure and
     // retry are exercised against the real handler.
     stage=`speech-voice-recovery-${width}`;
-    const upstreamOrigin=new URL(process.env.RELAY_CONSOLE_UPSTREAM).origin;
     const setVoiceMode=async mode=>{
       const response=await page.request.post(upstreamOrigin+'/test/speech-voice-mode',{headers:{Authorization:'Bearer controlled-console-upstream','Content-Type':'application/json'},data:{mode}});
       assert.equal(response.status(),200,'controlled voice mode '+mode);
@@ -1381,15 +1560,15 @@ try {
     await page.locator('#speech-model option[value="voice-'+width+'"]').waitFor({state:'attached',timeout:20000});
     await page.getByLabel('语音模型').selectOption('voice-'+width);
     await page.locator('#speech-voice option[value="male-qn-qingse"]').waitFor({state:'attached',timeout:20000});
+    const beforeRejected=(await speechFacts()).speech_syntheses;
     await page.getByLabel('文本').fill('controlled speech rejected');
-    await page.getByRole('button',{name:'生成语音',exact:true}).click();
+    await page.getByRole('button',{name:'生成并朗读',exact:true}).click();
     await page.locator('[data-speech-form-error]').waitFor();
     const speechFailure=await page.locator('[data-speech-form-error]').textContent();
     assert.ok(speechFailure.includes('上游拒绝了当前文本'),'upstream rejection must be readable');
     assert.equal(await page.locator('[data-speech-audio]').count(),0,'failed response must not become audio');
-    const speechFacts=await videoFacts();
-    assert.equal(speechFacts.speech_syntheses,2,'one success and one rejected synthesis');
-    assert.ok(speechFacts.speech_voices>=1);
+    assert.equal((await speechFacts()).speech_syntheses,beforeRejected+1,'one rejected submission reaches the upstream once');
+    assert.ok((await speechFacts()).speech_voices>=1);
     diagnostics.speech_journey=true;
     // ---- Seedance 2.0 controlled journey (explicitly labelled test upstream) ----
     stage=`seedance-setup-${width}`;

@@ -1,0 +1,152 @@
+=== RUN   TestSpeechStreamForwardsFirstAudioBeforeTerminal
+--- PASS: TestSpeechStreamForwardsFirstAudioBeforeTerminal (0.30s)
+=== RUN   TestSpeechStreamStopCancelsUpstreamAndAllowsNextGeneration
+--- PASS: TestSpeechStreamStopCancelsUpstreamAndAllowsNextGeneration (0.27s)
+=== RUN   TestSpeechStreamStopSettlementOwnsBillingDecision
+--- PASS: TestSpeechStreamStopSettlementOwnsBillingDecision (0.26s)
+=== RUN   TestSpeechStreamClientDisconnectSettlesStopped
+--- PASS: TestSpeechStreamClientDisconnectSettlesStopped (0.26s)
+=== RUN   TestSpeechStreamFailureMatrix
+=== RUN   TestSpeechStreamFailureMatrix/reject
+=== RUN   TestSpeechStreamFailureMatrix/http
+=== RUN   TestSpeechStreamFailureMatrix/incomplete
+=== RUN   TestSpeechStreamFailureMatrix/bad_hex
+=== RUN   TestSpeechStreamFailureMatrix/not_mp3
+=== RUN   TestSpeechStreamFailureMatrix/bad_status
+--- PASS: TestSpeechStreamFailureMatrix (1.56s)
+    --- PASS: TestSpeechStreamFailureMatrix/reject (0.26s)
+    --- PASS: TestSpeechStreamFailureMatrix/http (0.26s)
+    --- PASS: TestSpeechStreamFailureMatrix/incomplete (0.25s)
+    --- PASS: TestSpeechStreamFailureMatrix/bad_hex (0.25s)
+    --- PASS: TestSpeechStreamFailureMatrix/not_mp3 (0.26s)
+    --- PASS: TestSpeechStreamFailureMatrix/bad_status (0.26s)
+=== RUN   TestSpeechStreamTTLFollowsElapsedTimeNotWallClock
+=== RUN   TestSpeechStreamTTLFollowsElapsedTimeNotWallClock/rollback_does_not_extend_the_TTL
+2026/12/04 00:04:21 effective_clock_rollback: UTC high water retained; verify host time synchronization; do not reset database windows
+=== RUN   TestSpeechStreamTTLFollowsElapsedTimeNotWallClock/forward_jump_alone_does_not_expire_a_fresh_input
+--- PASS: TestSpeechStreamTTLFollowsElapsedTimeNotWallClock (0.73s)
+    --- PASS: TestSpeechStreamTTLFollowsElapsedTimeNotWallClock/rollback_does_not_extend_the_TTL (0.46s)
+    --- PASS: TestSpeechStreamTTLFollowsElapsedTimeNotWallClock/forward_jump_alone_does_not_expire_a_fresh_input (0.27s)
+=== RUN   TestSpeechStreamTTLReleasesAdmissionWithoutFetch
+--- PASS: TestSpeechStreamTTLReleasesAdmissionWithoutFetch (0.47s)
+=== RUN   TestSpeechStreamIdempotentReplayDoesNotOpenSecondStream
+--- PASS: TestSpeechStreamIdempotentReplayDoesNotOpenSecondStream (0.27s)
+=== RUN   TestSpeechStreamTenantIsolationAndStopBeforeFetch
+--- PASS: TestSpeechStreamTenantIsolationAndStopBeforeFetch (0.48s)
+=== RUN   TestSpeechStreamStopAfterProviderReturnKeepsReceiptPending
+--- PASS: TestSpeechStreamStopAfterProviderReturnKeepsReceiptPending (0.25s)
+=== RUN   TestSpeechStreamStopBeforeCommitChargesKnownReceiptOnce
+--- PASS: TestSpeechStreamStopBeforeCommitChargesKnownReceiptOnce (0.25s)
+=== RUN   TestSpeechStreamSuccessWinsBeforeStop
+--- PASS: TestSpeechStreamSuccessWinsBeforeStop (0.25s)
+=== RUN   TestSpeechStreamFailureWinsBeforeStop
+--- PASS: TestSpeechStreamFailureWinsBeforeStop (0.26s)
+=== RUN   TestSpeechStreamSettlementFailureRetainsDispatchedReceiptPending
+2026/12/04 00:04:24 storage_write_failed
+--- PASS: TestSpeechStreamSettlementFailureRetainsDispatchedReceiptPending (0.28s)
+=== RUN   TestSpeechStreamSettlementRetrySettlesRetainedStream
+2026/12/04 00:04:24 storage_write_failed
+2026/12/04 00:04:24 storage_write_failed
+--- PASS: TestSpeechStreamSettlementRetrySettlesRetainedStream (0.27s)
+=== RUN   TestSpeechStreamStopBetweenCheckAndFetchNeverStartsUpstream
+--- PASS: TestSpeechStreamStopBetweenCheckAndFetchNeverStartsUpstream (0.27s)
+=== RUN   TestSpeechStreamRetainedSessionRetentionBound
+--- PASS: TestSpeechStreamRetainedSessionRetentionBound (0.00s)
+=== RUN   TestSpeechStreamSyncEntryStillReturnsCompleteAudio
+--- PASS: TestSpeechStreamSyncEntryStillReturnsCompleteAudio (0.27s)
+=== RUN   TestSpeechVoicesCacheAndSynthesisJourney
+--- PASS: TestSpeechVoicesCacheAndSynthesisJourney (0.28s)
+=== RUN   TestSpeechInputValidationNeverCallsProvider
+=== RUN   TestSpeechInputValidationNeverCallsProvider/blank
+=== RUN   TestSpeechInputValidationNeverCallsProvider/too_long
+=== RUN   TestSpeechInputValidationNeverCallsProvider/speed
+=== RUN   TestSpeechInputValidationNeverCallsProvider/volume
+=== RUN   TestSpeechInputValidationNeverCallsProvider/pitch
+=== RUN   TestSpeechInputValidationNeverCallsProvider/voice
+--- PASS: TestSpeechInputValidationNeverCallsProvider (0.27s)
+    --- PASS: TestSpeechInputValidationNeverCallsProvider/blank (0.00s)
+    --- PASS: TestSpeechInputValidationNeverCallsProvider/too_long (0.00s)
+    --- PASS: TestSpeechInputValidationNeverCallsProvider/speed (0.00s)
+    --- PASS: TestSpeechInputValidationNeverCallsProvider/volume (0.00s)
+    --- PASS: TestSpeechInputValidationNeverCallsProvider/pitch (0.00s)
+    --- PASS: TestSpeechInputValidationNeverCallsProvider/voice (0.00s)
+=== RUN   TestSpeechFailureMatrix
+=== RUN   TestSpeechFailureMatrix/http_auth
+=== RUN   TestSpeechFailureMatrix/balance
+=== RUN   TestSpeechFailureMatrix/rate
+=== RUN   TestSpeechFailureMatrix/server
+=== RUN   TestSpeechFailureMatrix/content
+=== RUN   TestSpeechFailureMatrix/status
+=== RUN   TestSpeechFailureMatrix/bad_hex
+=== RUN   TestSpeechFailureMatrix/not_mp3
+=== RUN   TestSpeechFailureMatrix/timeout
+--- PASS: TestSpeechFailureMatrix (2.41s)
+    --- PASS: TestSpeechFailureMatrix/http_auth (0.27s)
+    --- PASS: TestSpeechFailureMatrix/balance (0.27s)
+    --- PASS: TestSpeechFailureMatrix/rate (0.28s)
+    --- PASS: TestSpeechFailureMatrix/server (0.27s)
+    --- PASS: TestSpeechFailureMatrix/content (0.26s)
+    --- PASS: TestSpeechFailureMatrix/status (0.29s)
+    --- PASS: TestSpeechFailureMatrix/bad_hex (0.25s)
+    --- PASS: TestSpeechFailureMatrix/not_mp3 (0.27s)
+    --- PASS: TestSpeechFailureMatrix/timeout (0.25s)
+=== RUN   TestSpeechUnknownUsageStaysPendingUntilReconciliation
+--- PASS: TestSpeechUnknownUsageStaysPendingUntilReconciliation (0.26s)
+=== RUN   TestSpeechRetentionExpiryAndTenantIsolation
+--- PASS: TestSpeechRetentionExpiryAndTenantIsolation (0.49s)
+=== RUN   TestSpeechAuthorizationAndPricingGates
+--- PASS: TestSpeechAuthorizationAndPricingGates (0.26s)
+=== RUN   TestSpeechPricePublishRuleIsOneOwner
+--- PASS: TestSpeechPricePublishRuleIsOneOwner (0.00s)
+=== RUN   TestSpeechStorageOwnershipContract
+--- PASS: TestSpeechStorageOwnershipContract (0.00s)
+=== RUN   TestSpeechRestartInterruptsStartedRequest
+--- PASS: TestSpeechRestartInterruptsStartedRequest (0.14s)
+=== RUN   TestSpeechTransportOwnsNoSql
+--- PASS: TestSpeechTransportOwnsNoSql (0.00s)
+=== RUN   TestSpeechAdmissionReusesGatewayGate
+--- PASS: TestSpeechAdmissionReusesGatewayGate (0.00s)
+=== RUN   TestSpeechRetentionDefaultHasOneOwner
+--- PASS: TestSpeechRetentionDefaultHasOneOwner (0.00s)
+=== RUN   TestSpeechLifecycleDelegatesAtomicOperations
+--- PASS: TestSpeechLifecycleDelegatesAtomicOperations (0.00s)
+=== RUN   TestSpeechStreamOwnershipContract
+--- PASS: TestSpeechStreamOwnershipContract (0.00s)
+=== RUN   TestSpeechRuntimeHasOneOwner
+--- PASS: TestSpeechRuntimeHasOneOwner (0.00s)
+=== RUN   TestSpeechCharacterCountHasOneOwner
+--- PASS: TestSpeechCharacterCountHasOneOwner (0.00s)
+=== RUN   TestSpeechGrantProjectionLivesWithPolicy
+--- PASS: TestSpeechGrantProjectionLivesWithPolicy (0.00s)
+=== RUN   TestSpeechVoiceFailureAndEmptyStates
+--- PASS: TestSpeechVoiceFailureAndEmptyStates (0.26s)
+=== RUN   TestSpeechExpiredIdempotentReplay
+--- PASS: TestSpeechExpiredIdempotentReplay (0.26s)
+=== RUN   TestSpeechPermissionDenialMatrix
+=== RUN   TestSpeechPermissionDenialMatrix/no_session
+=== RUN   TestSpeechPermissionDenialMatrix/unknown_key
+=== RUN   TestSpeechPermissionDenialMatrix/cross_tenant_key
+=== RUN   TestSpeechPermissionDenialMatrix/disabled_key
+=== RUN   TestSpeechPermissionDenialMatrix/model_not_granted_to_key
+=== RUN   TestSpeechPermissionDenialMatrix/paused_tenant
+=== RUN   TestSpeechPermissionDenialMatrix/tenant_calls_limit
+=== RUN   TestSpeechPermissionDenialMatrix/tenant_rpm_limit
+=== RUN   TestSpeechPermissionDenialMatrix/tenant_concurrency_limit
+=== RUN   TestSpeechPermissionDenialMatrix/tenant_budget_limit
+=== RUN   TestSpeechPermissionDenialMatrix/key_calls_limit
+--- PASS: TestSpeechPermissionDenialMatrix (2.85s)
+    --- PASS: TestSpeechPermissionDenialMatrix/no_session (0.26s)
+    --- PASS: TestSpeechPermissionDenialMatrix/unknown_key (0.27s)
+    --- PASS: TestSpeechPermissionDenialMatrix/cross_tenant_key (0.26s)
+    --- PASS: TestSpeechPermissionDenialMatrix/disabled_key (0.25s)
+    --- PASS: TestSpeechPermissionDenialMatrix/model_not_granted_to_key (0.27s)
+    --- PASS: TestSpeechPermissionDenialMatrix/paused_tenant (0.25s)
+    --- PASS: TestSpeechPermissionDenialMatrix/tenant_calls_limit (0.26s)
+    --- PASS: TestSpeechPermissionDenialMatrix/tenant_rpm_limit (0.26s)
+    --- PASS: TestSpeechPermissionDenialMatrix/tenant_concurrency_limit (0.27s)
+    --- PASS: TestSpeechPermissionDenialMatrix/tenant_budget_limit (0.26s)
+    --- PASS: TestSpeechPermissionDenialMatrix/key_calls_limit (0.25s)
+=== RUN   TestSpeechRetentionWorkerRestartAndCleanup
+--- PASS: TestSpeechRetentionWorkerRestartAndCleanup (0.37s)
+PASS
+ok  	model-relay/internal/relay	15.088s

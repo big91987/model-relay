@@ -1,0 +1,12 @@
+{"suite":"speech-stream-timeline","width":1280,"request_id":"SHGatW5MnmT-xx5mE11nRA","first_chunk_ms":1796308302861,"first_chunk_bytes":138240,"first_buffered_ms":1796308302971,"first_play_ms":1796308302971,"release_ms":1796308303199,"terminal_ms":1796308303201,"ready_state_at_play":4,"buffered_end_at_play":0.684,"current_time_at_play":0,"progress_ms":1796308303146,"progress_current_time":0.098399,"first_play_before_terminal":true}
+BROWSER_CONSOLE width=1280 result=passed provider=controlled_http_not_supplier
+{"suite":"speech-stream-timeline","width":1440,"request_id":"Cz426XsScadEDHGdUd8GSw","first_chunk_ms":1796308385521,"first_chunk_bytes":138240,"first_buffered_ms":1796308385619,"first_play_ms":1796308385619,"release_ms":1796308385828,"terminal_ms":1796308385830,"ready_state_at_play":4,"buffered_end_at_play":0.936,"current_time_at_play":0,"progress_ms":1796308385773,"progress_current_time":0.082253,"first_play_before_terminal":true}
+BROWSER_CONSOLE width=1440 result=passed provider=controlled_http_not_supplier
+{"suite":"speech-stream-timeline","width":390,"request_id":"E9_inekcNlifeTpwyJPyvg","first_chunk_ms":1796308467984,"first_chunk_bytes":138240,"first_buffered_ms":1796308468073,"first_play_ms":1796308468073,"release_ms":1796308468290,"terminal_ms":1796308468292,"ready_state_at_play":4,"buffered_end_at_play":0.9,"current_time_at_play":0,"progress_ms":1796308468246,"progress_current_time":0.093928,"first_play_before_terminal":true}
+BROWSER_CONSOLE width=390 result=passed provider=controlled_http_not_supplier
+COMMAND_END stage=full-quick: make verify-quick-gates exit=0 cancelled=false execute_ms=376768 group_check_ms=0
+COMMAND_END stage=go-tests-browser: go test -race -count=1 ./tests/browser exit=0 cancelled=false execute_ms=19677 group_check_ms=0
+COMMAND_END stage=go-tests-realprovider: go test -race -count=1 ./tests/realprovider exit=0 cancelled=false execute_ms=3381 group_check_ms=0
+COMMAND_END stage=go-relay: go test -race -count=1 -v -timeout=0 ./internal/relay -parallel=4 exit=0 cancelled=false execute_ms=775670 group_check_ms=0
+COMMAND_END stage=real-speech-private: go test -count=1 -v ./tests/realprovider -run TestRealProviderSpeechPrivateReference exit=0 cancelled=false execute_ms=12201 group_check_ms=0
+COMMAND_END stage=real-speech-stream-private: go test -count=1 -v ./tests/realprovider -run TestRealProviderSpeechStreamPrivateReference exit=0 cancelled=false execute_ms=11631 group_check_ms=0

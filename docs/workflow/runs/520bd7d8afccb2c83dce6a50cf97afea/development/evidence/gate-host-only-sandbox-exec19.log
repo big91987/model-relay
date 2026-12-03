@@ -1,0 +1,30 @@
+$ make quick-go-test
+    health_test.go:29: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+    health_test.go:29: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+    health_test.go:29: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+--- FAIL: TestHealthMethodsHTTP (4.03s)
+    routing_http_test.go:231: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+--- FAIL: TestRoutingRealHTTPCommittedStreamNeverReplays (1.33s)
+    relay_test.go:340: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+--- FAIL: TestHTTPManagementAndOrdinary (1.36s)
+    console_http_test.go:50: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+--- FAIL: TestConsoleActualHTTPQuotaBillingAndSSE (1.38s)
+    metering_regression_test.go:329: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+    metering_regression_test.go:329: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+    metering_regression_test.go:329: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+    metering_regression_test.go:329: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+--- FAIL: TestMeteringWindowsActualHTTP (5.49s)
+FAIL
+FAIL	model-relay/internal/relay	11.326s
+FAIL
+make: *** [quick-go-test] Error 1
+result=fail (all failures are 'bind: operation not permitted' from the session sandbox; no assertion failure)
+
+$ make browser-quick
+BROWSER_PHASE name=console state=start utc=2026-12-03T15:34:33.486627Z
+BROWSER_PHASE name=console state=end utc=2026-12-03T15:34:33.487376Z elapsed_ms=0 ok=false
+console browser verification failed: console controlled upstream listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+exit status 1
+make: *** [browser-quick] Error 1
+
+These host-only listening checks are executed by the automated regression Connector on the host; the development sandbox cannot bind 127.0.0.1:0.

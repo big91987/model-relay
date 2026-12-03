@@ -123,12 +123,19 @@ type changeSelection struct {
 // supplier case ran, its exit code and the desensitized report path.
 type changePostReceipt struct {
 	Group        string `json:"group"`
-	Status       string `json:"status"` // ran | failed | not_run
+	Status       string `json:"status"` // ran (passed) | blocked | failed | not_run
 	Reason       string `json:"reason,omitempty"`
 	ConfigSource string `json:"config_source,omitempty"`
 	Exit         int    `json:"exit,omitempty"`
 	Report       string `json:"report,omitempty"`
 }
+
+// changePostBlockedMarker is printed by a private real case that records
+// Blocked (no supplier response with transport evidence, or an unsupported
+// account/model) instead of a successful real verification. The group still
+// exits 0 because no controlled or candidate assertion failed, but the gate
+// receipt says blocked rather than ran/passed.
+const changePostBlockedMarker = "REALPROVIDER_STATUS=blocked"
 
 const defaultRealSpeechConfig = "test-results/private/minimax-tts.env"
 
@@ -519,14 +526,18 @@ func runChangePostGroups(ctx context.Context, source, temporary, output string, 
 			command := exec.Command(args[0], args[1:]...)
 			command.Dir, command.Env = temporary, commandEnvironment
 			stage := id + ": " + strings.Join(args, " ")
-			_, commandErr := captureCommandBudget(ctx, stage, command, time.Duration(group.BudgetMilliseconds)*time.Millisecond, redaction, state)
+			commandOutput, commandErr := captureCommandBudget(ctx, stage, command, time.Duration(group.BudgetMilliseconds)*time.Millisecond, redaction, state)
 			if commandErr != nil {
 				*failures = append(*failures, stage)
 				receiptValue.Status = "failed"
 				receiptValue.Exit = 1
+				continue
+			}
+			if receiptValue.Status == "ran" && bytes.Contains(commandOutput, []byte(changePostBlockedMarker)) {
+				receiptValue.Status = "blocked"
 			}
 		}
-		if _, err := os.Stat(reportPath); err != nil && receiptValue.Status == "ran" {
+		if _, err := os.Stat(reportPath); err != nil && (receiptValue.Status == "ran" || receiptValue.Status == "blocked") {
 			receiptValue.Status = "failed"
 			receiptValue.Reason = "report_missing"
 			receiptValue.Exit = 1

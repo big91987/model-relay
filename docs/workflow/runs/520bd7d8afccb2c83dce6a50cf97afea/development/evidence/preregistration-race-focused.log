@@ -1,0 +1,21 @@
+=== RUN   TestSpeechStreamTenantIsolationAndStopBeforeFetch
+--- PASS: TestSpeechStreamTenantIsolationAndStopBeforeFetch (0.51s)
+=== RUN   TestSpeechStreamStopAfterProviderReturnKeepsReceiptPending
+--- PASS: TestSpeechStreamStopAfterProviderReturnKeepsReceiptPending (0.25s)
+=== RUN   TestSpeechStreamSuccessWinsBeforeStop
+--- PASS: TestSpeechStreamSuccessWinsBeforeStop (0.26s)
+=== RUN   TestSpeechStreamFailureWinsBeforeStop
+--- PASS: TestSpeechStreamFailureWinsBeforeStop (0.26s)
+=== RUN   TestSpeechStreamSettlementFailureRetainsDispatchedReceiptPending
+2026/12/03 23:22:31 storage_write_failed
+--- PASS: TestSpeechStreamSettlementFailureRetainsDispatchedReceiptPending (0.25s)
+=== RUN   TestSpeechStreamSettlementRetrySettlesRetainedStream
+2026/12/03 23:22:31 storage_write_failed
+2026/12/03 23:22:31 storage_write_failed
+--- PASS: TestSpeechStreamSettlementRetrySettlesRetainedStream (0.25s)
+=== RUN   TestSpeechStreamStopBetweenCheckAndFetchNeverStartsUpstream
+--- PASS: TestSpeechStreamStopBetweenCheckAndFetchNeverStartsUpstream (0.26s)
+=== RUN   TestSpeechStreamRetainedSessionRetentionBound
+--- PASS: TestSpeechStreamRetainedSessionRetentionBound (0.00s)
+PASS
+ok  	model-relay/internal/relay	2.460s

@@ -1,0 +1,10 @@
+# Captured with the unconditional `defer complete` (pre-fix) temporarily
+# restored in streamSpeechSynthesis: the failed success settlement dropped the
+# dispatched tombstone before the fault was cleared. The probe was reverted
+# immediately after this run; the committed tree keeps retain()/terminal.
+=== RUN   TestSpeechStreamSettlementFailureRetainsDispatchedReceiptPending
+2026/12/03 23:11:33 storage_write_failed
+    speech_stream_test.go:922: the dispatched fact must be retained after the failed settlement: sessions=0
+--- FAIL: TestSpeechStreamSettlementFailureRetainsDispatchedReceiptPending (0.28s)
+FAIL
+FAIL	model-relay/internal/relay	0.774s

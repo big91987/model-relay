@@ -1048,3 +1048,46 @@ func TestChangePostGroupExecutionGate(test *testing.T) {
 		}
 	}
 }
+
+// A private real case that reports Blocked exits 0 (no controlled assertion
+// failed) but must not be receipted as a plain ran/passed group: the gate
+// receipt says blocked. A non-zero exit always wins over the marker.
+func TestChangePostGroupBlockedReceipt(test *testing.T) {
+	source, temporary, output := test.TempDir(), test.TempDir(), test.TempDir()
+	private := filepath.Join(source, filepath.FromSlash(defaultRealSpeechConfig))
+	if err := os.MkdirAll(filepath.Dir(private), 0700); err != nil {
+		test.Fatal(err)
+	}
+	if err := os.WriteFile(private, []byte("PRIVATE=1\n"), 0600); err != nil {
+		test.Fatal(err)
+	}
+	rules := &changeRulesFile{Version: 1, Groups: map[string]changeGroup{
+		"real-speech-private": {
+			Commands:           [][]string{{"sh", "-c", `test -f "$REALPROVIDER_SPEECH_ENV_FILE" && printf 'REALPROVIDER_STATUS=blocked stage=x code=y reachability=dial\n' && printf '# Blocked\n' > "$REALPROVIDER_SPEECH_REPORT"`}},
+			BudgetMilliseconds: 60000,
+			Post:               &changePost{RequiresEnv: "REALPROVIDER_SPEECH_ENV_FILE", ReportEnv: "REALPROVIDER_SPEECH_REPORT", ReportName: "real-speech.md"},
+		},
+	}}
+	failures := []string{}
+	values := runChangePostGroups(context.Background(), source, temporary, output, rules, []string{"PATH=/usr/bin:/bin"}, io.Discard, &receipt{}, &failures)
+	if len(values) != 1 || len(failures) != 0 {
+		test.Fatalf("blocked post group must not fail the gate: %+v failures=%v", values, failures)
+	}
+	if value := values[0]; value.Status != "blocked" || value.Exit != 0 || value.Report != "real-speech.md" {
+		test.Fatalf("blocked post group receipt must stay distinguishable from ran: %+v", value)
+	}
+
+	rules.Groups["real-speech-private"] = changeGroup{
+		Commands:           [][]string{{"sh", "-c", `printf 'REALPROVIDER_STATUS=blocked\n'; exit 1`}},
+		BudgetMilliseconds: 60000,
+		Post:               &changePost{RequiresEnv: "REALPROVIDER_SPEECH_ENV_FILE", ReportEnv: "REALPROVIDER_SPEECH_REPORT", ReportName: "real-speech.md"},
+	}
+	failures = []string{}
+	values = runChangePostGroups(context.Background(), source, temporary, output, rules, []string{"PATH=/usr/bin:/bin"}, io.Discard, &receipt{}, &failures)
+	if len(values) != 1 || len(failures) != 1 {
+		test.Fatalf("a non-zero post group must stay failed: %+v failures=%v", values, failures)
+	}
+	if value := values[0]; value.Status != "failed" || value.Exit != 1 {
+		test.Fatalf("marker must not relabel a failed command: %+v", value)
+	}
+}

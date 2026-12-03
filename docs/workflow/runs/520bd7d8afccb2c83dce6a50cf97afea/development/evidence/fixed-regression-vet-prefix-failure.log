@@ -1,0 +1,15 @@
+exec 18 fixed-regression receipt (tests node):
+vet: docs/workflow/runs/520bd7d8afccb2c83dce6a50cf97afea/qa/evidence/qa_ttl_wallclock_test.go:20:14: undefined: newStreamUpstream
+make[1]: *** [vet] Error 1
+make: *** [verify-quick-gates] Error 2
+
+local reproduction on the same workspace before the fix:
+$ GOCACHE=$TMPDIR/gocache go vet ./docs/workflow/runs/520bd7d8afccb2c83dce6a50cf97afea/qa/evidence
+# model-relay/docs/workflow/runs/520bd7d8afccb2c83dce6a50cf97afea/qa/evidence
+# [model-relay/docs/workflow/runs/520bd7d8afccb2c83dce6a50cf97afea/qa/evidence]
+vet: docs/workflow/runs/520bd7d8afccb2c83dce6a50cf97afea/qa/evidence/qa_ttl_wallclock_test.go:20:14: undefined: newStreamUpstream
+exit=1
+
+after fixing docs copy, the ignored runtime copy in test-results/qa-16 produced the same class of error:
+vet: test-results/qa-16/qa_ttl_wallclock_test.go:20:14: undefined: newStreamUpstream
+exit=1

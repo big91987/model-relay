@@ -1,0 +1,7 @@
+=== RUN   TestQASpeechStreamStopAfterProviderReturnKeepsReceiptUnknown
+    qa_ttl_wallclock_test.go:200: QA_RACE_RESULT state=stopped code=stream_stopped pending=0 running=0 charges=0 projection_fee_status=confirmed
+    qa_ttl_wallclock_test.go:202: a dispatched stop without a recorded receipt must stay pending (AC-6/R7), got pending=0 charges=0
+--- FAIL: TestQASpeechStreamStopAfterProviderReturnKeepsReceiptUnknown (0.29s)
+FAIL
+FAIL	model-relay/internal/relay	1.179s
+FAIL

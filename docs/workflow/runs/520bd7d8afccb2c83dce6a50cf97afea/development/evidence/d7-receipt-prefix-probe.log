@@ -1,0 +1,8 @@
+# Captured with the stop settlement temporarily reverted to `nil` usage (the
+# pre-fix behavior): a known terminal receipt won by a stop was recorded as
+# pending with no usage and no charge. Probe reverted immediately after.
+=== RUN   TestSpeechStreamStopBeforeCommitChargesKnownReceiptOnce
+    speech_stream_test.go:874: known-receipt stop: 200 map[audio_bytes:0 audio_format:mp3 audio_state:none confirmed_characters:0 cost_micro_usd:<nil> error_code:stream_stopped fee_micro_usd:<nil> fee_status:pending request_id:eeoItDgsDWApwrEDHHOJ-Q retained_until:<nil> state:stopped text_characters:4 usage_characters:<nil> usage_unit:characters voice_id:male-qn-qingse voice_name:]
+--- FAIL: TestSpeechStreamStopBeforeCommitChargesKnownReceiptOnce (0.29s)
+FAIL
+FAIL	model-relay/internal/relay	0.793s

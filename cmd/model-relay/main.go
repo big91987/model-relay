@@ -173,6 +173,10 @@ func run(args []string) error {
 		defer relayServer.StopVideoWorker()
 		relayServer.StartSpeechRetention(root)
 		defer relayServer.StopSpeechRetention()
+		// Accepted streamed inputs expire after their short TTL; the sweep
+		// releases the admission slot even when no browser ever fetched them.
+		relayServer.StartSpeechStreams(root)
+		defer relayServer.StopSpeechStreams()
 		signals, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 		defer stop()
 		done := make(chan struct{})

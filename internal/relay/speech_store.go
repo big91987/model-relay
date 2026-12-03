@@ -27,6 +27,12 @@ import (
 // (speech_accounting.go, no SQL), the policy owns the frozen rules
 // (speech_policy.go) and speech_schema.go owns the schema 8 step.
 
+// errSettlementLost reports that a guarded settlement found the request
+// already outside 'started'. The caller discards its own result: another
+// terminal path (stop, success or failure) already won, and a request must have
+// exactly one terminal state and at most one charge entry.
+var errSettlementLost = errors.New("speech_settlement_lost")
+
 // speechPriceFor resolves the effective character price for the deterministic
 // candidate. Both character rates must be non-null and in range, and the price
 // must be effective; otherwise the request is rejected before the provider is
@@ -117,7 +123,7 @@ const speechSynthesisColumns = "request_id,tenant_id,created_by,alias,upstream_i
 // startSpeechRequest writes the requests row (usage_unit=characters, stable
 // model identity snapshot) and the initial speech row inside the caller's
 // admission transaction.
-func startSpeechRequest(transaction *sql.Tx, store *Store, record Record, row speechSynthesisRow) error {
+func startSpeechRequest(transaction *sql.Tx, store *Store, record Record, row speechSynthesisRow, stream bool) error {
 	modelID, displayName, err := modelIdentityForAlias(contextWithoutCancel(), transaction, record.Alias)
 	if err != nil {
 		return err
@@ -129,7 +135,11 @@ func startSpeechRequest(transaction *sql.Tx, store *Store, record Record, row sp
 	if transaction.QueryRow("SELECT revision FROM models WHERE alias=?", record.Alias).Scan(&modelRevision) != nil {
 		return errors.New("storage_unavailable")
 	}
-	if _, err := transaction.Exec("INSERT INTO requests(id,time,key_id,alias,model,stream,revision,state,error_code,evidence_version,config_revision,model_revision,model_id,model_display_name,usage_unit) VALUES(?,?,?,?,?,0,?,'started','',2,?,?,?,?,'characters')", record.ID, record.Time, record.KeyID, record.Alias, record.Model, modelRevision, configRevision, modelRevision, nullableText(modelID), nullableText(displayName)); err != nil {
+	streamValue := 0
+	if stream {
+		streamValue = 1
+	}
+	if _, err := transaction.Exec("INSERT INTO requests(id,time,key_id,alias,model,stream,revision,state,error_code,evidence_version,config_revision,model_revision,model_id,model_display_name,usage_unit) VALUES(?,?,?,?,?,?,?,'started','',2,?,?,?,?,'characters')", record.ID, record.Time, record.KeyID, record.Alias, record.Model, streamValue, modelRevision, configRevision, modelRevision, nullableText(modelID), nullableText(displayName)); err != nil {
 		return err
 	}
 	_, err = transaction.Exec("INSERT INTO speech_syntheses("+speechSynthesisColumns+") VALUES(?,?,?,?,?,?,?,?,?,?,0,'','none',NULL,'','','',?,NULL,NULL)", row.RequestID, row.TenantID, row.CreatedBy, row.Alias, row.UpstreamID, row.VoiceID, row.VoiceName, row.Params, row.TextCharacters, row.AudioFormat, row.CreatedAt)
@@ -179,8 +189,15 @@ func writeSpeechSuccess(transaction *sql.Tx, requestID, providerModel string, re
 	if result.UsageCharacters != nil {
 		characters = *result.UsageCharacters
 	}
-	if _, err := transaction.Exec("UPDATE requests SET state='success',error_code='',model=?,revision=?,upstream_status=?,duration_ms=?,usage_unit='characters',usage_characters=?,successful_upstream_id=(SELECT upstream_id FROM speech_syntheses WHERE request_id=?),committed_at=?,attempts_complete=1 WHERE id=?", providerModel, revision, upstreamStatus, durationMS, characters, requestID, nowText, requestID); err != nil {
+	// The settlement guard makes the terminal state unique: a concurrent stop
+	// or a repeated settlement that already left 'started' wins, and this path
+	// writes no BLOB, no charge entry and no admission release.
+	settled, err := transaction.Exec("UPDATE requests SET state='success',error_code='',model=?,revision=?,upstream_status=?,duration_ms=?,usage_unit='characters',usage_characters=?,successful_upstream_id=(SELECT upstream_id FROM speech_syntheses WHERE request_id=?),committed_at=?,attempts_complete=1 WHERE id=? AND state='started'", providerModel, revision, upstreamStatus, durationMS, characters, requestID, nowText, requestID)
+	if err != nil {
 		return err
+	}
+	if rows, err := settled.RowsAffected(); err != nil || rows == 0 {
+		return errSettlementLost
 	}
 	sum := sha256.Sum256(result.Audio)
 	hash := hex.EncodeToString(sum[:])
@@ -218,20 +235,31 @@ func writeSpeechSuccess(transaction *sql.Tx, requestID, providerModel string, re
 }
 
 // writeSpeechFailure records a failed generation: request failed, no audio,
-// no charge entry and a fully released admission.
-func writeSpeechFailure(transaction *sql.Tx, requestID, providerModel string, revision, upstreamStatus, durationMS int64, code string, result speechSynthesisResult, now time.Time) error {
+// no charge entry and a released admission. A failure after the streamed body
+// was established keeps the unknown fee pending (pending=1) because the
+// provider may already have produced billable characters; a failure before any
+// stream body (business rejection) releases it completely (design §4.3).
+func writeSpeechFailure(transaction *sql.Tx, requestID, providerModel string, revision, upstreamStatus, durationMS int64, code string, billed bool, result speechSynthesisResult, now time.Time) error {
 	state := "upstream_failed"
 	if code == "provider_timeout" {
 		state = "timeout"
 	}
 	nowText := now.UTC().Format(time.RFC3339Nano)
-	if _, err := transaction.Exec("UPDATE requests SET state=?,error_code=?,model=?,revision=?,upstream_status=?,duration_ms=?,usage_unit='characters',usage_characters=NULL,attempts_complete=1 WHERE id=?", state, code, providerModel, revision, upstreamStatus, durationMS, requestID); err != nil {
+	settled, err := transaction.Exec("UPDATE requests SET state=?,error_code=?,model=?,revision=?,upstream_status=?,duration_ms=?,usage_unit='characters',usage_characters=NULL,attempts_complete=1 WHERE id=? AND state='started'", state, code, providerModel, revision, upstreamStatus, durationMS, requestID)
+	if err != nil {
 		return err
+	}
+	if rows, err := settled.RowsAffected(); err != nil || rows == 0 {
+		return errSettlementLost
 	}
 	if _, err := transaction.Exec("UPDATE speech_syntheses SET audio=NULL,audio_state='none',provider_trace_id=?,provider_code=?,provider_message=?,completed_at=? WHERE request_id=?", sanitizeProviderMessage(result.TraceID), code, sanitizeProviderMessage(result.AudioFormat), nowText, requestID); err != nil {
 		return err
 	}
-	_, err := transaction.Exec("UPDATE admissions SET running=0,pending=0,fee_reserved=0,revision=revision+1 WHERE request_id=?", requestID)
+	pending := 0
+	if billed {
+		pending = 1
+	}
+	_, err = transaction.Exec("UPDATE admissions SET running=0,pending=?,fee_reserved=0,revision=revision+1 WHERE request_id=?", pending, requestID)
 	return err
 }
 
@@ -413,7 +441,9 @@ type speechAdmission struct {
 	UpstreamID  int64
 	RemoteModel string
 	Text        string
+	VoiceID     string
 	Params      speechParams
+	Stream      bool
 	Replay      map[string]any
 }
 
@@ -452,7 +482,9 @@ func (server *Server) admitSpeechSynthesis(principal Principal, tenantID, keyID,
 		return admission, "speech_price_required", speechStatusForCode("speech_price_required")
 	}
 	admission.Params = speechParamsFor(input)
-	fingerprint := speechOperationFingerprint(input.Alias, input.VoiceID, admission.Text, admission.Params)
+	admission.Stream = input.Stream
+	admission.VoiceID = input.VoiceID
+	fingerprint := speechOperationFingerprintFor(input.Stream, input.Alias, input.VoiceID, admission.Text, admission.Params)
 	prior, err := generationOperation(transaction, keyID, operation, fingerprint)
 	if err != nil {
 		if err.Error() == "idempotency_conflict" {
@@ -474,7 +506,7 @@ func (server *Server) admitSpeechSynthesis(principal Principal, tenantID, keyID,
 	record := Record{ID: requestID, Time: now.UTC().Format(time.RFC3339Nano), KeyID: keyID, Alias: input.Alias, Model: remoteModel}
 	canonical, _ := canonicalSpeechParams(admission.Params)
 	row := speechSynthesisRow{RequestID: requestID, TenantID: tenantID, CreatedBy: principal.ID, Alias: input.Alias, UpstreamID: upstreamID, VoiceID: input.VoiceID, Params: canonical, TextCharacters: characters, AudioFormat: "mp3", CreatedAt: record.Time}
-	if err := startSpeechRequest(transaction, server.Store, record, row); err != nil {
+	if err := startSpeechRequest(transaction, server.Store, record, row, input.Stream); err != nil {
 		return admission, "storage_unavailable", 503
 	}
 	if code, status := admitCharacterReservation(transaction, requestID, tenantID, keyID, characters, price.TenantRate, now); code != "" {
@@ -544,7 +576,7 @@ func (server *Server) settleSpeechSynthesis(requestID, providerModel string, dur
 		return nil, errors.New("storage_unavailable")
 	}
 	if providerFailure != nil {
-		if err := writeSpeechFailure(transaction, requestID, providerModel, revision, int64(providerFailure.Status), durationMS, providerFailure.Code, result, now); err != nil {
+		if err := writeSpeechFailure(transaction, requestID, providerModel, revision, int64(providerFailure.Status), durationMS, providerFailure.Code, providerFailure.Billed, result, now); err != nil {
 			return nil, err
 		}
 		return nil, transaction.Commit()
@@ -562,6 +594,188 @@ func (server *Server) settleSpeechSynthesis(requestID, providerModel string, dur
 	return projection, nil
 }
 
+// speechVisibleTenant is the single tenant-isolation read primitive for every
+// speech read path (stored audio, terminal read-back, streamed fetch/stop). It
+// resolves the request tenant through the ledger owner and applies the same
+// report-visibility scope, so no second visibility rule can be assembled in a
+// use case or transport (architecture review: module_responsibilities). Every
+// denial is the same not_found so existence never leaks across tenants.
+func speechVisibleTenant(transaction *sql.Tx, principal Principal, requestID string) (string, string, int) {
+	tenantID, err := requestLedgerTenant(transaction, requestID)
+	if err != nil {
+		return "", "not_found", 404
+	}
+	visibility, status := resolveReportVisibility(transaction, principal, tenantID)
+	if status != 200 {
+		return "", "not_found", 404
+	}
+	visible, err := requestLedgerVisible(transaction, visibility, requestID)
+	if err != nil {
+		return "", "storage_unavailable", 503
+	}
+	if !visible {
+		return "", "not_found", 404
+	}
+	return tenantID, "", 200
+}
+
+// readSpeechSynthesisProjection renders one request in its own short
+// read-only transaction (POST acceptance, stop replay and terminal read-back).
+func (server *Server) readSpeechSynthesisProjection(requestID string, now time.Time) (map[string]any, error) {
+	transaction, err := server.Store.DB.Begin()
+	if err != nil {
+		return nil, err
+	}
+	defer transaction.Rollback()
+	projection, ok := speechExistingProjection(transaction, requestID, now)
+	if !ok {
+		return nil, errors.New("storage_unavailable")
+	}
+	return projection, nil
+}
+
+// speechStreamRequest reads the lifecycle facts the streamed endpoints need
+// (state, streamed flag) after re-checking the caller's ledger visibility
+// through the single tenant-isolation primitive. Every rejection is "not
+// found" so existence never leaks across tenants.
+func (server *Server) speechStreamRequest(principal Principal, requestID string) (string, bool, string, string, int) {
+	transaction, err := server.Store.DB.Begin()
+	if err != nil {
+		return "", false, "", "storage_unavailable", 503
+	}
+	defer transaction.Rollback()
+	tenantID, code, status := speechVisibleTenant(transaction, principal, requestID)
+	if code != "" {
+		return "", false, "", code, status
+	}
+	var state string
+	var stream int
+	if err := transaction.QueryRow("SELECT state,stream FROM requests WHERE id=?", requestID).Scan(&state, &stream); err != nil {
+		return "", false, "", "not_found", 404
+	}
+	return state, stream == 1, tenantID, "", 200
+}
+
+// speechAdmissionRatesFor reads the immutable character rates snapshotted at
+// admission in its own short read so the use case can decide the stop
+// settlement before the guarded write. request_prices never changes after
+// admission, so the read is stable across the settlement transaction.
+func (server *Server) speechAdmissionRatesFor(requestID string) (int64, int64, error) {
+	transaction, err := server.Store.DB.Begin()
+	if err != nil {
+		return 0, 0, err
+	}
+	defer transaction.Rollback()
+	return speechAdmissionRates(transaction, requestID)
+}
+
+// settleSpeechStop records the user stop (or client disconnect) as the single
+// terminal state. The guarded update makes a concurrent completion win cleanly:
+// the loser returns the existing projection and writes nothing. The lifecycle
+// owner hands in the fully-decided settlement (charge entry or pending marker),
+// so this operation only sequences and writes the plan; it never reads rates or
+// derives amounts (design §3.2, §5.2).
+func (server *Server) settleSpeechStop(requestID string, settlement speechStopSettlement, now time.Time) (map[string]any, bool, error) {
+	transaction, err := server.Store.DB.Begin()
+	if err != nil {
+		return nil, false, err
+	}
+	defer transaction.Rollback()
+	var characters any
+	if settlement.Charge != nil {
+		characters = settlement.Charge.Characters
+	}
+	nowText := now.UTC().Format(time.RFC3339Nano)
+	settled, err := transaction.Exec("UPDATE requests SET state='stopped',error_code='stream_stopped',duration_ms=?,usage_unit='characters',usage_characters=?,attempts_complete=1 WHERE id=? AND state='started'", settlement.DurationMS, characters, requestID)
+	if err != nil {
+		return nil, false, err
+	}
+	if rows, err := settled.RowsAffected(); err != nil || rows == 0 {
+		transaction.Rollback()
+		projection, readErr := server.readSpeechSynthesisProjection(requestID, now)
+		return projection, false, readErr
+	}
+	if _, err := transaction.Exec("UPDATE speech_syntheses SET audio=NULL,audio_state='none',usage_characters=?,provider_trace_id=?,provider_code='stream_stopped',provider_message='',completed_at=?,retained_until=NULL WHERE request_id=?", characters, sanitizeProviderMessage(settlement.Trace), nowText, requestID); err != nil {
+		return nil, false, err
+	}
+	if settlement.Charge == nil {
+		if _, err := transaction.Exec("UPDATE admissions SET running=0,pending=?,fee_reserved=0,revision=revision+1 WHERE request_id=?", settlement.Pending, requestID); err != nil {
+			return nil, false, err
+		}
+	} else {
+		charge := settlement.Charge
+		var period string
+		if transaction.QueryRow("SELECT period FROM admissions WHERE request_id=?", requestID).Scan(&period) != nil {
+			return nil, false, errors.New("storage_unavailable")
+		}
+		if _, err := transaction.Exec("INSERT INTO charge_entries(id,request_id,ordinal,revision,period,input_tokens,output_tokens,cost,fee,reason,evidence,characters) VALUES(?,?,1,1,?,0,0,?,?,?,?,?)", randomSecret(16), requestID, period, charge.Cost, charge.Fee, charge.Reason, charge.Evidence, charge.Characters); err != nil {
+			return nil, false, err
+		}
+		if _, err := transaction.Exec("UPDATE admissions SET running=0,pending=0,fee_reserved=0,revision=revision+1 WHERE request_id=?", requestID); err != nil {
+			return nil, false, err
+		}
+	}
+	projection, ok := speechExistingProjection(transaction, requestID, now)
+	if !ok {
+		return nil, false, errors.New("storage_unavailable")
+	}
+	if err := transaction.Commit(); err != nil {
+		return nil, false, err
+	}
+	return projection, true, nil
+}
+
+// abandonSpeechStream settles an accepted input that was never fetched within
+// its TTL: the request is canceled without audio or charge and the admission
+// slot is released so the next generation is not blocked (design §3.2).
+func (server *Server) abandonSpeechStream(requestID string) {
+	transaction, err := server.Store.DB.Begin()
+	if err != nil {
+		server.storageFailure()
+		return
+	}
+	defer transaction.Rollback()
+	nowText := server.Store.now().UTC().Format(time.RFC3339Nano)
+	settled, err := transaction.Exec("UPDATE requests SET state='canceled',error_code='stream_not_opened',usage_characters=NULL,attempts_complete=1 WHERE id=? AND state='started' AND stream=1", requestID)
+	if err != nil {
+		server.storageFailure()
+		return
+	}
+	if rows, err := settled.RowsAffected(); err != nil || rows == 0 {
+		return
+	}
+	if _, err := transaction.Exec("UPDATE speech_syntheses SET audio=NULL,audio_state='none',provider_code='stream_not_opened',provider_message='',completed_at=? WHERE request_id=?", nowText, requestID); err != nil {
+		server.storageFailure()
+		return
+	}
+	if _, err := transaction.Exec("UPDATE admissions SET running=0,pending=0,fee_reserved=0,revision=revision+1 WHERE request_id=?", requestID); err != nil {
+		server.storageFailure()
+		return
+	}
+	if transaction.Commit() != nil {
+		server.storageFailure()
+	}
+}
+
+// loadSpeechSynthesis resolves tenant visibility through the shared primitive
+// and renders the terminal read-back projection (the stream page's authority
+// after the audio response ends). It never mutates the ledger.
+func (server *Server) loadSpeechSynthesis(principal Principal, requestID string) (map[string]any, string, int) {
+	transaction, err := server.Store.DB.Begin()
+	if err != nil {
+		return nil, "storage_unavailable", 503
+	}
+	defer transaction.Rollback()
+	if _, code, status := speechVisibleTenant(transaction, principal, requestID); code != "" {
+		return nil, code, status
+	}
+	projection, ok := speechExistingProjection(transaction, requestID, server.Store.now())
+	if !ok {
+		return nil, "not_found", 404
+	}
+	return projection, "", 200
+}
+
 // speechReplay renders the request an already-claimed key-scoped operation
 // points at. It is the one owner of the replay projection (the row, its
 // confirmed amounts and its fee status); callers only map a miss to their own
@@ -574,7 +788,10 @@ func speechReplay(transaction *sql.Tx, requestID string, now time.Time) (speechS
 	return speechSynthesisOutcome{Projection: projection, RequestID: requestID}, true
 }
 
-// speechExistingProjection renders an existing request for idempotent replay.
+// speechExistingProjection renders an existing request for idempotent replay
+// and terminal read-back. The fee finality comes from the ledger export's
+// single feeStatus rule so the page, the CSV export and the usage totals cannot
+// classify the same request differently (design §5.3).
 func speechExistingProjection(transaction *sql.Tx, requestID string, now time.Time) (map[string]any, bool) {
 	state, _, err := speechRequestState(transaction, requestID)
 	if err != nil {
@@ -584,23 +801,29 @@ func speechExistingProjection(transaction *sql.Tx, requestID string, now time.Ti
 	if err != nil {
 		return nil, false
 	}
-	feeStatus := "pending"
-	if state == "success" {
-		feeStatus = "confirmed"
-	} else if state != "started" {
-		feeStatus = "not_charged"
+	status, ok := speechFeeStatus(transaction, requestID, state)
+	if !ok {
+		return nil, false
 	}
 	cost, fee, err := speechChargeAmounts(transaction, requestID)
 	if err != nil {
 		return nil, false
 	}
-	if feeStatus == "pending" && fee != nil {
-		feeStatus = "confirmed"
+	return speechProjection(row, state, now, status, cost, fee), true
+}
+
+// speechFeeStatus reads the admission facts and applies the exported
+// feeStatus rule exactly once.
+func speechFeeStatus(transaction *sql.Tx, requestID, state string) (string, bool) {
+	var running, pending, feeReserved int64
+	err := transaction.QueryRow("SELECT running,pending,fee_reserved FROM admissions WHERE request_id=?", requestID).Scan(&running, &pending, &feeReserved)
+	if errors.Is(err, sql.ErrNoRows) {
+		return feeStatus(state, false, 0, 0, 0, 0), true
 	}
-	if state == "success" && row.UsageCharacters == nil {
-		feeStatus = "pending"
+	if err != nil {
+		return "", false
 	}
-	return speechProjection(row, state, now, feeStatus, cost, fee), true
+	return feeStatus(state, true, running, pending, 0, feeReserved), true
 }
 
 // loadSpeechAudio resolves the request's tenant, applies the call-ledger
@@ -613,20 +836,8 @@ func (server *Server) loadSpeechAudio(principal Principal, requestID string) (sp
 		return speechSynthesisRow{}, nil, "storage_unavailable", 503
 	}
 	defer transaction.Rollback()
-	tenantID, err := requestLedgerTenant(transaction, requestID)
-	if err != nil {
-		return speechSynthesisRow{}, nil, "not_found", 404
-	}
-	visibility, status := resolveReportVisibility(transaction, principal, tenantID)
-	if status != 200 {
-		return speechSynthesisRow{}, nil, "not_found", 404
-	}
-	visible, err := requestLedgerVisible(transaction, visibility, requestID)
-	if err != nil {
-		return speechSynthesisRow{}, nil, "storage_unavailable", 503
-	}
-	if !visible {
-		return speechSynthesisRow{}, nil, "not_found", 404
+	if _, code, status := speechVisibleTenant(transaction, principal, requestID); code != "" {
+		return speechSynthesisRow{}, nil, code, status
 	}
 	row, err := speechSynthesisByID(transaction, requestID)
 	if err != nil {
@@ -671,7 +882,10 @@ func (server *Server) reconcileSpeechSynthesis(requestID string, input speechRec
 	if err != nil {
 		return nil, "not_found", 404
 	}
-	if pending == 0 || state != "success" {
+	// Operator reconciliation covers every terminal outcome whose provider
+	// receipt is unknown: a complete success, a stopped stream and an upstream
+	// failure after the stream body was established. Token retries never apply.
+	if pending == 0 || (state != "success" && state != "stopped" && state != "upstream_failed") {
 		return nil, "speech_reconciliation_not_pending", 409
 	}
 	closed, err := billPeriodClosed(transaction, tenantID, period)

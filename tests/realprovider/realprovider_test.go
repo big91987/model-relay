@@ -46,6 +46,8 @@ package main
 import (
 	"bufio"
 	"bytes"
+	"context"
+	"crypto/tls"
 	"encoding/json"
 	"fmt"
 	"image"
@@ -990,6 +992,8 @@ func realVideoImage(test *testing.T) []byte {
 
 // TestRealProviderSpeech performs the issue #174 speech verification against
 // the account's actually authorized MiniMax T2A v2 and get_voice endpoints.
+// A transport timeout plus a failing direct DNS/TCP/TLS probe is recorded as
+// external Blocked; every other provider verdict stays Failed.
 // Without the private references it writes a Blocked report and skips: the
 // controlled fixture evidence never substitutes for a supplier run.
 //
@@ -1340,8 +1344,19 @@ func TestRealProviderSpeechPrivateReference(test *testing.T) {
 	}
 	_ = json.Unmarshal(voicesBody, &voices)
 	if status != 200 {
+		code := errorCodeOf(voicesBody)
+		reach := speechReachability{}
+		if code == "provider_timeout" {
+			reach = probeSpeechReachability(reference.Base)
+		}
+		if classifySpeechPreResponse(code, reach) == "blocked" {
+			fmt.Fprintf(report, "## 结论：Blocked（外部不可达，未验证）\n\n- 阶段：system_voice\n- 产品错误码：%s\n- HTTP 状态：%d\n- 传输探测：%s\n- 说明：产品在超时内未取得供应商 HTTP 响应，测试进程的直连探测同样无法建立传输；有实际传输证据支持“无供应商响应”，不构成账号/模型或产品行为结论\n- 处置：不重试；真实供应商在本宿主不可达，受控用例另行执行\n\n- 总结论：Blocked（真实供应商不可达，未验证）\n", code, status, speechProbeText(reach))
+			announceSpeechBlocked("system_voice", code, reach)
+			flushReport()
+			test.Skipf("real speech verification is Blocked at system_voice: direct transport probe failed (stage=%s, code=%s)", reach.Stage, code)
+		}
 		passed, failureStage = false, "system_voice"
-		fmt.Fprintf(report, "## 系统音色：失败\n\n- 阶段：get_voice\n- 产品错误码：%s\n- 处置：停止，未进行合成调用与重试\n\n", errorCodeOf(voicesBody))
+		fmt.Fprintf(report, "## 系统音色：失败\n\n- 阶段：get_voice\n- 产品错误码：%s\n- 处置：停止，未进行合成调用与重试\n- 传输探测：%s\n- 说明：%s\n\n", code, speechProbeText(reach), speechFailureNote(code, reach))
 	} else if len(voices.Voices) == 0 {
 		passed, failureStage = false, "system_voice"
 		fmt.Fprintf(report, "## 系统音色：失败\n\n- 阶段：get_voice\n- 原因：上游返回 200 但系统音色列表为空\n- 处置：停止，不注入占位音色、不进行合成调用\n\n")
@@ -1411,6 +1426,385 @@ func TestRealProviderSpeechPrivateReference(test *testing.T) {
 	}
 }
 
+// realStreamCapture records a streamed response and the time of its first
+// audio write, so the private reference report can state whether the product
+// forwarded audio before the handler returned (incremental delivery) without
+// recording any audio bytes.
+type realStreamCapture struct {
+	header  http.Header
+	status  int
+	firstAt time.Time
+	bytes   int
+	once    bool
+	json    bytes.Buffer
+}
+
+func (capture *realStreamCapture) Header() http.Header {
+	if capture.header == nil {
+		capture.header = http.Header{}
+	}
+	return capture.header
+}
+func (capture *realStreamCapture) WriteHeader(status int) { capture.status = status }
+func (capture *realStreamCapture) Write(data []byte) (int, error) {
+	if !capture.once {
+		capture.once = true
+		capture.firstAt = time.Now()
+	}
+	// Only a pre-stream JSON error is retained for classification; audio bytes
+	// are counted and discarded so the report never carries provider content.
+	if capture.header.Get("Content-Type") == "application/json" && capture.json.Len() < 4096 {
+		capture.json.Write(data)
+	}
+	capture.bytes += len(data)
+	return len(data), nil
+}
+func (capture *realStreamCapture) Flush() {}
+
+// speechReachability is the transport evidence the test process can collect
+// without a supplier request: DNS, TCP and TLS only, never an HTTP request and
+// never a credential. Stage is "ok", "dns", "dial" or "tls"; Failure is a
+// short category (no host, address or payload) and ElapsedMS is the probe time.
+type speechReachability struct {
+	Probed    bool
+	Stage     string
+	Failure   string
+	ElapsedMS int64
+}
+
+// probeSpeechReachability mirrors the product's direct (proxy-free) egress from
+// the same host: resolve, dial one resolved address, then complete a TLS
+// handshake. It deliberately stops before any HTTP request so probing never
+// reaches a billable API.
+func probeSpeechReachability(base string) speechReachability {
+	started := time.Now()
+	result := speechReachability{Probed: true, Stage: "dns"}
+	fail := func(stage, reason string) speechReachability {
+		result.Stage, result.Failure = stage, reason
+		result.ElapsedMS = time.Since(started).Milliseconds()
+		return result
+	}
+	parsed, err := url.Parse(base)
+	if err != nil || parsed.Hostname() == "" {
+		return fail("dns", "invalid base")
+	}
+	port := parsed.Port()
+	if port == "" {
+		port = "443"
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	addresses, err := net.DefaultResolver.LookupNetIP(ctx, "ip", parsed.Hostname())
+	if err != nil || len(addresses) == 0 {
+		return fail("dns", "resolution failed")
+	}
+	dialer := &net.Dialer{Timeout: 5 * time.Second}
+	var connection net.Conn
+	for _, address := range addresses {
+		connection, err = dialer.DialContext(ctx, "tcp", net.JoinHostPort(address.String(), port))
+		if err == nil {
+			break
+		}
+	}
+	if err != nil || connection == nil {
+		return fail("dial", "connection failed")
+	}
+	defer connection.Close()
+	tlsConnection := tls.Client(connection, &tls.Config{ServerName: parsed.Hostname(), MinVersion: tls.VersionTLS12})
+	tlsCtx, tlsCancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer tlsCancel()
+	if err := tlsConnection.HandshakeContext(tlsCtx); err != nil {
+		return fail("tls", "handshake failed")
+	}
+	_ = tlsConnection.Close()
+	result.Stage = "ok"
+	result.ElapsedMS = time.Since(started).Milliseconds()
+	return result
+}
+
+// classifySpeechPreResponse decides whether a pre-response failure may be
+// recorded as external Blocked. Only provider_timeout (a transport timeout)
+// plus a probe that could not complete DNS/TCP/TLS is evidence that no supplier
+// HTTP response was possible. provider_unavailable is excluded on purpose:
+// speechHTTPCode maps a received supplier 5xx to it and the credential
+// assembly path uses it too, so it stays Failed with an explicit ambiguity
+// note. A reachable transport with a timeout stays Failed as well.
+func classifySpeechPreResponse(code string, reach speechReachability) string {
+	if code == "provider_timeout" && reach.Probed && reach.Stage != "ok" {
+		return "blocked"
+	}
+	return "failed"
+}
+
+// speechBlockedMarker is printed by a private real case that must record
+// Blocked. The verification runner turns it into status=blocked instead of a
+// plain ran/passed receipt; go test still exits 0 because no product assertion
+// failed.
+const speechBlockedMarker = "REALPROVIDER_STATUS=blocked"
+
+func announceSpeechBlocked(stage, code string, reach speechReachability) {
+	kind := reach.Stage
+	if kind == "" {
+		kind = "not_run"
+	}
+	fmt.Printf("%s stage=%s code=%s reachability=%s\n", speechBlockedMarker, stage, code, kind)
+}
+
+// speechProbeText renders the transport evidence for a desensitized report.
+func speechProbeText(reach speechReachability) string {
+	if !reach.Probed {
+		return "未运行"
+	}
+	if reach.Stage == "ok" {
+		return fmt.Sprintf("DNS/TCP/TLS 成功（elapsed=%dms；未发送 HTTP 请求或凭据）", reach.ElapsedMS)
+	}
+	return fmt.Sprintf("DNS/TCP/TLS 未完成（stage=%s，elapsed=%dms；未发送 HTTP 请求或凭据）", reach.Stage, reach.ElapsedMS)
+}
+
+// speechFailureNote states why an ambiguous code is a real failure rather than
+// external Blocked, so a supplier 5xx, credential assembly failure or candidate
+// regression is never hidden behind an environment verdict.
+func speechFailureNote(code string, reach speechReachability) string {
+	switch {
+	case code == "provider_unavailable":
+		return "该码同时覆盖供应商 HTTP 5xx、传输失败与凭据装配失败；缺少“无供应商 HTTP 响应”的传输证据，按真实失败记录"
+	case code == "provider_timeout" && reach.Probed && reach.Stage == "ok":
+		return "供应商传输可达，但产品在超时内未取得响应；按真实失败记录"
+	default:
+		return "供应商已作答或配置/候选路径失败；按真实失败记录"
+	}
+}
+
+// speechStreamBlocked reports whether a pre-stream provider verdict means the
+// authorized account/model does not support the streamed request. Network and
+// protocol failures stay Failed; they are not relabelled Blocked.
+func speechStreamBlocked(code string) bool {
+	switch code {
+	case "provider_content_rejected", "provider_invalid_params", "provider_auth_failed", "provider_balance_insufficient", "provider_rate_limited":
+		return true
+	}
+	return false
+}
+
+// TestSpeechProviderFailureClassification pins the private-reference policy:
+// external Blocked needs both a transport timeout and a failing direct probe.
+// provider_unavailable stays Failed because the product also uses it for a
+// received supplier 5xx and for credential assembly. A reachable transport with
+// a timeout is Failed too. The account/model Blocked set is unchanged.
+func TestSpeechProviderFailureClassification(t *testing.T) {
+	unreachable := speechReachability{Probed: true, Stage: "dial", Failure: "connection failed", ElapsedMS: 5000}
+	reachable := speechReachability{Probed: true, Stage: "ok", ElapsedMS: 40}
+	notProbed := speechReachability{}
+	cases := []struct {
+		name  string
+		code  string
+		reach speechReachability
+		want  string
+	}{
+		{"timeout with failed transport probe", "provider_timeout", unreachable, "blocked"},
+		{"timeout with reachable transport", "provider_timeout", reachable, "failed"},
+		{"timeout without probe evidence", "provider_timeout", notProbed, "failed"},
+		{"supplier 5xx or credential path with failed probe", "provider_unavailable", unreachable, "failed"},
+		{"supplier 5xx or credential path with reachable transport", "provider_unavailable", reachable, "failed"},
+		{"destination policy verdict", "invalid_destination", unreachable, "failed"},
+		{"malformed supplier answer", "provider_voice_invalid", reachable, "failed"},
+	}
+	for _, item := range cases {
+		if got := classifySpeechPreResponse(item.code, item.reach); got != item.want {
+			t.Fatalf("%s: classifySpeechPreResponse(%s, %+v)=%q, want %q", item.name, item.code, item.reach, got, item.want)
+		}
+	}
+	for _, code := range []string{"provider_content_rejected", "provider_invalid_params", "provider_auth_failed", "provider_balance_insufficient", "provider_rate_limited"} {
+		if !speechStreamBlocked(code) {
+			t.Fatalf("%s must be an account/model Blocked verdict", code)
+		}
+	}
+	for _, code := range []string{"provider_timeout", "provider_unavailable", "provider_stream_invalid", "invalid_destination"} {
+		if speechStreamBlocked(code) {
+			t.Fatalf("%s must not be classified as an account/model verdict", code)
+		}
+	}
+}
+
+// An invalid private base must fail the probe at DNS without contacting any
+// host, so a malformed reference is reported as transport evidence, not a
+// panic or a silent Blocked.
+func TestSpeechProbeInvalidBaseFailsBeforeNetwork(t *testing.T) {
+	reach := probeSpeechReachability("not-a-url")
+	if !reach.Probed || reach.Stage != "dns" || reach.Failure != "invalid base" || reach.ElapsedMS < 0 {
+		t.Fatalf("invalid base must fail at dns without a supplier request: %+v", reach)
+	}
+}
+
+// TestRealProviderSpeechStreamPrivateReference runs the streamed entry against
+// the authorized MiniMax private reference in process (isolated SQLite, no
+// loopback listener). It records only structural facts: whether the provider
+// answered an event stream, how many decoded bytes arrived, whether the first
+// audio write preceded the handler's return, the terminal state and the
+// configured fee arithmetic. Text, audio and credentials never enter the
+// report. Account/model unsupported is Blocked (skip); a protocol failure after
+// the stream body was established is Failed. External Blocked needs a transport
+// timeout plus a failing direct DNS/TCP/TLS probe; provider_unavailable (which
+// also covers a received 5xx and credential assembly) stays Failed.
+func TestRealProviderSpeechStreamPrivateReference(t *testing.T) {
+	reference, missing := loadSpeechPrivateReference(t)
+	if len(missing) > 0 {
+		t.Skipf("real speech private reference not provided (missing %s); real streamed integration stays Blocked", strings.Join(missing, ", "))
+	}
+	root := t.TempDir()
+	report := &strings.Builder{}
+	fmt.Fprintf(report, "# 真实供应商流式语音核验（Issue #178）\n\n- 执行时间：%s\n- 模式：真实 Go 产品处理器（进程内）+ 隔离临时 SQLite；无回环监听\n- 私有引用：单次测试进程内静默加载；不记录、不回显、不入仓\n- 费率口径：测试用字符单价 tenant=%d / cost=%d 微美元每百万字符\n\n", time.Now().UTC().Format(time.RFC3339), realSpeechTenantRate, realSpeechCostRate)
+	flushReport := func() {
+		if destination := os.Getenv("REALPROVIDER_SPEECH_STREAM_REPORT"); destination != "" {
+			if err := os.WriteFile(destination, []byte(report.String()), 0600); err != nil {
+				t.Fatalf("speech stream report write failed")
+			}
+		}
+	}
+	blocked := func(stage, code string, status int, detail string) {
+		fmt.Fprintf(report, "## 结论：Blocked（账号/模型不支持，未验证）\n\n- 阶段：%s\n- 产品错误码：%s\n- HTTP 状态：%d\n- 说明：%s\n- 处置：真实流式能力未验证；不重试，不用受控夹具替代\n\n- 总结论：Blocked（真实流式集成未验证）\n", stage, code, status, detail)
+		announceSpeechBlocked(stage, code, speechReachability{})
+		flushReport()
+		t.Skipf("real streamed speech integration is Blocked at %s (code=%s)", stage, code)
+	}
+	// preResponse classifies a failure that happened before any supplier HTTP
+	// response. External Blocked needs a transport timeout plus a failing
+	// direct probe; provider_unavailable (which also covers a received 5xx and
+	// credential assembly) and a reachable transport with a timeout stay Failed.
+	preResponse := func(stage, code string, status int, base, detail string) {
+		reach := speechReachability{}
+		if code == "provider_timeout" {
+			reach = probeSpeechReachability(base)
+		}
+		if classifySpeechPreResponse(code, reach) == "blocked" {
+			fmt.Fprintf(report, "## 结论：Blocked（外部不可达，未验证）\n\n- 阶段：%s\n- 产品错误码：%s\n- HTTP 状态：%d\n- 传输探测：%s\n- 说明：%s；产品在超时内未取得供应商 HTTP 响应，测试进程的直连探测同样无法建立传输，有实际传输证据支持“无供应商响应”\n- 处置：真实流式能力未验证；不重试，不用受控夹具替代\n\n- 总结论：Blocked（真实流式集成未验证）\n", stage, code, status, speechProbeText(reach), detail)
+			announceSpeechBlocked(stage, code, reach)
+			flushReport()
+			t.Skipf("real streamed speech integration is Blocked at %s: direct transport probe failed (stage=%s, code=%s)", stage, reach.Stage, code)
+		}
+		fmt.Fprintf(report, "## %s：失败\n\n- 阶段：%s\n- 产品错误码：%s\n- HTTP 状态：%d\n- 传输探测：%s\n- 说明：%s\n- 处置：未取得音频字节；不重试\n\n- 总结论：实际失败，已停止\n", stage, stage, code, status, speechProbeText(reach), speechFailureNote(code, reach))
+		flushReport()
+		t.Fatalf("real streamed speech verification failed at %s (code=%s)", stage, code)
+	}
+	setupFailure := func(stage, code string, status int) {
+		fmt.Fprintf(report, "## 配置/网络阶段：失败\n\n- 阶段：%s\n- 产品错误码：%s\n- HTTP 状态：%d\n- 处置：未进入流式合成调用；不重试\n\n- 总结论：实际失败，已停止\n", stage, code, status)
+		flushReport()
+		t.Fatalf("real streamed speech verification setup failed at %s code=%s", stage, code)
+	}
+
+	directory, keyFile := filepath.Join(root, "data"), filepath.Join(root, "key")
+	password, err := relay.InitConsole(directory, keyFile)
+	if err != nil {
+		t.Fatalf("isolated installation failed")
+	}
+	store, err := relay.Open(directory, keyFile)
+	if err != nil {
+		t.Fatalf("isolated installation could not be opened")
+	}
+	defer store.Close()
+	handler := relay.New(store, relay.Config{Authority: "127.0.0.1:5544", Version: "real-speech-stream-private-reference"})
+	admin := &localAdmin{handler: handler}
+	if status, _ := admin.call(t, "POST", "login", map[string]any{"account": "admin", "password": password}, "", nil); status != 200 {
+		t.Fatal("in-process admin login failed")
+	}
+	if status, body := admin.call(t, "POST", "upstreams", map[string]any{"name": "authorized MiniMax speech stream", "url": reference.Base, "token": reference.Token, "enabled": true, "source_kind": "provider"}, "real-speech-stream-upstream", nil); status != 201 {
+		setupFailure("upstream_configuration", errorCodeOf(body), status)
+	}
+	if status, body := admin.call(t, "POST", "tenants", map[string]any{"name": "real speech stream verification"}, "real-speech-stream-tenant", nil); status != 201 {
+		setupFailure("tenant_creation", errorCodeOf(body), status)
+	}
+	if status, body := admin.call(t, "POST", "models", map[string]any{"alias": "real-speech-stream", "kind": "speech", "enabled": true, "candidates": []map[string]any{{"upstream_id": 1, "remote_model": reference.Model, "enabled": true, "priority": 0, "weight": 1}}}, "real-speech-stream-model", nil); status != 201 {
+		setupFailure("model_creation", errorCodeOf(body), status)
+	}
+	if status, body := admin.call(t, "PUT", "models/real-speech-stream/tenant-grants", map[string]any{"tenants": []string{admin.tenant}}, "real-speech-stream-grant", nil); status != 200 {
+		setupFailure("tenant_grant", errorCodeOf(body), status)
+	}
+	if status, body := admin.call(t, "POST", "models/real-speech-stream/prices", map[string]any{"prices": []map[string]any{{"upstream_id": 1, "cost_character_rate": realSpeechCostRate, "tenant_character_rate": realSpeechTenantRate}}}, "real-speech-stream-prices", nil); status != 201 {
+		setupFailure("price_publication", errorCodeOf(body), status)
+	}
+	status, issued := admin.call(t, "POST", "tenants/"+admin.tenant+"/keys", map[string]any{"name": "real speech stream key", "application": "issue-178", "enabled": true, "models": []string{"real-speech-stream"}}, "real-speech-stream-key", nil)
+	if status != 201 {
+		setupFailure("key_creation", errorCodeOf(issued), status)
+	}
+	var keyPayload struct {
+		ID string `json:"id"`
+	}
+	_ = json.Unmarshal(issued, &keyPayload)
+	keyID := keyPayload.ID
+	// One voice query is needed to select a valid authorized voice.
+	voicesStatus, voicesBody := admin.call(t, "GET", "speech/voices?tenant="+admin.tenant+"&alias=real-speech-stream&key="+keyID+"&refresh=1", nil, "", nil)
+	var voices struct {
+		Voices []struct {
+			ID string `json:"voice_id"`
+		} `json:"voices"`
+	}
+	_ = json.Unmarshal(voicesBody, &voices)
+	if voicesStatus != 200 {
+		code := errorCodeOf(voicesBody)
+		if speechStreamBlocked(code) {
+			blocked("system_voice", code, voicesStatus, "上游拒绝了系统音色查询，无法发起流式合成")
+		}
+		preResponse("system_voice", code, voicesStatus, reference.Base, "系统音色查询未取得供应商响应")
+	}
+	if len(voices.Voices) == 0 {
+		blocked("system_voice", "provider_voice_empty", voicesStatus, "供应商返回的系统音色列表为空，账户/模型不可用")
+	}
+	voice := reference.Voice
+	if voice == "" {
+		voice = voices.Voices[0].ID
+	}
+	text := "你好，这是模型网关的流式语音合成核验。"
+	status, synthesisBody := admin.call(t, "POST", "speech/syntheses?tenant="+admin.tenant, map[string]any{"alias": "real-speech-stream", "voice_id": voice, "text": text, "speed": 1, "vol": 1, "pitch": 0, "stream": true}, "real-speech-stream-synthesis", map[string]string{"X-Console-Key-ID": keyID})
+	if status != 200 {
+		code := errorCodeOf(synthesisBody)
+		if speechStreamBlocked(code) {
+			blocked("stream_acceptance", code, status, "上游拒绝了 stream=true 的受理请求（未建立流式响应体）")
+		}
+		preResponse("stream_acceptance", code, status, reference.Base, "流式受理阶段未取得供应商响应")
+	}
+	var accepted speechSynthesisJSON
+	_ = json.Unmarshal(synthesisBody, &accepted)
+	requestID := accepted.RequestID
+	if requestID == "" || accepted.State != "started" || accepted.StreamURL == "" {
+		fmt.Fprintf(report, "## 流式受理：失败\n\n- 原因：受理响应缺少 request_id/stream_url 或状态非 started\n\n- 总结论：实际失败，已停止\n")
+		flushReport()
+		t.Fatalf("streamed acceptance response is incomplete")
+	}
+	capture := &realStreamCapture{}
+	started := time.Now()
+	streamRequest := httptest.NewRequest("GET", "http://127.0.0.1:5544/admin/api/"+accepted.StreamURL, nil)
+	streamRequest.AddCookie(admin.cookie)
+	streamRequest.Header.Set("Origin", "http://127.0.0.1:5544")
+	handler.ServeHTTP(capture, streamRequest)
+	elapsed := time.Since(started)
+	contentType := capture.Header().Get("Content-Type")
+	if capture.status != 200 || contentType != "audio/mpeg" {
+		code := errorCodeOf(streamBodyBytes(capture))
+		if speechStreamBlocked(code) {
+			blocked("stream_open", code, capture.status, "在上游建立流式响应体前收到业务拒绝")
+		}
+		preResponse("stream_open", code, capture.status, reference.Base, fmt.Sprintf("流式播放阶段未取得供应商响应（Content-Type：%s）", contentType))
+	}
+	firstBeforeReturn := !capture.firstAt.IsZero() && capture.firstAt.Before(started.Add(elapsed))
+	_ = firstBeforeReturn
+	// Terminal read-back is the authority after the byte stream ends.
+	readStatus, readBody := admin.call(t, "GET", "speech/syntheses/"+requestID+"?tenant="+admin.tenant, nil, "", nil)
+	var terminal speechSynthesisJSON
+	_ = json.Unmarshal(readBody, &terminal)
+	if readStatus != 200 || terminal.State != "success" || capture.bytes == 0 {
+		fmt.Fprintf(report, "## 流式播放：失败\n\n- 阶段：terminal_readback\n- HTTP 状态：%d\n- 终端状态：%s\n- 产品错误码：%s\n- 已接收字节：%d\n- 说明：字节流建立后的协议/传输失败按 Failed 记录，不记为 Blocked\n\n- 总结论：实际失败，已停止\n", readStatus, terminal.State, terminal.ErrorCode, capture.bytes)
+		flushReport()
+		t.Fatalf("real streamed speech verification failed at terminal_readback state=%s", terminal.State)
+	}
+	fmt.Fprintf(report, "## 流式合成：成功\n\n- 模型：%s\n- 音色：%s\n- 受理状态：%s（usage=未知，fee_status=pending）\n- 响应 Content-Type：%s\n- 接收音频字节：%d\n- 首字节早于处理器返回：%s\n- 请求总耗时（毫秒）：%d\n- 终端状态：%s\n- 回执字符用量：%s\n- 输出格式：%s\n- 音频状态：%s\n- 响应平台费用（微美元）：%s\n- 响应平台成本（微美元）：%s\n- 响应费用状态：%s\n\n", reference.Model, voice, accepted.State, contentType, capture.bytes, map[bool]string{true: "是", false: "否"}[firstBeforeReturn], elapsed.Milliseconds(), terminal.State, int64Text(terminal.UsageCharacters), terminal.AudioFormat, terminal.AudioState, stringText(terminal.FeeMicroUSD), stringText(terminal.CostMicroUSD), terminal.FeeStatus)
+	flushReport()
+}
+
+// streamBodyBytes returns the captured body for error classification; the
+// capture never retained the audio bytes themselves, so this is empty except
+// for a pre-stream JSON answer, which the handler records via Write.
+func streamBodyBytes(capture *realStreamCapture) []byte { return capture.json.Bytes() }
+
 func errorCodeOf(body []byte) string {
 	var payload struct {
 		Error struct {
@@ -1450,6 +1844,9 @@ const (
 type speechSynthesisJSON struct {
 	RequestID           string  `json:"request_id"`
 	State               string  `json:"state"`
+	ErrorCode           string  `json:"error_code"`
+	StreamURL           string  `json:"stream_url"`
+	ExpiresAt           string  `json:"expires_at"`
 	UsageUnit           string  `json:"usage_unit"`
 	UsageCharacters     *int64  `json:"usage_characters"`
 	ConfirmedCharacters int64   `json:"confirmed_characters"`

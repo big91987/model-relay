@@ -346,10 +346,11 @@ export async function requestDetail(c: ConsoleContextValue, id: string): Promise
     });
   }
   if (c.user.platform && speech) {
-    // A speech success with unknown provider characters stays pending; the
-    // platform records the authoritative count, which writes the charge entry
-    // and releases the hold. Token reconciliation does not apply (no attempts).
-    if (value.state === 'success' && (value.usage_characters === null || value.usage_characters === undefined)) {
+    // Any speech terminal outcome with unknown provider characters (success,
+    // stopped or upstream_failed after the stream body was established) stays
+    // pending; the platform records the authoritative count, which writes the
+    // charge entry and releases the hold. Token reconciliation does not apply.
+    if ((value.pending ?? 0) > 0 && (value.usage_characters === null || value.usage_characters === undefined)) {
       actions.push({
         label: '补录字符用量',
         onClick: () => {

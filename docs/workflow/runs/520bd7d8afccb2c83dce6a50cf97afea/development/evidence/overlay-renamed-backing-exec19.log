@@ -1,0 +1,14 @@
+$ go test -count=1 -overlay=test-results/qa-16/overlay.json -run ^TestQASpeechStreamStopAfterProviderReturnKeepsReceiptUnknown$ -v ./internal/relay
+=== RUN   TestQASpeechStreamStopAfterProviderReturnKeepsReceiptUnknown
+    qa_ttl_wallclock_test.go:200: QA_RACE_RESULT state=stopped code=stream_stopped pending=1 running=0 charges=0 projection_fee_status=pending
+--- PASS: TestQASpeechStreamStopAfterProviderReturnKeepsReceiptUnknown (0.28s)
+PASS
+ok  	model-relay/internal/relay	0.705s
+exit=0
+
+$ go test -count=1 -run ^TestSpeechStreamStopBeforeCommitChargesKnownReceiptOnce$ -v ./internal/relay
+=== RUN   TestSpeechStreamStopBeforeCommitChargesKnownReceiptOnce
+--- PASS: TestSpeechStreamStopBeforeCommitChargesKnownReceiptOnce (0.27s)
+PASS
+ok  	model-relay/internal/relay	0.688s
+exit=0

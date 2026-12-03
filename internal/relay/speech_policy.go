@@ -43,9 +43,30 @@ const (
 	speechCleanupDefault    = 10 * time.Minute
 	speechVoiceCacheTTL     = 5 * time.Minute
 	speechVoiceCacheMaximum = 64
+
+	// Streamed synthesis (design §4): the provider call has a five-minute
+	// overall bound and a thirty-second inter-event idle bound; an accepted but
+	// unfetched input stays in memory for fifteen seconds and is swept by a
+	// five-second cleanup loop. At most 256 inputs are held at once.
+	speechStreamTimeout       = 5 * time.Minute
+	speechStreamIdleTimeout   = 30 * time.Second
+	speechStreamInputTTL      = 15 * time.Second
+	speechStreamCleanup       = 5 * time.Second
+	speechStreamInputMaximum  = 256
+	speechStreamEventMaxBytes = 4 << 20
+	// A finished stream whose terminal settlement did not commit is retried by
+	// the cleanup sweep so the dispatched fact is not lost; after this bound the
+	// tombstone is dropped so a permanently failing storage cannot grow the
+	// in-memory table without limit (the request is already stuck in 'started').
+	speechStreamSettlementRetention = time.Hour
 )
 
-// SpeechSynthesisInput is the decoded generation request.
+// errSpeechAudioTooLarge reports that a streamed generation exceeded the
+// decoded audio bound; the lifecycle maps it to speech_audio_too_large.
+var errSpeechAudioTooLarge = errors.New("speech_audio_too_large")
+
+// SpeechSynthesisInput is the decoded generation request. Stream selects the
+// two-phase streamed entry; the synchronous entry keeps its existing semantics.
 type SpeechSynthesisInput struct {
 	Alias   string   `json:"alias"`
 	VoiceID string   `json:"voice_id"`
@@ -53,6 +74,7 @@ type SpeechSynthesisInput struct {
 	Speed   *float64 `json:"speed"`
 	Vol     *float64 `json:"vol"`
 	Pitch   *float64 `json:"pitch"`
+	Stream  bool     `json:"stream"`
 }
 
 // speechParams is the normalized parameter triple stored with the synthesis
@@ -318,6 +340,18 @@ func speechMP3(data []byte) bool {
 
 // decodeSpeechHex validates the provider's hex audio and returns the bytes.
 func decodeSpeechHex(value string) ([]byte, bool) {
+	decoded, ok := decodeSpeechHexChunk(value, speechAudioMaxBytes)
+	if !ok || !speechMP3(decoded) {
+		return nil, false
+	}
+	return decoded, true
+}
+
+// decodeSpeechHexChunk validates one streamed hex audio segment without
+// requiring an MP3 frame: only the first segment of a stream is structurally
+// checked, later MP3 frames are forwarded as they arrive. The caller bounds the
+// total accumulated audio separately.
+func decodeSpeechHexChunk(value string, limit int) ([]byte, bool) {
 	value = strings.TrimSpace(value)
 	if value == "" || len(value)%2 != 0 {
 		return nil, false
@@ -326,7 +360,7 @@ func decodeSpeechHex(value string) ([]byte, bool) {
 	if _, err := hex.Decode(decoded, []byte(value)); err != nil {
 		return nil, false
 	}
-	if len(decoded) == 0 || len(decoded) > speechAudioMaxBytes || !speechMP3(decoded) {
+	if len(decoded) == 0 || len(decoded) > limit {
 		return nil, false
 	}
 	return decoded, true
@@ -352,6 +386,18 @@ func speechProviderCode(raw int) string {
 	default:
 		return "provider_error"
 	}
+}
+
+// speechStopFeePending is the frozen stop rule for an unknown fee: once the
+// provider stream body was established (or audio was received) the stop may
+// have been billed, so the admission keeps a pending marker for reconciliation;
+// a stop that never reached the provider releases it. The lifecycle owner
+// decides the value, storage only writes it (design §3.2).
+func speechStopFeePending(billed bool) int {
+	if billed {
+		return 1
+	}
+	return 0
 }
 
 // speechHTTPCode classifies a non-2xx HTTP status.
