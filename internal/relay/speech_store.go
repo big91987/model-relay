@@ -316,13 +316,15 @@ func speechReconciliationFacts(transaction *sql.Tx, requestID string) (pending i
 // a success whose provider usage was unknown, then writes the caller-computed
 // charge entry and releases the pending admission. The decision rules and
 // amount computation live in the lifecycle and accounting owners.
-func writeSpeechReconciliation(transaction *sql.Tx, requestID string, revision, characters int64, reason, evidence, period string, cost, fee int64, async bool, now time.Time) error {
+func writeSpeechReconciliation(transaction *sql.Tx, requestID string, revision, characters int64, reason, evidence, period string, cost, fee int64, async, clone bool, now time.Time) error {
 	if _, err := transaction.Exec("INSERT INTO speech_reconciliations(request_id,revision,characters,reason,evidence,created) VALUES(?,?,?,?,?,?)", requestID, revision, characters, reason, evidence, now.UTC().Format(time.RFC3339Nano)); err != nil {
 		return err
 	}
 	reasonCode := "speech_reconciliation"
 	if async {
 		reasonCode = "speech_async_reconciliation"
+	} else if clone {
+		reasonCode = speechCloneReconcileReason
 	}
 	if _, err := transaction.Exec("INSERT INTO charge_entries(id,request_id,ordinal,revision,period,input_tokens,output_tokens,cost,fee,reason,evidence,characters) VALUES(?,?,1,?,?,0,0,?,?,?,?,?)", randomSecret(16), requestID, revision, period, cost, fee, reasonCode, evidence, characters); err != nil {
 		return err
@@ -330,12 +332,19 @@ func writeSpeechReconciliation(transaction *sql.Tx, requestID string, revision, 
 	if _, err := transaction.Exec("UPDATE requests SET usage_characters=? WHERE id=?", characters, requestID); err != nil {
 		return err
 	}
-	if async {
+	switch {
+	case async:
 		if _, err := transaction.Exec("UPDATE speech_async_tasks SET usage_characters=? WHERE request_id=?", characters, requestID); err != nil {
 			return err
 		}
-	} else if _, err := transaction.Exec("UPDATE speech_syntheses SET usage_characters=? WHERE request_id=?", characters, requestID); err != nil {
-		return err
+	case clone:
+		if _, err := transaction.Exec("UPDATE speech_clone_jobs SET usage_characters=? WHERE request_id=?", characters, requestID); err != nil {
+			return err
+		}
+	default:
+		if _, err := transaction.Exec("UPDATE speech_syntheses SET usage_characters=? WHERE request_id=?", characters, requestID); err != nil {
+			return err
+		}
 	}
 	_, err := transaction.Exec("UPDATE admissions SET pending=0,fee_reserved=0,revision=revision+1 WHERE request_id=?", requestID)
 	return err
@@ -388,6 +397,7 @@ func enrichSpeechRows(transaction *sql.Tx, values []map[string]any, now time.Tim
 			value["usage_characters"] = nil
 		}
 		value["confirmed_characters"] = int64(0)
+		value["operation_type"] = "speech_synthesis"
 		if unit == "characters" {
 			for _, field := range []string{"prompt_tokens", "completion_tokens", "total_tokens", "confirmed_input_tokens", "confirmed_output_tokens"} {
 				value[field] = nil
@@ -442,9 +452,34 @@ func enrichSpeechRows(transaction *sql.Tx, values []map[string]any, now time.Tim
 	if err != nil {
 		return err
 	}
+	// A synthesis that used a private cloned voice is marked with its source;
+	// the voice id lookup is the durable discriminator (the create row's own
+	// projection comes from the clone owner).
+	rows, err = transaction.Query("SELECT voice_id FROM speech_clone_jobs WHERE voice_id IN (SELECT voice_id FROM speech_syntheses WHERE request_id IN ("+placeholders+"))", arguments...)
+	if err != nil {
+		return err
+	}
+	cloned := map[string]bool{}
+	for rows.Next() {
+		var voiceID string
+		if err := rows.Scan(&voiceID); err != nil {
+			rows.Close()
+			return err
+		}
+		cloned[voiceID] = true
+	}
+	rows.Close()
+	for _, value := range values {
+		if voiceID, _ := value["voice_id"].(string); cloned[voiceID] {
+			value["voice_source"] = "cloned"
+		}
+	}
 	// Background speech rows carry their facts in speech_async_tasks; the sync
 	// projection above leaves them untouched.
-	return enrichSpeechAsyncRows(transaction, values, now)
+	if err := enrichSpeechAsyncRows(transaction, values, now); err != nil {
+		return err
+	}
+	return enrichSpeechCloneRows(transaction, values, now)
 }
 
 // speechUsageConfirmed formats the optional confirmed count for responses.
@@ -496,8 +531,25 @@ func (server *Server) admitSpeechSynthesis(principal Principal, tenantID, keyID,
 	}
 	admission.Text = text
 	admission.UpstreamID, admission.RemoteModel = upstreamID, remoteModel
+	// A private voice created through this product is resolved before the
+	// generic candidate: it must belong to this tenant and creator, must be
+	// usable, and keeps its creation-time upstream/model binding. The streamed
+	// entry is not enabled for private voices in this change (design D-1). The
+	// lookup and ownership decision come from the clone capability's seam.
+	if job, access, err := speechCloneVoiceOwnership(server.Store.Schema).VoiceAccess(transaction, tenantID, principal.ID, input.VoiceID); err != nil {
+		return admission, "storage_unavailable", 503
+	} else if code := speechVoiceEntryRefusal(access, input.Stream, false); code != "" {
+		return admission, code, speechStatusForCode(code)
+	} else if access == speechVoiceOwned {
+		if code, err := speechCloneVoiceAvailable(transaction, job, input.Alias, keyID); err != nil {
+			return admission, "storage_unavailable", 503
+		} else if code != "" {
+			return admission, code, speechStatusForCode(code)
+		}
+		admission.UpstreamID, admission.RemoteModel = job.UpstreamID, job.ProviderModel
+	}
 	characters := speechCharacterCount(admission.Text)
-	price, priced, err := speechPriceFor(transaction, input.Alias, upstreamID, now)
+	price, priced, err := speechPriceFor(transaction, input.Alias, admission.UpstreamID, now)
 	if err != nil {
 		return admission, "storage_unavailable", 503
 	}
@@ -528,7 +580,7 @@ func (server *Server) admitSpeechSynthesis(principal Principal, tenantID, keyID,
 	admission.RequestID = requestID
 	record := Record{ID: requestID, Time: now.UTC().Format(time.RFC3339Nano), KeyID: keyID, Alias: input.Alias, Model: remoteModel}
 	canonical, _ := canonicalSpeechParams(admission.Params)
-	row := speechSynthesisRow{RequestID: requestID, TenantID: tenantID, CreatedBy: principal.ID, Alias: input.Alias, UpstreamID: upstreamID, VoiceID: input.VoiceID, Params: canonical, TextCharacters: characters, AudioFormat: "mp3", CreatedAt: record.Time}
+	row := speechSynthesisRow{RequestID: requestID, TenantID: tenantID, CreatedBy: principal.ID, Alias: input.Alias, UpstreamID: admission.UpstreamID, VoiceID: input.VoiceID, Params: canonical, TextCharacters: characters, AudioFormat: "mp3", CreatedAt: record.Time}
 	if err := startSpeechRequest(transaction, server.Store, record, row, input.Stream); err != nil {
 		return admission, "storage_unavailable", 503
 	}
@@ -905,6 +957,13 @@ func (server *Server) reconcileSpeechSynthesis(requestID string, input speechRec
 	if err != nil {
 		return nil, "not_found", 404
 	}
+	clone := false
+	if server.Store.Schema >= speechCloneSchemaLevel {
+		clone, err = speechCloneJobExists(transaction, requestID)
+		if err != nil {
+			return nil, "storage_unavailable", 503
+		}
+	}
 	async, asyncAllowed, err := speechAsyncReconcilable(transaction, requestID, state)
 	if err != nil {
 		return nil, "storage_unavailable", 503
@@ -938,7 +997,7 @@ func (server *Server) reconcileSpeechSynthesis(requestID string, input speechRec
 		return nil, "amount_overflow", 409
 	}
 	written := revision + 1
-	if err := writeSpeechReconciliation(transaction, requestID, written, *input.Characters, strings.TrimSpace(input.Reason), strings.TrimSpace(input.Evidence), period, cost, fee, async, now); err != nil {
+	if err := writeSpeechReconciliation(transaction, requestID, written, *input.Characters, strings.TrimSpace(input.Reason), strings.TrimSpace(input.Evidence), period, cost, fee, async, clone, now); err != nil {
 		return nil, "storage_unavailable", 503
 	}
 	if err := transaction.Commit(); err != nil {

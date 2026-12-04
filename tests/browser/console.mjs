@@ -1519,11 +1519,21 @@ try {
       };
     });
     await setStreamMode('normal');
+    const synthesesBeforeAutoplay=(await speechFacts()).speech_syntheses;
     await submitSpeech('浏览器阻止自动播放的受控文本。');
     await page.locator('[data-speech-autoplay]').waitFor({timeout:15000});
     assert.ok((await page.locator('[data-speech-autoplay-hint]').textContent()).includes('浏览器已阻止自动播放'),'autoplay rejection is explained');
     // The blocked state already opened the one stream fetch; the explicit play
-    // click must reuse it and never create another upstream request.
+    // click must reuse it and never create another upstream request. The
+    // controlled upstream counts the request asynchronously, so wait for the
+    // autoplay submission's own receipt before taking the baseline (otherwise
+    // a late receipt reads as a second request).
+    let autoplayReceiptSeen=false;
+    for(let attempt=0;attempt<100;attempt+=1){
+      if((await speechFacts()).speech_syntheses>=synthesesBeforeAutoplay+1){autoplayReceiptSeen=true;break;}
+      await page.waitForTimeout(50);
+    }
+    assert.ok(autoplayReceiptSeen,'the autoplay stream reached the controlled upstream');
     const beforeExplicitPlay=(await speechFacts()).speech_syntheses;
     await page.getByRole('button',{name:'开始播放',exact:true}).click();
     await waitDecodableAndPlayback();
@@ -1572,6 +1582,168 @@ try {
     assert.equal((await speechFacts()).speech_syntheses,beforeRejected+1,'one rejected submission reaches the upstream once');
     assert.ok((await speechFacts()).speech_voices>=1);
     diagnostics.speech_journey=true;
+
+    // ---- 专属音色（受控复刻夹具；显式标注测试上游，非真实供应商） ----
+    // 真实账号/授权样音的 Blocked 结论由 real-speech-clone-private 私有组
+    // 记录；这里只证明产品 handler、状态推进、产品音频端点与页面路径。
+    stage=`speech-clone-config-${width}`;
+    // AC-1: the platform administrator enables the capability through the
+    // shipped model-hosting dialog, not only through the admin API.
+    await pressNav('模型托管');
+    const cloneModelRow=page.getByRole('row').filter({hasText:'voice-'+width});
+    await cloneModelRow.getByRole('button',{name:'音色复刻配置',exact:true}).click();
+    await page.getByLabel('开启声音复刻',{exact:true}).check();
+    const cloneCandidateSelect=page.getByLabel('已用真实账号/合同核对支持复刻的候选',{exact:true});
+    const cloneCandidateValues=await cloneCandidateSelect.locator('option').evaluateAll(options=>options.map(option=>option.value));
+    assert.ok(cloneCandidateValues.length>=1,'clone dialog lists route candidates');
+    await cloneCandidateSelect.selectOption(cloneCandidateValues[0]);
+    await save(page,`/admin/api/models/voice-${width}/speech-clone`,'PUT',200);
+    const cloneConfig=await (await page.request.get(origin+`/admin/api/models/voice-${width}/speech-clone`)).json();
+    assert.equal(cloneConfig.enabled,true,'the model dialog stored the capability');
+    assert.ok((cloneConfig.candidates??[]).some(candidate=>candidate.enabled),'the model dialog stored a candidate');
+    diagnostics.speech_clone_config=true;
+
+    // A deterministic 10 s mono 8 kHz PCM WAV, generated in memory. The sample
+    // bytes and filename are never written to the repository or a screenshot.
+    const cloneWav=(()=>{
+      const milliseconds=10000,rate=8000,dataBytes=rate*milliseconds/1000;
+      const buffer=Buffer.alloc(44+dataBytes);
+      buffer.write('RIFF',0);buffer.writeUInt32LE(36+dataBytes,4);buffer.write('WAVE',8);
+      buffer.write('fmt ',12);buffer.writeUInt32LE(16,16);buffer.writeUInt16LE(1,20);buffer.writeUInt16LE(1,22);
+      buffer.writeUInt32LE(rate,24);buffer.writeUInt32LE(rate,28);buffer.writeUInt16LE(1,32);buffer.writeUInt16LE(8,34);
+      buffer.write('data',36);buffer.writeUInt32LE(dataBytes,40);buffer.fill(0x80,44);
+      return buffer;
+    })();
+
+    stage=`speech-clone-create-${width}`;
+    await pressNav('语音合成');
+    await page.locator('#speech-model option[value="voice-'+width+'"]').waitFor({state:'attached',timeout:20000});
+    await page.getByLabel('语音模型').selectOption('voice-'+width);
+    await page.locator('[data-speech-clone-section]').waitFor();
+    await page.waitForFunction(()=>{const button=[...document.querySelectorAll('button')].find(value=>value.textContent==='创建专属音色');return button&&!button.disabled;},null,{timeout:20000});
+    await page.getByRole('button',{name:'创建专属音色',exact:true}).click();
+    await page.locator('[data-speech-clone-name]').fill('受控专属音色');
+    await page.locator('[data-speech-clone-file]').setInputFiles({name:'sample.wav',mimeType:'audio/wav',buffer:cloneWav});
+    await page.locator('[data-speech-clone-sample-meta]').waitFor({timeout:10000});
+    assert.ok((await page.locator('[data-speech-clone-sample-meta]').textContent()).includes('10.000 秒'),'local probe reports the real duration');
+    await page.locator('[data-speech-clone-demo-text]').fill('这是受控试听文本。');
+    await page.locator('[data-speech-clone-consent]').check();
+    const cloneAccepted=page.waitForResponse(response=>new URL(response.url()).pathname==='/admin/api/speech/clones'&&response.request().method()==='POST');
+    await page.getByRole('button',{name:'提交创建',exact:true}).click();
+    const cloneResponse=await cloneAccepted;
+    assert.equal(cloneResponse.status(),202,'creation is accepted before any provider call');
+    const cloneCreated=await cloneResponse.json();
+    assert.equal(cloneCreated.state,'accepted');
+    assert.ok(cloneCreated.voice_id.startsWith('mrvc')&&cloneCreated.voice_id.length===28,'server generated the private voice id');
+    const cloneRow=page.locator(`[data-speech-clone-record][data-speech-clone-id="${cloneCreated.request_id}"]`);
+    await cloneRow.waitFor({timeout:10000});
+    await cloneRow.and(page.locator('[data-speech-clone-state="ready"]')).waitFor({timeout:40000});
+    await page.screenshot({path:`test-results/speech-clone-${width}.png`,fullPage:true});
+    assert.equal((await speechFacts()).speech_clone_uploads,1,'one sample upload per creation');
+    assert.equal((await speechFacts()).speech_clone_creates,1,'one clone call per creation');
+    assert.equal((await speechFacts()).speech_clone_demos,1,'the preview is fetched server-side once');
+    diagnostics.speech_clone_create=true;
+
+    stage=`speech-clone-demo-${width}`;
+    await cloneRow.getByRole('button',{name:'试听',exact:true}).click();
+    await page.locator('[data-speech-clone-demo-player]').waitFor();
+    assert.equal((await speechFacts()).speech_clone_creates,1,'preview playback never re-clones');
+    diagnostics.speech_clone_demo=true;
+
+    stage=`speech-clone-synthesize-${width}`;
+    await page.getByRole('radio',{name:/我的专属音色/}).check();
+    await page.locator(`[data-speech-clone-voice-select] option[value="${cloneCreated.voice_id}"]`).waitFor({state:'attached',timeout:20000});
+    await page.getByLabel('文本',{exact:true}).fill('另一段完全不同的受控朗读文本。');
+    const cloneSynthesis=page.waitForResponse(response=>new URL(response.url()).pathname==='/admin/api/speech/syntheses'&&response.request().method()==='POST');
+    await page.getByRole('button',{name:'生成并朗读',exact:true}).click();
+    const cloneSynthesisResponse=await cloneSynthesis;
+    assert.equal(cloneSynthesisResponse.status(),200,'synchronous cloned synthesis succeeds');
+    const cloneSynthesisProjection=await cloneSynthesisResponse.json();
+    assert.equal(cloneSynthesisProjection.voice_id,cloneCreated.voice_id,'the same voice id is used');
+    assert.notEqual(cloneSynthesisProjection.request_id,cloneCreated.request_id,'creation and synthesis are separate requests');
+    assert.equal(cloneSynthesisProjection.state,'success');
+    await page.locator('[data-speech-request-id]').filter({hasText:cloneSynthesisProjection.request_id}).waitFor();
+    const cloneSynthesisRow=page.locator(`[data-speech-clone-voice-select] option[value="${cloneCreated.voice_id}"]`);
+    assert.equal(await cloneSynthesisRow.count(),1,'the created voice is selectable for new text');
+    diagnostics.speech_clone_synthesis=true;
+
+    stage=`speech-clone-system-voice-failure-${width}`;
+    // AC-4/QA-3: a failed system-voice catalogue must not hide or disable the
+    // private voice that the same account already created.
+    await page.getByRole('radio',{name:/系统音色/}).check();
+    await setVoiceMode('rejected');
+    await page.getByRole('button',{name:'重新查询音色',exact:true}).click();
+    await page.locator('[data-speech-voice-error]').waitFor();
+    assert.ok((await page.locator('[data-speech-voice-error]').textContent()).includes('上游鉴权失败'),'system voice failure stays readable');
+    await page.getByRole('radio',{name:/我的专属音色/}).check();
+    await page.locator(`[data-speech-clone-voice-select] option[value="${cloneCreated.voice_id}"]`).waitFor({state:'attached',timeout:20000});
+    await page.getByLabel('文本',{exact:true}).fill('系统音色查询失败时仍可朗读的文本。');
+    const recoveredSynthesis=page.waitForResponse(response=>new URL(response.url()).pathname==='/admin/api/speech/syntheses'&&response.request().method()==='POST');
+    await page.getByRole('button',{name:'生成并朗读',exact:true}).click();
+    const recoveredResponse=await recoveredSynthesis;
+    assert.equal(recoveredResponse.status(),200,'the private voice synthesizes while the system catalogue fails');
+    assert.equal((await recoveredResponse.json()).voice_id,cloneCreated.voice_id,'recovery keeps the same private voice id');
+    diagnostics.speech_clone_system_voice_failure=true;
+    await page.getByRole('radio',{name:/系统音色/}).check();
+    await setVoiceMode('ok');
+    await page.getByRole('button',{name:'重新查询音色',exact:true}).click();
+    await page.locator('#speech-voice option[value="male-qn-qingse"]').waitFor({state:'attached',timeout:20000});
+
+    stage=`speech-clone-delete-${width}`;
+    page.once('dialog',dialog=>dialog.accept());
+    await cloneRow.getByRole('button',{name:'删除',exact:true}).click();
+    await page.locator(`[data-speech-clone-record][data-speech-clone-id="${cloneCreated.request_id}"][data-speech-clone-state="deleted"]`).waitFor({timeout:20000});
+    assert.equal((await speechFacts()).speech_clone_deletes,1,'one delete call');
+    diagnostics.speech_clone_delete=true;
+    if(width===390){
+      const region=page.locator('[role="region"][aria-label="专属音色创建记录"]');
+      assert.equal(await region.count(),1,'390px clone records stay in a labelled scroll region');
+    }
+
+    stage=`speech-clone-demo-unavailable-${width}`;
+    // AC-3/R12: a failed preview download must keep the created voice and show
+    // the explicit recovery entry. The controlled upstream fails only the
+    // preview URL; the clone call itself is a controlled success.
+    const setDemoMode=async mode=>{
+      const response=await page.request.post(upstreamOrigin+'/test/speech-clone-demo-mode',{headers:{Authorization:'Bearer controlled-console-upstream','Content-Type':'application/json'},data:{mode}});
+      assert.equal(response.status(),200,'controlled demo mode '+mode);
+    };
+    await setDemoMode('fail');
+    await page.getByRole('button',{name:'创建专属音色',exact:true}).click();
+    await page.locator('[data-speech-clone-name]').fill('受控试听不可用音色');
+    await page.locator('[data-speech-clone-file]').setInputFiles({name:'sample.wav',mimeType:'audio/wav',buffer:cloneWav});
+    await page.locator('[data-speech-clone-sample-meta]').waitFor({timeout:10000});
+    await page.locator('[data-speech-clone-demo-text]').fill('试听取回会失败的受控文本。');
+    await page.locator('[data-speech-clone-consent]').check();
+    const unavailableAccepted=page.waitForResponse(response=>new URL(response.url()).pathname==='/admin/api/speech/clones'&&response.request().method()==='POST');
+    await page.getByRole('button',{name:'提交创建',exact:true}).click();
+    const unavailableResponse=await unavailableAccepted;
+    assert.equal(unavailableResponse.status(),202);
+    const unavailableCreated=await unavailableResponse.json();
+    const unavailableRow=page.locator(`[data-speech-clone-record][data-speech-clone-id="${unavailableCreated.request_id}"]`);
+    try {
+      await unavailableRow.and(page.locator('[data-speech-clone-state="ready"][data-speech-clone-demo-state="unavailable"]')).waitFor({timeout:40000});
+    } catch (error) {
+      const detail=await page.request.get(origin+`/admin/api/speech/clones/${encodeURIComponent(unavailableCreated.request_id)}?tenant=${encodeURIComponent(tenant)}`);
+      const value=await detail.json();
+      console.log(JSON.stringify({suite:'demo-unavailable-debug',state:value.state,demo_state:value.demo_state,demo_error:value.demo_error,row_count:await unavailableRow.count(),row_state:await unavailableRow.getAttribute('data-speech-clone-state'),row_demo:await unavailableRow.getAttribute('data-speech-clone-demo-state')}));
+      throw new Error('demo-unavailable row did not settle');
+    }
+    assert.ok((await unavailableRow.locator('[data-speech-clone-demo-hint]').textContent()).includes('音色已创建，试听暂不可用'),'the page explains the created voice and unavailable preview');
+    assert.equal((await speechFacts()).speech_clone_creates,2,'the failed preview never triggers a second clone');
+    await page.screenshot({path:`test-results/speech-clone-demo-unavailable-${width}.png`,fullPage:true});
+    await unavailableRow.getByRole('button',{name:'用此音色同步朗读',exact:true}).click();
+    await page.locator(`[data-speech-clone-voice-select] option[value="${unavailableCreated.voice_id}"]`).waitFor({state:'attached',timeout:20000});
+    await page.getByLabel('文本',{exact:true}).fill('试听不可用时改用同一音色同步朗读的文本。');
+    const demoRecoveredSynthesis=page.waitForResponse(response=>new URL(response.url()).pathname==='/admin/api/speech/syntheses'&&response.request().method()==='POST');
+    await page.getByRole('button',{name:'生成并朗读',exact:true}).click();
+    const demoRecovered=await demoRecoveredSynthesis;
+    assert.equal(demoRecovered.status(),200,'the created voice reads a different text without a preview');
+    assert.equal((await demoRecovered.json()).voice_id,unavailableCreated.voice_id);
+    await setDemoMode('ok');
+    diagnostics.speech_clone_demo_unavailable=true;
+
+    await page.getByRole('radio',{name:/系统音色/}).check();
     // ---- 后台长文本配音（受控异步上游；显式标注测试夹具） ----
     // 服务端持久任务、按上游任务标识查询、产品自存音频与刷新恢复都在真实
     // Go 处理器 + SQLite 上验证；受控夹具不是真实供应商能力证据。
@@ -1722,10 +1894,15 @@ try {
     const seedanceBefore=(await seedanceFacts()).seedance_creates;
     const seedanceSubmitted=page.waitForResponse(response=>new URL(response.url()).pathname==='/admin/api/video-tasks'&&response.request().method()==='POST');
     await page.getByRole('button',{name:'提交视频任务',exact:true}).click();
-    assert.equal((await seedanceSubmitted).status(),200);
-    const seedanceRow=page.locator('[data-video-task-id]').first();
+    // 提交响应先于页面 readList 返回：直接取首行会在旧任务仍在首行时
+    // 拿到旧标识（随后 waitFor succeeded 立即通过，详情却是别的厂商）。
+    // 任务标识以提交回执为准，再等待该行并入列表（同首帧旅程的就绪条件）。
+    const seedanceSubmitResponse=await seedanceSubmitted;
+    assert.equal(seedanceSubmitResponse.status(),200);
+    const seedanceCreatedTask=await seedanceSubmitResponse.json();
+    const seedanceTaskId=String(seedanceCreatedTask.id);
+    const seedanceRow=page.locator(`[data-video-task-id="${seedanceTaskId}"]`);
     await seedanceRow.waitFor();
-    const seedanceTaskId=await seedanceRow.getAttribute('data-video-task-id');
     assert.ok((await seedanceRow.textContent()).includes('Seedance'),'the task row shows the bound provider');
     const seedanceFactsAfter=await seedanceFacts();
     assert.equal(seedanceFactsAfter.seedance_creates,seedanceBefore+1,'one create per submission');
@@ -1742,6 +1919,7 @@ try {
     await page.locator(`[data-video-task-id="${seedanceTaskId}"] [data-video-state="succeeded"]`).waitFor({timeout:60000});
     await page.locator(`[data-video-task-id="${seedanceTaskId}"]`).getByRole('button',{name:'查看',exact:true}).click();
     await page.locator('#detail[open]').waitFor({state:'visible'});
+    await page.locator('#detail-title').filter({hasText:seedanceTaskId}).waitFor();
     const seedanceDetailText=await page.locator('#detail-content').textContent();
     assert.ok(seedanceDetailText.includes('Seedance（方舟）'),'detail shows the provider');
     assert.ok(seedanceDetailText.includes(seedanceModelId),'detail shows the actual remote model');
@@ -1762,16 +1940,19 @@ try {
     await page.locator('#video-prompt').fill('controlled seedance first frame');
     const seedanceFrameSubmitted=page.waitForResponse(response=>new URL(response.url()).pathname==='/admin/api/video-tasks'&&response.request().method()==='POST');
     await page.getByRole('button',{name:'提交视频任务',exact:true}).click();
-    assert.equal((await seedanceFrameSubmitted).status(),200);
+    const seedanceFrameResponse=await seedanceFrameSubmitted;
+    assert.equal(seedanceFrameResponse.status(),200);
     const seedanceFrameFacts=await seedanceFacts();
     assert.deepEqual(seedanceFrameFacts.seedance_last.roles,['first_frame'],'first frame is sent with an explicit role');
     assert.equal(seedanceFrameFacts.seedance_last.has_image,true);
     assert.ok(seedanceFrameFacts.seedance_last.image_prefix.startsWith('data:image/png;base64,'),'image travels as a data URL, never a link');
-    await page.waitForFunction(previous=>{const rows=[...document.querySelectorAll('[data-video-task-id]')];return rows.length>1&&rows[0].getAttribute('data-video-task-id')!==previous;},seedanceTaskId);
-    const seedanceFrameId=await page.locator('[data-video-task-id]').first().getAttribute('data-video-task-id');
-    await page.locator('[data-video-task-id]').first().locator('[data-video-state="succeeded"]').waitFor({timeout:60000});
+    const seedanceFrameCreatedTask=await seedanceFrameResponse.json();
+    const seedanceFrameId=String(seedanceFrameCreatedTask.id);
+    await page.locator(`[data-video-task-id="${seedanceFrameId}"]`).waitFor({timeout:15000});
+    await page.locator(`[data-video-task-id="${seedanceFrameId}"] [data-video-state="succeeded"]`).waitFor({timeout:60000});
     await page.locator(`[data-video-task-id="${seedanceFrameId}"]`).getByRole('button',{name:'查看',exact:true}).click();
     await page.locator('#detail[open]').waitFor({state:'visible'});
+    await page.locator('#detail-title').filter({hasText:seedanceFrameId}).waitFor();
     assert.ok((await page.locator('#detail-content').textContent()).includes('首帧图生视频'));
     await page.getByRole('button',{name:'关闭详情',exact:true}).click();
     diagnostics.video_seedance_first_frame=true;

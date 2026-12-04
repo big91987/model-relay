@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -34,6 +35,33 @@ type speechUpstream struct {
 	lastVoice  map[string]any
 	audioBytes []byte
 	usageChars int64
+
+	// Voice-clone fixture state (explicitly a controlled test upstream).
+	cloneUploadHits    int
+	cloneCreateHits    int
+	cloneDeleteHits    int
+	cloneFileDeletes   int
+	cloneListHits      int
+	cloneCode          int
+	cloneBody          string
+	cloneUnknown       bool
+	uploadUnknown      bool
+	cloneListHide      bool
+	deleteVoiceUnknown bool
+	deleteVoiceCode    int
+	fileDeleteFail     bool
+	noCloneUsage       bool
+	cloneDemoURL       string
+	cloneVoiceIDs      []string
+	// Controlled preview-download response: status 0 means 200, a nil body
+	// means the normal playable MP3 bytes and a positive length overrides the
+	// declared Content-Length.
+	demoStatus      int
+	demoBody        []byte
+	demoLength      int64
+	lastClone       map[string]any
+	lastFileDelete  map[string]any
+	lastVoiceDelete map[string]any
 }
 
 func newSpeechUpstream() *speechUpstream {
@@ -49,14 +77,102 @@ func newSpeechUpstream() *speechUpstream {
 func (upstream *speechUpstream) RoundTrip(request *http.Request) (*http.Response, error) {
 	upstream.mu.Lock()
 	defer upstream.mu.Unlock()
-	data, _ := io.ReadAll(io.LimitReader(request.Body, 1<<20))
+	var data []byte
+	if request.Body != nil {
+		data, _ = io.ReadAll(io.LimitReader(request.Body, 1<<20))
+	}
 	var payload map[string]any
 	_ = json.Unmarshal(data, &payload)
 	switch request.URL.Path {
 	case "/v1/get_voice":
+		if payload["voice_type"] == "voice_cloning" {
+			upstream.cloneListHits++
+			if upstream.cloneListHide {
+				return speechResponse(200, `{"base_resp":{"status_code":0,"status_msg":"success"},"voice_cloning":[]}`), nil
+			}
+			voices := make([]map[string]any, 0, len(upstream.cloneVoiceIDs))
+			for _, id := range upstream.cloneVoiceIDs {
+				voices = append(voices, map[string]any{"voice_id": id, "voice_name": "cloned"})
+			}
+			body, _ := json.Marshal(map[string]any{"base_resp": map[string]any{"status_code": 0, "status_msg": "success"}, "voice_cloning": voices})
+			return speechResponse(200, string(body)), nil
+		}
 		upstream.voiceHits++
 		upstream.lastVoice = payload
 		return speechResponse(upstream.voiceCode, upstream.voiceBody), nil
+	case "/v1/files/upload":
+		upstream.cloneUploadHits++
+		if upstream.uploadUnknown {
+			return nil, errors.New("controlled upload transport failure")
+		}
+		if !bytes.Contains(data, []byte("voice_clone")) {
+			return speechResponse(400, `{"base_resp":{"status_code":2013,"status_msg":"purpose required"}}`), nil
+		}
+		return speechResponse(200, `{"base_resp":{"status_code":0,"status_msg":"success"},"file":{"file_id":9001,"bytes":16,"purpose":"voice_clone"}}`), nil
+	case "/v1/voice_clone":
+		upstream.cloneCreateHits++
+		upstream.lastClone = payload
+		if upstream.cloneUnknown {
+			return nil, errors.New("controlled clone transport interrupted")
+		}
+		if upstream.cloneCode != 0 {
+			return speechResponse(upstream.cloneCode, `{"base_resp":{"status_code":1004,"status_msg":"invalid api key"}}`), nil
+		}
+		if upstream.cloneBody != "" {
+			return speechResponse(200, upstream.cloneBody), nil
+		}
+		if id, ok := payload["voice_id"].(string); ok {
+			upstream.cloneVoiceIDs = append(upstream.cloneVoiceIDs, id)
+		}
+		demoURL := upstream.cloneDemoURL
+		if demoURL == "" {
+			demoURL = "https://speech.example/demo.mp3"
+		}
+		extra := map[string]any{}
+		if !upstream.noCloneUsage {
+			extra["usage_characters"] = upstream.usageChars
+		}
+		body, _ := json.Marshal(map[string]any{
+			"base_resp":  map[string]any{"status_code": 0, "status_msg": "success"},
+			"demo_audio": demoURL,
+			"trace_id":   "clone-trace",
+			"extra_info": extra,
+		})
+		return speechResponse(200, string(body)), nil
+	case "/v1/delete_voice":
+		upstream.cloneDeleteHits++
+		upstream.lastVoiceDelete = payload
+		if upstream.deleteVoiceUnknown {
+			return nil, errors.New("controlled delete transport interrupted")
+		}
+		if upstream.deleteVoiceCode != 0 {
+			return speechResponse(upstream.deleteVoiceCode, `{"base_resp":{"status_code":1004,"status_msg":"invalid api key"}}`), nil
+		}
+		return speechResponse(200, `{"base_resp":{"status_code":0,"status_msg":"success"}}`), nil
+	case "/v1/files/delete":
+		upstream.cloneFileDeletes++
+		upstream.lastFileDelete = payload
+		if _, ok := payload["file_id"].(float64); !ok {
+			return speechResponse(400, `{"base_resp":{"status_code":2013,"status_msg":"file_id must be integer"}}`), nil
+		}
+		if upstream.fileDeleteFail {
+			return speechResponse(401, `{"base_resp":{"status_code":1004,"status_msg":"invalid api key"}}`), nil
+		}
+		return speechResponse(200, `{"base_resp":{"status_code":0,"status_msg":"success"},"file_id":9001}`), nil
+	case "/demo.mp3":
+		status := upstream.demoStatus
+		if status == 0 {
+			status = 200
+		}
+		body := upstream.demoBody
+		if body == nil {
+			body = upstream.audioBytes
+		}
+		response := &http.Response{StatusCode: status, Header: http.Header{"Content-Type": {"audio/mpeg"}}, Body: io.NopCloser(bytes.NewReader(body))}
+		if upstream.demoLength > 0 {
+			response.ContentLength = upstream.demoLength
+		}
+		return response, nil
 	case "/v1/t2a_v2":
 		upstream.synthHits++
 		upstream.lastSynth = payload
@@ -133,7 +249,7 @@ func newSpeechFixtureIn(t *testing.T) *speechFixture {
 func newSpeechFixtureFor(t *testing.T, store *Store, password string) *speechFixture {
 	t.Helper()
 	fixture := &speechFixture{test: t, upstream: newSpeechUpstream(), clock: time.Date(2026, 12, 3, 12, 0, 0, 0, time.UTC), password: password}
-	fixture.server = New(store, Config{Authority: "127.0.0.1:5544", Clock: fixture.now, Policy: Policy{Resolver: fixedResolver{[]netip.Addr{netip.MustParseAddr("8.8.8.8")}}}})
+	fixture.server = New(store, Config{Authority: "127.0.0.1:5544", Clock: fixture.now, Policy: Policy{Resolver: fixedResolver{[]netip.Addr{netip.MustParseAddr("8.8.8.8")}}}, SpeechCloneTempDir: t.TempDir()})
 	fixture.server.client.Transport = fixture.upstream
 	fixture.admin = &consoleClient{test: t, server: fixture.server}
 	fixture.seed("https://speech.example/v1", "controlled-speech-token")

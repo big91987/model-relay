@@ -1,0 +1,9 @@
+# Red evidence: pre-fix async admission admitted a foreign private voice.
+# Command: go test ./internal/relay -run TestSpeechClonePrivateVoiceRefusedOnBackgroundEntry -count=1 -v
+# Candidate fix temporarily reverted (original inline speechCloneJobByVoice check restored).
+--- FAIL: TestSpeechClonePrivateVoiceRefusedOnBackgroundEntry (0.54s)
+    speech_clone_test.go:749: another member must not use the private voice: 200 map[... state:queued provider_task_id:remote-task-1 request_id:... voice_id:mrvcf21ba0377cc59a15d9ded531 ...]
+FAIL
+# The response is 200 and the controlled upstream recorded a submission:
+# the old branch only refused voices owned by the same creator, so another
+# member's voice fell through to a real provider submission.

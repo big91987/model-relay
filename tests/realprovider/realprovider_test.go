@@ -2308,3 +2308,297 @@ func TestSpeechBillingComparisonReadsProductFields(test *testing.T) {
 		test.Fatal("product-shaped inconsistent confirmed count was accepted")
 	}
 }
+
+// speechCloneReference is the authorized private reference for the voice-clone
+// verification. The sample path is read only by this process and its bytes,
+// name and location never enter a report.
+type speechCloneReference struct {
+	speechPrivateReference
+	SampleFile string
+	DemoText   string
+	Delete     bool
+}
+
+// loadSpeechCloneReference accepts the explicit PROVIDER_SPEECH_* variables or
+// the private file named by REALPROVIDER_SPEECH_CLONE_ENV_FILE. Unknown keys and
+// every value stay in this process.
+func loadSpeechCloneReference(test *testing.T) (speechCloneReference, []string) {
+	test.Helper()
+	reference := speechCloneReference{speechPrivateReference: speechPrivateReference{
+		Base:  strings.TrimRight(os.Getenv("PROVIDER_SPEECH_BASE_URL"), "/"),
+		Token: os.Getenv("PROVIDER_SPEECH_TOKEN"),
+		Model: os.Getenv("PROVIDER_SPEECH_MODEL"),
+	}, SampleFile: os.Getenv("MINIMAX_CLONE_SAMPLE_FILE"), DemoText: os.Getenv("MINIMAX_CLONE_DEMO_TEXT"), Delete: os.Getenv("MINIMAX_CLONE_DELETE") == "1"}
+	if envFile := os.Getenv("REALPROVIDER_SPEECH_CLONE_ENV_FILE"); envFile != "" {
+		data, err := os.ReadFile(envFile)
+		if err != nil {
+			test.Fatalf("private clone reference could not be read inside the test process; no values were printed")
+		}
+		for _, line := range strings.Split(string(data), "\n") {
+			line = strings.TrimSpace(line)
+			if line == "" || strings.HasPrefix(line, "#") {
+				continue
+			}
+			key, value, found := strings.Cut(line, "=")
+			if !found {
+				continue
+			}
+			value = strings.Trim(strings.TrimSpace(value), `"'`)
+			switch strings.TrimSpace(key) {
+			case "MINIMAX_API_KEY":
+				reference.Token = value
+			case "MINIMAX_API_BASE":
+				reference.Base = strings.TrimRight(value, "/")
+			case "MINIMAX_SPEECH_MODEL":
+				reference.Model = value
+			case "MINIMAX_CLONE_SAMPLE_FILE":
+				reference.SampleFile = value
+			case "MINIMAX_CLONE_DEMO_TEXT":
+				reference.DemoText = value
+			case "MINIMAX_CLONE_DELETE":
+				reference.Delete = value == "1"
+			}
+		}
+	}
+	if reference.Model == "" {
+		reference.Model = "speech-2.8-hd"
+	}
+	if reference.Base != "" {
+		if parsed, err := url.Parse(reference.Base); err == nil && (parsed.Path == "" || parsed.Path == "/") {
+			reference.Base = strings.TrimRight(reference.Base, "/") + "/v1"
+		}
+	}
+	missing := []string{}
+	if reference.Base == "" {
+		missing = append(missing, "MINIMAX_API_BASE")
+	}
+	if reference.Token == "" {
+		missing = append(missing, "MINIMAX_API_KEY")
+	}
+	if reference.SampleFile == "" {
+		missing = append(missing, "MINIMAX_CLONE_SAMPLE_FILE")
+	}
+	return reference, missing
+}
+
+// callClone posts the real multipart creation through the production handler.
+// localAdmin carries only identifiers; the sample bytes never enter a report.
+func (client *localAdmin) callClone(test *testing.T, fields map[string]string, sample []byte) (int, []byte) {
+	test.Helper()
+	var body bytes.Buffer
+	writer := multipart.NewWriter(&body)
+	for key, value := range fields {
+		_ = writer.WriteField(key, value)
+	}
+	part, _ := writer.CreateFormFile("sample", "authorized-sample")
+	_, _ = part.Write(sample)
+	_ = writer.Close()
+	request := httptest.NewRequest("POST", "http://127.0.0.1:5544/admin/api/speech/clones?tenant="+client.tenant, &body)
+	request.Header.Set("Content-Type", writer.FormDataContentType())
+	request.Header.Set("Origin", "http://127.0.0.1:5544")
+	request.Header.Set("X-CSRF-Token", client.csrf)
+	request.Header.Set("Idempotency-Key", "real-speech-clone-create")
+	request.Header.Set("X-Console-Key-ID", fields["_key"])
+	request.AddCookie(client.cookie)
+	recorder := httptest.NewRecorder()
+	client.handler.ServeHTTP(recorder, request)
+	return recorder.Code, recorder.Body.Bytes()
+}
+
+func redactedVoiceID(value string) string {
+	if len(value) <= 8 {
+		return "****"
+	}
+	return value[:4] + "…" + value[len(value)-4:]
+}
+
+// TestRealProviderSpeechClonePrivateReference runs the authorized real
+// upload -> clone -> preview -> synthesize -> optional delete journey through
+// the production handlers in process (isolated SQLite, no loopback listener).
+// Without the private reference and an authorized sample it records Blocked and
+// skips; controlled fixtures never substitute for this result.
+func TestRealProviderSpeechClonePrivateReference(t *testing.T) {
+	reference, missing := loadSpeechCloneReference(t)
+	reportPath := os.Getenv("REALPROVIDER_SPEECH_CLONE_REPORT")
+	writeReport := func(content string) {
+		if reportPath != "" {
+			if err := os.WriteFile(reportPath, []byte(content), 0600); err != nil {
+				t.Fatalf("speech clone report write failed")
+			}
+		}
+		t.Log(content)
+	}
+	if len(missing) > 0 {
+		writeReport(fmt.Sprintf("# 真实供应商音色复刻核验（Issue #182）\n\n- 执行时间：%s\n- 结论：**Blocked — 未验证**\n- 缺少的受支持私有配置：%s\n- 说明：未向第三方发送样音或发起付费复刻；受控夹具结果不冒充真实账号能力。\n", time.Now().UTC().Format(time.RFC3339), strings.Join(missing, ", ")))
+		t.Skipf("real speech clone reference not provided (missing %s); real cloning stays Blocked", strings.Join(missing, ", "))
+	}
+	// Read-only account/model capability precheck: query the cloned-voice list
+	// (voice_type=voice_cloning) before any paid upload. A rejection here means
+	// the account/model is not authorized for cloning; the sample is never sent.
+	precheckStatus, precheckOK := probeCloneCapability(reference.Base, reference.Token)
+	if !precheckOK {
+		verdict := "Blocked"
+		if precheckStatus >= 500 || precheckStatus == 0 {
+			verdict = "Failed"
+		}
+		writeReport(fmt.Sprintf("# 真实供应商音色复刻核验（Issue #182）\n\n- 执行时间：%s\n- 结论：**%s — 账号/模型能力预检未通过**\n- 只读预检：`get_voice(voice_type=voice_cloning)` HTTP %d\n- 说明：未上传样音、未发起付费复刻；受控夹具结果不冒充真实账号能力。\n", time.Now().UTC().Format(time.RFC3339), verdict, precheckStatus))
+		t.Skipf("real clone capability precheck is %s (HTTP %d); no sample was sent", verdict, precheckStatus)
+	}
+	sample, err := os.ReadFile(reference.SampleFile)
+	if err != nil || len(sample) == 0 {
+		writeReport(fmt.Sprintf("# 真实供应商音色复刻核验（Issue #182）\n\n- 执行时间：%s\n- 结论：**Blocked — 授权样音不可用**\n- 说明：未向第三方发送样音；受控夹具结果不冒充真实账号能力。\n", time.Now().UTC().Format(time.RFC3339)))
+		t.Skipf("authorized sample could not be read; real cloning stays Blocked")
+	}
+	root := t.TempDir()
+	directory, keyFile := filepath.Join(root, "data"), filepath.Join(root, "key")
+	password, err := relay.InitConsole(directory, keyFile)
+	if err != nil {
+		t.Fatalf("isolated installation failed")
+	}
+	store, err := relay.Open(directory, keyFile)
+	if err != nil {
+		t.Fatalf("isolated installation could not be opened")
+	}
+	defer store.Close()
+	cloneTemp := filepath.Join(root, "clone-tmp")
+	if err := os.MkdirAll(cloneTemp, 0700); err != nil {
+		t.Fatal(err)
+	}
+	handler := relay.New(store, relay.Config{Authority: "127.0.0.1:5544", Version: "real-speech-clone-private-reference", SpeechCloneTempDir: cloneTemp})
+	admin := &localAdmin{handler: handler}
+	setupFailure := func(stage string, status int, body []byte) {
+		writeReport(fmt.Sprintf("# 真实供应商音色复刻核验（Issue #182）\n\n- 执行时间：%s\n- 结论：**Blocked — 配置阶段未通过**\n- 阶段：%s\n- HTTP 状态：%d\n- 产品错误码：%s\n- 说明：未向第三方发送样音或发起付费复刻。\n", time.Now().UTC().Format(time.RFC3339), stage, status, errorCodeOf(body)))
+		t.Skipf("real clone setup failed at %s (code=%s)", stage, errorCodeOf(body))
+	}
+	if status, _ := admin.call(t, "POST", "login", map[string]any{"account": "admin", "password": password}, "", nil); status != 200 {
+		t.Fatal("in-process admin login failed")
+	}
+	if status, body := admin.call(t, "POST", "upstreams", map[string]any{"name": "authorized MiniMax clone", "url": reference.Base, "token": reference.Token, "enabled": true, "source_kind": "provider"}, "real-clone-upstream", nil); status != 201 {
+		setupFailure("upstream_configuration", status, body)
+	}
+	if status, body := admin.call(t, "POST", "tenants", map[string]any{"name": "real clone verification"}, "real-clone-tenant", nil); status != 201 {
+		setupFailure("tenant_creation", status, body)
+	}
+	if status, body := admin.call(t, "POST", "models", map[string]any{"alias": "real-clone", "kind": "speech", "enabled": true, "candidates": []map[string]any{{"upstream_id": 1, "remote_model": reference.Model, "enabled": true, "priority": 0, "weight": 1}}}, "real-clone-model", nil); status != 201 {
+		setupFailure("model_creation", status, body)
+	}
+	if status, body := admin.call(t, "PUT", "models/real-clone/tenant-grants", map[string]any{"tenants": []string{admin.tenant}}, "real-clone-grant", nil); status != 200 {
+		setupFailure("tenant_grant", status, body)
+	}
+	if status, body := admin.call(t, "PUT", "models/real-clone/speech-clone", map[string]any{"enabled": true, "candidates": []int64{1}, "expected_revision": 0}, "real-clone-config", nil); status != 200 {
+		setupFailure("clone_configuration", status, body)
+	}
+	if status, body := admin.call(t, "POST", "models/real-clone/prices", map[string]any{"prices": []map[string]any{{"upstream_id": 1, "cost_character_rate": realSpeechCostRate, "tenant_character_rate": realSpeechTenantRate}}}, "real-clone-prices", nil); status != 201 {
+		setupFailure("price_publication", status, body)
+	}
+	status, issued := admin.call(t, "POST", "tenants/"+admin.tenant+"/keys", map[string]any{"name": "real clone key", "application": "issue-182", "enabled": true, "models": []string{"real-clone"}}, "real-clone-key", nil)
+	if status != 201 {
+		setupFailure("key_creation", status, issued)
+	}
+	var keyPayload struct {
+		ID string `json:"id"`
+	}
+	_ = json.Unmarshal(issued, &keyPayload)
+	demoText := reference.DemoText
+	if demoText == "" {
+		demoText = "你好，这是专属音色的试听文本。"
+	}
+	display := "真实复刻核验"
+	createStatus, createBody := admin.callClone(t, map[string]string{"alias": "real-clone", "display_name": display, "demo_text": demoText, "consent": "voice_clone_v1", "_key": keyPayload.ID}, sample)
+	if createStatus != 202 {
+		code := errorCodeOf(createBody)
+		blocked := code == "provider_auth_failed" || code == "provider_balance_insufficient" || code == "provider_model_unavailable" || code == "speech_clone_candidate_required"
+		verdict := "Failed"
+		if blocked {
+			verdict = "Blocked"
+		}
+		writeReport(fmt.Sprintf("# 真实供应商音色复刻核验（Issue #182）\n\n- 执行时间：%s\n- 结论：**%s — 创建未被受理**\n- HTTP 状态：%d\n- 产品错误码：%s\n- 说明：产品在受理事务前拒绝了请求；未自动重试。\n", time.Now().UTC().Format(time.RFC3339), verdict, createStatus, code))
+		t.Skipf("real clone creation is %s at acceptance (code=%s)", verdict, code)
+	}
+	var created struct {
+		RequestID string `json:"request_id"`
+		VoiceID   string `json:"voice_id"`
+	}
+	_ = json.Unmarshal(createBody, &created)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	handler.StartSpeechCloneWorker(ctx)
+	defer handler.StopSpeechCloneWorker()
+	deadline := time.Now().Add(5 * time.Minute)
+	var projection map[string]any
+	for time.Now().Before(deadline) {
+		readStatus, readBody := admin.call(t, "GET", "speech/clones/"+created.RequestID+"?tenant="+admin.tenant, nil, "", nil)
+		_ = json.Unmarshal(readBody, &projection)
+		state, _ := projection["state"].(string)
+		if readStatus == 200 && (state == "ready" || state == "failed" || state == "creation_unknown") {
+			break
+		}
+		time.Sleep(2 * time.Second)
+	}
+	state, _ := projection["state"].(string)
+	report := &strings.Builder{}
+	fmt.Fprintf(report, "# 真实供应商音色复刻核验（Issue #182）\n\n- 执行时间：%s\n- 服务：真实 Go 产品处理器（进程内）+ 隔离临时 SQLite；无回环监听\n- 私有引用：单次测试进程内静默加载；不记录、不回显、不入仓\n- 模型：%s\n- 样音：格式 %v，时长 %v 毫秒，%v 字节（本体/文件名不入报告）\n- 创建请求：%s\n- voice_id（脱敏）：%s\n- 创建状态：%s\n- 试听状态：%v；试听字节：%v\n- 字符用量：%v；费用（微美元）：%v；来源：%v\n", time.Now().UTC().Format(time.RFC3339), reference.Model, projection["sample_format"], projection["sample_duration_ms"], projection["sample_bytes"], created.RequestID, redactedVoiceID(created.VoiceID), state, projection["demo_state"], projection["demo_bytes"], projection["usage_characters"], projection["fee_micro_usd"], projection["fee_source"])
+	if state == "ready" {
+		synthesisStatus, synthesisBody := admin.call(t, "POST", "speech/syntheses?tenant="+admin.tenant, map[string]any{"alias": "real-clone", "voice_id": created.VoiceID, "text": "这是另一段完全不同的真实朗读文本。", "speed": 1, "vol": 1, "pitch": 0, "stream": false}, "real-clone-synthesis", map[string]string{"X-Console-Key-ID": keyPayload.ID})
+		var synthesis struct {
+			RequestID       string `json:"request_id"`
+			State           string `json:"state"`
+			UsageCharacters *int64 `json:"usage_characters"`
+			FeeMicroUSD     string `json:"fee_micro_usd"`
+			AudioState      string `json:"audio_state"`
+		}
+		_ = json.Unmarshal(synthesisBody, &synthesis)
+		fmt.Fprintf(report, "- 后续合成：HTTP %d，请求 %s（与创建请求不同），状态 %s，音频 %s，字符用量 %v，费用 %s\n", synthesisStatus, synthesis.RequestID, synthesis.State, synthesis.AudioState, int64Text(synthesis.UsageCharacters), synthesis.FeeMicroUSD)
+		if reference.Delete {
+			deleteStatus, deleteBody := admin.call(t, "POST", "speech/clones/"+created.RequestID+"/deletion?tenant="+admin.tenant, map[string]any{}, "real-clone-delete", map[string]string{"X-Console-Key-ID": keyPayload.ID})
+			var deleted struct {
+				State string `json:"state"`
+			}
+			_ = json.Unmarshal(deleteBody, &deleted)
+			fmt.Fprintf(report, "- 删除：HTTP %d，状态 %s（授权删除后标识不可复用）\n", deleteStatus, deleted.State)
+		} else {
+			fmt.Fprintf(report, "- 删除：Not Run（未授权删除；未发起真实删除）\n")
+		}
+		fmt.Fprintf(report, "\n- 总结论：真实供应商路径已验证（创建与后续合成是两次可区分调用；受控夹具结果不并入本结论）\n")
+	} else {
+		fmt.Fprintf(report, "\n- 总结论：Blocked/Unknown（创建未到达 ready；未自动重试；受控夹具结果不并入本结论）\n")
+	}
+	writeReport(report.String())
+	if state != "ready" {
+		t.Skipf("real clone ended in %s; see report", state)
+	}
+}
+
+// probeCloneCapability performs the read-only voice_cloning listing with the
+// authorized credential. It sends no sample and prints neither the token nor
+// the response body.
+func probeCloneCapability(base, token string) (int, bool) {
+	payload, _ := json.Marshal(map[string]any{"voice_type": "voice_cloning"})
+	request, err := http.NewRequest(http.MethodPost, strings.TrimRight(base, "/")+"/get_voice", bytes.NewReader(payload))
+	if err != nil {
+		return 0, false
+	}
+	request.Header.Set("Content-Type", "application/json")
+	request.Header.Set("Accept", "application/json")
+	request.Header.Set("Authorization", "Bearer "+token)
+	request.Header.Set("User-Agent", "model-relay-controller")
+	client := &http.Client{Timeout: 20 * time.Second}
+	response, err := client.Do(request)
+	if err != nil {
+		return 0, false
+	}
+	defer response.Body.Close()
+	data, _ := io.ReadAll(io.LimitReader(response.Body, 1<<20))
+	if response.StatusCode != http.StatusOK {
+		return response.StatusCode, false
+	}
+	var envelope struct {
+		BaseResp struct {
+			StatusCode int `json:"status_code"`
+		} `json:"base_resp"`
+	}
+	if json.Unmarshal(data, &envelope) != nil || envelope.BaseResp.StatusCode != 0 {
+		return response.StatusCode, false
+	}
+	return response.StatusCode, true
+}

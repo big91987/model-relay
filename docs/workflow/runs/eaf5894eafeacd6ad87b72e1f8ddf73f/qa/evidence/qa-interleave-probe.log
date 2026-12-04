@@ -1,0 +1,5 @@
+=== RUN   TestQAConcurrentAdmissionPickupKeepsInvariant
+    qa_interleave_probe_test.go:70: QA_INTERLEAVE records=12 uploads=12 clones=12 temp_entries=0
+--- PASS: TestQAConcurrentAdmissionPickupKeepsInvariant (2.60s)
+PASS
+ok  	model-relay/internal/relay	4.666s

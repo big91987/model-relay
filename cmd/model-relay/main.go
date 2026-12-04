@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
@@ -60,7 +61,7 @@ func run(args []string) error {
 		if len(args) != 1 {
 			return errors.New("deployment-contract accepts no flags")
 		}
-		return json.NewEncoder(os.Stdout).Encode(map[string]any{"contract_version": 1, "binary_version": buildVersion, "storage": map[string]any{"sqlite_path": true, "init_schema": relay.CurrentSchema, "serve_schemas": []int{relay.CurrentSchema}, "upgrade_from": []int{1, 2, 3, 4, 5, 6, 7, 8, 9}, "explicit_upgrade": true, "backup_schemas": []int{1, 2, 3, 4, 5, 6, 7, 8, 9, 10}, "restore_schemas": []int{1, 2, 3, 4, 5, 6, 7, 8, 9, 10}}})
+		return json.NewEncoder(os.Stdout).Encode(map[string]any{"contract_version": 1, "binary_version": buildVersion, "storage": map[string]any{"sqlite_path": true, "init_schema": relay.CurrentSchema, "serve_schemas": []int{relay.CurrentSchema}, "upgrade_from": []int{1, 2, 3, 4, 5, 6, 7, 8, 9, 10}, "explicit_upgrade": true, "backup_schemas": []int{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11}, "restore_schemas": []int{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11}}})
 	case "upgrade":
 		location, err := resolve()
 		if err != nil {
@@ -162,7 +163,16 @@ func run(args []string) error {
 		if *speechRetention <= 0 {
 			return errors.New("speech retention must be positive")
 		}
-		relayServer := relay.New(store, relay.Config{Authority: listener.Addr().String(), Version: buildVersion, Policy: relay.Policy{PrivateAuthorities: private}, SpeechRetention: *speechRetention})
+		// Private sample bytes live only in this 0700 directory while the upload
+		// call runs; a restart clears anything a crash left behind.
+		cloneTemp := filepath.Join(filepath.Dir(location.Database), "speech-clone-tmp")
+		if location.DataDir != "" {
+			cloneTemp = filepath.Join(location.DataDir, "speech-clone-tmp")
+		}
+		if err := prepareSpeechCloneTempDir(cloneTemp); err != nil {
+			return errors.New("speech clone temporary directory could not be prepared")
+		}
+		relayServer := relay.New(store, relay.Config{Authority: listener.Addr().String(), Version: buildVersion, Policy: relay.Policy{PrivateAuthorities: private}, SpeechRetention: *speechRetention, SpeechCloneTempDir: cloneTemp})
 		server := &http.Server{Handler: relayServer, ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 32 * 1024, BaseContext: func(net.Listener) context.Context { return root }}
 		// The stop is a defer at the exact start site, so every return path —
 		// including a serve error — unwinds the worker before the deferred
@@ -181,6 +191,10 @@ func run(args []string) error {
 		// querying them by their stored provider task id.
 		relayServer.StartSpeechAsyncWorker(root)
 		defer relayServer.StopSpeechAsyncWorker()
+		// Voice-clone creation persists a job before any provider call; the
+		// worker resumes uploaded rows and never re-sends an unknown attempt.
+		relayServer.StartSpeechCloneWorker(root)
+		defer relayServer.StopSpeechCloneWorker()
 		signals, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 		defer stop()
 		done := make(chan struct{})
@@ -210,6 +224,33 @@ func run(args []string) error {
 		return errors.New("unknown command")
 	}
 }
+
+// prepareSpeechCloneTempDir is the startup component's owner of the private
+// sample directory: it creates a 0700 directory and clears anything a crash
+// left behind before the relay server is built. The relay module only consumes
+// the configured location (architecture review: dependency_direction).
+func prepareSpeechCloneTempDir(directory string) error {
+	if directory == "" {
+		return errors.New("speech clone temporary directory is required")
+	}
+	if err := os.MkdirAll(directory, 0700); err != nil {
+		return err
+	}
+	if err := os.Chmod(directory, 0700); err != nil {
+		return err
+	}
+	entries, err := os.ReadDir(directory)
+	if err != nil {
+		return err
+	}
+	for _, entry := range entries {
+		if err := os.RemoveAll(filepath.Join(directory, entry.Name())); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func main() {
 	syscall.Umask(0077)
 	if err := run(os.Args[1:]); err != nil {

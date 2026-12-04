@@ -32,6 +32,14 @@ type Config struct {
 	// SpeechAsyncPollInterval overrides the background speech poll cadence.
 	// Zero means the product default (ten seconds); only tests inject it.
 	SpeechAsyncPollInterval time.Duration
+	// SpeechCloneInterval overrides the voice-clone worker cadence. Zero means
+	// the product default (two seconds); only tests inject it.
+	SpeechCloneInterval time.Duration
+	// SpeechCloneTempDir is the 0700 directory holding the private sample until
+	// the single upload call consumes it. The file name is derived from the
+	// request id, so no in-flight state lives in worker memory. serve sets
+	// <DataDir>/speech-clone-tmp; a test sets its own isolated directory.
+	SpeechCloneTempDir string
 	// SpeechRetention is how long a generated audio BLOB is kept. Zero means
 	// the 24-hour product default; serve injects --speech-retention.
 	SpeechRetention time.Duration
@@ -115,7 +123,7 @@ func New(store *Store, config Config) *Server {
 		config.SpeechStreamTTL = speechStreamInputTTL
 	}
 	transport := &http.Transport{Proxy: nil, DialContext: config.Policy.Dial, DisableKeepAlives: true, ForceAttemptHTTP2: false, TLSHandshakeTimeout: 5 * time.Second, ResponseHeaderTimeout: config.HeaderTimeout}
-	return &Server{Store: store, Config: config, latency: make(map[string]*latencyPool), sessions: make(map[string]session), routing: make(map[string]*routeRuntime), health: make(map[string]*routeHealth), checking: make(map[int64]bool), passwordSlots: make(chan struct{}, 2), client: &http.Client{Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}, videoPolls: videoPollWorker{interval: config.VideoPollInterval}, speech: speechRuntime{retention: speechRetentionWorker{interval: config.SpeechCleanupInterval}, streams: speechStreamRuntime{ttl: config.SpeechStreamTTL, cleanup: speechStreamCleanupWorker{interval: config.SpeechStreamInterval}}, asyncPolls: speechAsyncPollWorker{interval: config.SpeechAsyncPollInterval}}}
+	return &Server{Store: store, Config: config, latency: make(map[string]*latencyPool), sessions: make(map[string]session), routing: make(map[string]*routeRuntime), health: make(map[string]*routeHealth), checking: make(map[int64]bool), passwordSlots: make(chan struct{}, 2), client: &http.Client{Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}, videoPolls: videoPollWorker{interval: config.VideoPollInterval}, speech: speechRuntime{retention: speechRetentionWorker{interval: config.SpeechCleanupInterval}, streams: speechStreamRuntime{ttl: config.SpeechStreamTTL, cleanup: speechStreamCleanupWorker{interval: config.SpeechStreamInterval}}, asyncPolls: speechAsyncPollWorker{interval: config.SpeechAsyncPollInterval}, clone: speechCloneWorker{interval: config.SpeechCloneInterval}}}
 }
 func reply(writer http.ResponseWriter, status int, value any) {
 	writer.Header().Set("Content-Type", "application/json")

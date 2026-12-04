@@ -30,6 +30,23 @@ export interface RequestOptions {
 
 const consoleKeyIDHeader = 'X-Console-Key-ID';
 
+// gatewayKeyHeaders renders the declared console key-identity header for a
+// caller-selected public key. Features pass the result as per-call upload
+// headers, so the multipart transport stays business-neutral while the header
+// name remains owned by shared transport.
+export function gatewayKeyHeaders(keyID?: string): Record<string, string> {
+  return keyID ? { [consoleKeyIDHeader]: keyID } : {};
+}
+
+// UploadOptions carries the declared request identifiers a multipart caller
+// selects. operation maps to Idempotency-Key; headers lets a feature supply
+// already-declared protocol headers (for example the selected public key)
+// without the shared uploader learning feature semantics.
+export interface UploadOptions {
+  operation?: string;
+  headers?: Record<string, string>;
+}
+
 // ApiClient is the only transport for management reads and writes. It pins
 // every request to the epoch and user that started it so a late response can
 // never overwrite a newer scope.
@@ -154,13 +171,15 @@ export class ApiClient {
   }
 
   // upload posts a business-neutral multipart payload (for example a video
-  // first-frame image). The CSRF header and epoch pinning follow request();
-  // the response body parses like any management JSON reply.
-  async upload(path: string, form: FormData, operation?: string): Promise<any> {
+  // first-frame image or a private voice sample). The CSRF header and epoch
+  // pinning follow request(); the response body parses like any management JSON
+  // reply. Callers supply already-declared protocol headers through options, so
+  // the uploader never learns a feature's business semantics.
+  async upload(path: string, form: FormData, options: UploadOptions = {}): Promise<any> {
     const epoch = this.epoch;
     const user = this.scope.user();
-    const headers: Record<string, string> = { 'X-CSRF-Token': this.scope.csrf() };
-    if (operation) headers['Idempotency-Key'] = operation;
+    const headers: Record<string, string> = { 'X-CSRF-Token': this.scope.csrf(), ...(options.headers ?? {}) };
+    if (options.operation) headers['Idempotency-Key'] = options.operation;
     const response = await this.requestRaw(path, { method: 'POST', headers, body: form });
     const text = await response.text();
     let value: any = {};

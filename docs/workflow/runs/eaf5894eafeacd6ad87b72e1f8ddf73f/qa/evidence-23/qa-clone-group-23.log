@@ -1,0 +1,74 @@
+=== RUN   TestSpeechCloneCreateDemoSynthesizeDeleteJourney
+--- PASS: TestSpeechCloneCreateDemoSynthesizeDeleteJourney (2.51s)
+=== RUN   TestSpeechCloneSampleValidationNeverCallsProvider
+=== RUN   TestSpeechCloneSampleValidationNeverCallsProvider/no_consent
+=== RUN   TestSpeechCloneSampleValidationNeverCallsProvider/missing_sample
+=== RUN   TestSpeechCloneSampleValidationNeverCallsProvider/not_audio
+=== RUN   TestSpeechCloneSampleValidationNeverCallsProvider/short
+=== RUN   TestSpeechCloneSampleValidationNeverCallsProvider/long
+=== RUN   TestSpeechCloneSampleValidationNeverCallsProvider/empty
+--- PASS: TestSpeechCloneSampleValidationNeverCallsProvider (2.57s)
+    --- PASS: TestSpeechCloneSampleValidationNeverCallsProvider/no_consent (0.00s)
+    --- PASS: TestSpeechCloneSampleValidationNeverCallsProvider/missing_sample (0.00s)
+    --- PASS: TestSpeechCloneSampleValidationNeverCallsProvider/not_audio (0.00s)
+    --- PASS: TestSpeechCloneSampleValidationNeverCallsProvider/short (0.00s)
+    --- PASS: TestSpeechCloneSampleValidationNeverCallsProvider/long (0.04s)
+    --- PASS: TestSpeechCloneSampleValidationNeverCallsProvider/empty (0.00s)
+=== RUN   TestSpeechCloneSampleByteBoundary
+--- PASS: TestSpeechCloneSampleByteBoundary (2.87s)
+=== RUN   TestSpeechCloneTextAndNameBoundaries
+=== RUN   TestSpeechCloneTextAndNameBoundaries/blank_display_name
+=== RUN   TestSpeechCloneTextAndNameBoundaries/display_name_too_long
+=== RUN   TestSpeechCloneTextAndNameBoundaries/blank_demo_text
+=== RUN   TestSpeechCloneTextAndNameBoundaries/demo_text_too_long
+--- PASS: TestSpeechCloneTextAndNameBoundaries (2.47s)
+    --- PASS: TestSpeechCloneTextAndNameBoundaries/blank_display_name (0.00s)
+    --- PASS: TestSpeechCloneTextAndNameBoundaries/display_name_too_long (0.00s)
+    --- PASS: TestSpeechCloneTextAndNameBoundaries/blank_demo_text (0.00s)
+    --- PASS: TestSpeechCloneTextAndNameBoundaries/demo_text_too_long (0.00s)
+=== RUN   TestSpeechCloneDemoFetchFailureKeepsCreatedVoice
+=== RUN   TestSpeechCloneDemoFetchFailureKeepsCreatedVoice/http_failure
+=== RUN   TestSpeechCloneDemoFetchFailureKeepsCreatedVoice/non_mp3
+=== RUN   TestSpeechCloneDemoFetchFailureKeepsCreatedVoice/over_product_bound
+--- PASS: TestSpeechCloneDemoFetchFailureKeepsCreatedVoice (7.43s)
+    --- PASS: TestSpeechCloneDemoFetchFailureKeepsCreatedVoice/http_failure (2.47s)
+    --- PASS: TestSpeechCloneDemoFetchFailureKeepsCreatedVoice/non_mp3 (2.47s)
+    --- PASS: TestSpeechCloneDemoFetchFailureKeepsCreatedVoice/over_product_bound (2.48s)
+=== RUN   TestSpeechCloneVoiceCatalogSurvivesSystemVoiceFailure
+--- PASS: TestSpeechCloneVoiceCatalogSurvivesSystemVoiceFailure (2.48s)
+=== RUN   TestSpeechCloneProviderDiagnosticsAreFixedClassifications
+--- PASS: TestSpeechCloneProviderDiagnosticsAreFixedClassifications (0.00s)
+=== RUN   TestSpeechCloneAuthorizationAndIsolation
+--- PASS: TestSpeechCloneAuthorizationAndIsolation (7.36s)
+=== RUN   TestSpeechCloneUnknownAndReadOnlyCheck
+--- PASS: TestSpeechCloneUnknownAndReadOnlyCheck (2.49s)
+=== RUN   TestSpeechCloneDefiniteFailureIsRetryable
+--- PASS: TestSpeechCloneDefiniteFailureIsRetryable (2.51s)
+=== RUN   TestSpeechCloneIdempotentReplayAndCrossTabConvergence
+--- PASS: TestSpeechCloneIdempotentReplayAndCrossTabConvergence (2.47s)
+=== RUN   TestSpeechCloneTempSampleRemovedAndPrivate
+--- PASS: TestSpeechCloneTempSampleRemovedAndPrivate (2.47s)
+=== RUN   TestSpeechCloneAdmissionStagesSampleBeforePickup
+--- PASS: TestSpeechCloneAdmissionStagesSampleBeforePickup (2.47s)
+=== RUN   TestSpeechCloneAcceptedWithoutSampleSettlesInterrupted
+--- PASS: TestSpeechCloneAcceptedWithoutSampleSettlesInterrupted (2.44s)
+=== RUN   TestSpeechCloneRestartWithoutSampleSettlesInterrupted
+--- PASS: TestSpeechCloneRestartWithoutSampleSettlesInterrupted (2.47s)
+=== RUN   TestSpeechCloneAbandonRemovesPrivateSample
+--- PASS: TestSpeechCloneAbandonRemovesPrivateSample (2.55s)
+=== RUN   TestSpeechCloneDeletionFailureKeepsVoiceUsable
+--- PASS: TestSpeechCloneDeletionFailureKeepsVoiceUsable (2.55s)
+=== RUN   TestSpeechCloneDeleteUnknownBlocksSynthesisAndRetries
+--- PASS: TestSpeechCloneDeleteUnknownBlocksSynthesisAndRetries (2.57s)
+=== RUN   TestSpeechCloneSampleFileCleanupFailureIsVisibleAndRetried
+--- PASS: TestSpeechCloneSampleFileCleanupFailureIsVisibleAndRetried (5.91s)
+=== RUN   TestSpeechCloneCleanupObservationIsGuarded
+--- PASS: TestSpeechCloneCleanupObservationIsGuarded (2.80s)
+=== RUN   TestSpeechCloneUnknownFeeStaysPendingAndReconciles
+--- PASS: TestSpeechCloneUnknownFeeStaysPendingAndReconciles (2.71s)
+=== RUN   TestSpeechCloneConfiguredVoicePriceIsASeparateEntry
+--- PASS: TestSpeechCloneConfiguredVoicePriceIsASeparateEntry (3.07s)
+=== RUN   TestSpeechClonePrivateVoiceRefusedOnBackgroundEntry
+--- PASS: TestSpeechClonePrivateVoiceRefusedOnBackgroundEntry (5.38s)
+PASS
+ok  	model-relay/internal/relay	74.502s

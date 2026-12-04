@@ -206,7 +206,7 @@ CREATE TABLE requests(id TEXT PRIMARY KEY, time TEXT NOT NULL, key_id TEXT, alia
 // capability's milestone (the video levels are declared in video_schema.go).
 // CurrentSchema is the newest storage version this binary creates or upgrades
 // to; the command contract and the serve gate read it instead of a literal.
-const CurrentSchema = 10
+const CurrentSchema = 11
 
 const currentSchema = CurrentSchema
 
@@ -424,6 +424,16 @@ func initSchemaAt(location Location, version int) (string, error) {
 			return "", err
 		}
 	}
+	if version >= speechCloneSchemaLevel {
+		// Schema 11 is one pure CREATE TABLE/INDEX step; the same function runs
+		// on the explicit upgrade path.
+		if err = applySpeechCloneSchema(transaction); err != nil {
+			transaction.Rollback()
+			db.Close()
+			cleanup()
+			return "", err
+		}
+	}
 	if err = routingExtension(transaction, true); err != nil {
 		transaction.Rollback()
 		db.Close()
@@ -609,6 +619,12 @@ func openLocation(location Location, allowLegacy bool) (*Store, error) {
 	}
 	if version >= speechAsyncSchemaLevel {
 		if err = store.recoverSpeechAsyncTasks(); err != nil {
+			store.Close()
+			return nil, err
+		}
+	}
+	if version >= speechCloneSchemaLevel {
+		if err = store.recoverSpeechClones(); err != nil {
 			store.Close()
 			return nil, err
 		}

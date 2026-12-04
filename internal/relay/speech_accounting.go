@@ -58,6 +58,70 @@ func speechStopChargeFor(usage *int64, costRate, feeRate int64) (*speechStopChar
 	return &speechStopCharge{Characters: *usage, Cost: cost, Fee: fee, Reason: "speech_stopped", Evidence: "provider_usage_characters"}, nil
 }
 
+// Clone-creation charge reasons. The preview-character receipt and the optional
+// configured per-voice price are always distinct entries, and the reconciliation
+// entry is written by the shared operator path.
+const (
+	speechCloneDemoReason      = "speech_clone_demo"
+	speechCloneVoiceFeeReason  = "speech_clone_voice_fee"
+	speechCloneReconcileReason = "speech_clone_reconciliation"
+)
+
+// speechCloneCharge is one planned charge entry for a created voice. Storage
+// writes it verbatim: the accounting owner alone decides the ordinal, amounts,
+// reason and evidence literals.
+type speechCloneCharge struct {
+	Ordinal    int
+	Cost       int64
+	Fee        int64
+	Characters int64
+	Reason     string
+	Evidence   string
+}
+
+// speechCloneChargePlan is the accounting owner's complete decision for one
+// creation settlement: the entries to write and the admission's pending flag. A
+// provider character receipt is charged with the snapshotted character rates; an
+// absent receipt leaves the fee pending (never a confirmed zero). A configured
+// voice price is a second, always-known entry.
+type speechCloneChargePlan struct {
+	Charges []speechCloneCharge
+	Pending int
+}
+
+func speechCloneChargesFor(usage *int64, voicePrice *int64, costRate, feeRate int64) (speechCloneChargePlan, error) {
+	plan := speechCloneChargePlan{}
+	if usage != nil {
+		cost, fee, err := speechChargeAmountsFor(*usage, costRate, feeRate)
+		if err != nil {
+			return plan, err
+		}
+		plan.Charges = append(plan.Charges, speechCloneCharge{
+			Ordinal:    1,
+			Cost:       cost,
+			Fee:        fee,
+			Characters: *usage,
+			Reason:     speechCloneDemoReason,
+			Evidence:   "provider_usage_characters",
+		})
+	} else {
+		plan.Pending = 1
+	}
+	if voicePrice != nil {
+		ordinal := 1
+		if usage != nil {
+			ordinal = 2
+		}
+		plan.Charges = append(plan.Charges, speechCloneCharge{
+			Ordinal:  ordinal,
+			Fee:      *voicePrice,
+			Reason:   speechCloneVoiceFeeReason,
+			Evidence: "configured_voice_price",
+		})
+	}
+	return plan, nil
+}
+
 // speechOperationFingerprint is the canonical idempotency fingerprint. It
 // includes the capability namespace, alias, voice, the text digest (never the
 // text) and the normalized parameters. The streamed entry uses its own

@@ -1,0 +1,56 @@
+# Same-candidate receipt check (QA execution 23)
+
+## Candidate identity
+HEAD (git rev-parse HEAD): 8225e731f254a95f3c1d8fb085190cead59033c0
+Independent source digest (go run ./tests/evidence):
+  working_tree_sha256=d5f23c5e86fa0c752a9cefac4a87cfb2461d1baba43f8c3625e1a98de29b5bea
+  files=300, go=go1.27.4
+Fixed regression receipt source_before/source_after: d5f23c5e86fa0c752a9cefac4a87cfb2461d1baba43f8c3625e1a98de29b5bea
+=> identical before and after the gate.
+
+## Fixed regression (tests execution 21, executed)
+Receipt: test-results/verification/20261204T074448Z-2125973666/state.json
+  command: make verify-change -> isolated change selection
+  gate_started_utc: 2026-12-04T07:45:04.430076Z
+  gate_finished_utc: 2026-12-04T08:07:40.567005Z
+  gate_exit=0, exit_code=0, failed_commands=0
+  source_unchanged=true, candidate_unchanged=true
+  log_bytes=1144919, log_sha256=b0a09367af475f692b413c89ad4c8f044b16d929073740a3407ae818541f16b9
+Independently re-hashed verify.log: b0a09367af475f692b413c89ad4c8f044b16d929073740a3407ae818541f16b9 (match)
+Groups: full-quick (453655 ms), go-tests-browser (25971 ms),
+        go-tests-realprovider (4645 ms), go-relay (864404 ms) - all exit 0.
+FAIL lines: 0. SKIP lines: 1 (TestConsoleClockRecoveryWorker, subprocess env only;
+covered by InProcess/ActualHTTP clock cases).
+REAL_SPEECH_CLONE status=not_run reason=private_config_absent.
+All 23 TestSpeechClone* tests are present as PASS in verify.log, including:
+  TestSpeechCloneDemoFetchFailureKeepsCreatedVoice
+  TestSpeechCloneSampleByteBoundary
+  TestSpeechCloneTextAndNameBoundaries
+  TestSpeechCloneVoiceCatalogSurvivesSystemVoiceFailure
+  TestSpeechCloneCleanupObservationIsGuarded
+  TestSpeechCloneAdmissionStagesSampleBeforePickup
+  TestSpeechCloneRestartWithoutSampleSettlesInterrupted
+  TestSpeechCloneProviderDiagnosticsAreFixedClassifications
+
+## Architecture review (code_review execution 22)
+harness-output/review.json:
+  exit_code=0, review_mode=incremental, candidate=dda18397b8db1dbc153009d4f0bfd3e05286938e
+  base=8225e731..., changed_paths=30, source_unchanged=true
+  architecture_model_status=no_findings, model_called=true, model_batches 1/1
+  baseline_findings=0, regressions=0, advisories=0, unresolved=0
+  tool_exit_codes.archcheck=0
+harness-output/architecture/latest-report.json:
+  findings=[], static_regressions=0, candidate_snapshot=44db55c8c3d60e6f91ad0b5f0c81682a4dc2d3db7cf8c794452a5cdb393b74e1
+  base_snapshot=05cb6a54...
+Independent static check (this QA run, no model review):
+  python3 -I .harness/archcheck/inspect_project.py --root .
+  status=conformant, snapshot=44db55c8c3d60e6f91ad0b5f0c81682a4dc2d3db7cf8c794452a5cdb393b74e1
+  rules=conformant, findings=0
+=> The independent snapshot equals the review candidate snapshot: same source state.
+
+## Workspace hygiene
+- Repository root has no `browser` artifact; `.gitignore` contains `/browser`
+  and `test-results/`.
+- `git status` untracked entries are only the product/test source files and
+  `docs/workflow/runs/eaf.../`; no new data or credential files.
+- Source digest re-computed after the browser runs: unchanged d5f23c5e...

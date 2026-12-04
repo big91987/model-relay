@@ -336,6 +336,15 @@ func (server *Server) admitSpeechAsyncSynthesis(principal Principal, tenantID, k
 	if !ok {
 		return admission, code, speechAsyncStatusForCode(code)
 	}
+	// A private cloned voice is only enabled for the synchronous entry in this
+	// change; the background long-text entry refuses it before touching a
+	// provider (design D-1). The lookup and ownership decision come from the
+	// clone capability's seam, shared with the synchronous admission.
+	if _, access, err := speechCloneVoiceOwnership(server.Store.Schema).VoiceAccess(transaction, tenantID, principal.ID, input.VoiceID); err != nil {
+		return admission, "storage_unavailable", 503
+	} else if code := speechVoiceEntryRefusal(access, false, true); code != "" {
+		return admission, code, speechAsyncStatusForCode(code)
+	}
 	profile, found, err := speechAsyncProfileFor(transaction, input.Alias)
 	if err != nil {
 		return admission, "storage_unavailable", 503
@@ -1005,6 +1014,7 @@ func enrichSpeechAsyncRows(transaction *sql.Tx, values []map[string]any, now tim
 				audioState = "expired"
 			}
 		}
+		value["operation_type"] = "speech_async_synthesis"
 		value["voice_id"] = voiceID
 		value["voice_name"] = voiceName
 		value["audio_state"] = audioState

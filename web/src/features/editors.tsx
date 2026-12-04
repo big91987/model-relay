@@ -159,6 +159,48 @@ export async function speechAsyncEditor(c: ConsoleContextValue, alias: string): 
   });
 }
 
+// speechCloneEditor reads the per-model clone capability and candidate
+// declarations, then writes the switch, optional per-voice price and the
+// explicitly operator-verified candidates.
+export async function speechCloneEditor(c: ConsoleContextValue, alias: string): Promise<void> {
+  const current = await c.api.request(`models/${encodeURIComponent(alias)}/speech-clone`);
+  if (current.kind !== 'speech') {
+    c.notice('仅语音（speech）模型支持声音复刻配置');
+    return;
+  }
+  const candidates = (current.candidates ?? []).filter((row: any) => row.route_enabled);
+  c.edit({
+    title: `音色复刻配置 · ${alias}`,
+    fields: [
+      { name: 'enabled', label: '开启声音复刻', type: 'checkbox', value: current.enabled === true },
+      {
+        name: 'voice_price_micro_usd',
+        label: '每音色复刻单价（微美元，留空表示未配置，0 表示显式免费）',
+        type: 'text',
+        value: current.voice_price_micro_usd ?? '',
+        help: '只有厂商明确回执或此处配置了单价时才展示费用；两者都没有时显示未知/待确认。',
+      },
+      {
+        name: 'candidates',
+        label: '已用真实账号/合同核对支持复刻的候选',
+        multiple: true,
+        options: candidates.map((row: any) => ({ value: String(row.upstream_id), label: `${row.name || '上游'} #${row.upstream_id} · ${row.remote_model}` })),
+        value: (current.candidates ?? []).filter((row: any) => row.enabled).map((row: any) => String(row.upstream_id)),
+        help: '勾选是运营者的能力声明，不证明账号永久授权；创建只使用勾选候选，失败不切换上游。',
+      },
+    ],
+    submit: values => {
+      const raw = String(values.voice_price_micro_usd ?? '').trim();
+      return c.api.request(`models/${encodeURIComponent(alias)}/speech-clone`, 'PUT', {
+        enabled: values.enabled,
+        candidates: (values.candidates ?? []).map((value: string) => Number(value)),
+        expected_revision: current.revision,
+        voice_price_micro_usd: raw === '' ? null : Number(raw),
+      });
+    },
+  });
+}
+
 export async function grantEditor(c: ConsoleContextValue, alias: string): Promise<void> {
   const existing = await c.collection(`models/${encodeURIComponent(alias)}/tenant-grants`);
   c.edit({

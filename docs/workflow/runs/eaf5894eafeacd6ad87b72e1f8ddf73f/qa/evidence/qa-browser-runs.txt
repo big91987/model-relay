@@ -1,0 +1,31 @@
+# 独立 QA 项目浏览器运行（真实 Go 服务 + 受控测试上游；显式非真实供应商）
+# 工具：项目浏览器测试 run（本会话独立执行，非研发回执复用）
+# 候选源码：head 8225e73 / working_tree_sha256 aa5820c0...
+
+run scope=1280
+  BROWSER_CONSOLE_SETUP width=1280 schema=11 sqlite=custom serve=in-process-production-handler policy=controlled-loopback
+  suite console-editor-interruption passed
+  suite console-faults passed (issuance/rotation lost response, double-normal, double-sse)
+  suite speech-stream-timeline passed
+  suite console-theme passed
+  suite console-real-go-ui passed
+  BROWSER_CONSOLE width=1280 result=passed
+  关键断言（console.mjs 专属音色段）：创建 202 accepted -> ready；speech_clone_uploads=1、
+  speech_clone_creates=1、speech_clone_demos=1；试听回放不重复复刻；同一 voice_id 以
+  stream=false 合成另一段文本且请求标识不同；删除 1 次；截图 test-results/speech-clone-1280.png
+  （归档为 qa-speech-clone-1280.png；运行窗口 06:05:11–06:06:49Z）
+
+run scope=390
+  BROWSER_CONSOLE_SETUP width=390 schema=11 sqlite=custom serve=in-process-production-handler policy=controlled-loopback
+  suite console-editor-interruption passed
+  suite console-faults passed
+  suite speech-stream-timeline passed
+  suite console-theme passed
+  suite console-real-go-ui passed
+  BROWSER_CONSOLE width=390 result=passed
+  关键断言：同 1280 旅程；390px 创建记录位于 [role=region][aria-label=专属音色创建记录]
+  横向滚动容器；截图 test-results/speech-clone-390.png（归档 qa-speech-clone-390.png；
+  运行窗口 06:06:57–06:08:36Z）
+
+说明：两次运行均 exit 0；页面内不显示样音本体/文件名、厂商试听 URL、凭据或本机路径。
+截图只含产品状态、voice_id、费用与记录行。

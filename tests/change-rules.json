@@ -240,6 +240,26 @@
         "report_name": "real-speech-async.md",
         "default_path": "test-results/private/minimax-tts-async.env"
       }
+    },
+    "real-speech-clone-private": {
+      "commands": [
+        [
+          "go",
+          "test",
+          "-count=1",
+          "-v",
+          "./tests/realprovider",
+          "-run",
+          "TestRealProviderSpeechClonePrivateReference"
+        ]
+      ],
+      "budget_ms": 1200000,
+      "post": {
+        "requires_env": "REALPROVIDER_SPEECH_CLONE_ENV_FILE",
+        "report_env": "REALPROVIDER_SPEECH_CLONE_REPORT",
+        "report_name": "real-speech-clone.md",
+        "default_path": "test-results/private/minimax-tts-clone.env"
+      }
     }
   },
   "rules": [
