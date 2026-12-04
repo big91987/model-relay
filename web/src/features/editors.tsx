@@ -132,6 +132,33 @@ export async function modelEditor(c: ConsoleContextValue, model?: any): Promise<
   });
 }
 
+// speechAsyncEditor reads the current per-model capability row, then writes the
+// explicit switch and counted limit. Revision conflicts are surfaced by the
+// shared editor error path.
+export async function speechAsyncEditor(c: ConsoleContextValue, alias: string): Promise<void> {
+  const current = await c.api.request(`models/${encodeURIComponent(alias)}/speech-async`);
+  c.edit({
+    title: `长文本配音配置 · ${alias}`,
+    fields: [
+      { name: 'enabled', label: '开启后台长文本配音', type: 'checkbox', value: current.enabled === true },
+      {
+        name: 'character_limit',
+        label: '计数字符上限（汉字计 2，其他计 1）',
+        type: 'number',
+        min: 1,
+        max: 1000000,
+        value: current.character_limit ?? 100000,
+        help: '开启时必须显式设置；超限提交由服务端拒绝，不会截断。公开的 100000 只是表单初值，以当前账号/模型的正式限制与回执为准。',
+      },
+    ],
+    submit: values => {
+      const body: Record<string, any> = { enabled: values.enabled, expected_revision: current.revision };
+      if (values.enabled) body.character_limit = Number(values.character_limit);
+      return c.api.request(`models/${encodeURIComponent(alias)}/speech-async`, 'PUT', body);
+    },
+  });
+}
+
 export async function grantEditor(c: ConsoleContextValue, alias: string): Promise<void> {
   const existing = await c.collection(`models/${encodeURIComponent(alias)}/tenant-grants`);
   c.edit({
@@ -412,10 +439,12 @@ export async function requestDetail(c: ConsoleContextValue, id: string): Promise
 function RequestSummary({ value, onRecords }: { value: any; onRecords: () => void }) {
   const c = useConsole();
   const speech = value.usage_unit === 'characters';
+  // The ledger row carries the capability-owned audio path (sync vs background).
+  const audioPath = value.audio_path ?? `speech/syntheses/${encodeURIComponent(value.id)}/audio`;
   const [downloadName, setDownloadName] = useState('');
   const download = async () => {
     try {
-      const blob = await c.api.download(c.scoped(`speech/syntheses/${encodeURIComponent(value.id)}/audio?download=1`));
+      const blob = await c.api.download(c.scoped(`${audioPath}?download=1`));
       const address = URL.createObjectURL(blob);
       const anchor = document.createElement('a');
       anchor.href = address;
@@ -435,7 +464,7 @@ function RequestSummary({ value, onRecords }: { value: any; onRecords: () => voi
           {value.audio_state === 'ready' ? (
             <>
               {/* 同源相对路径、会话 Cookie 鉴权；试听与下载读取同一 BLOB。 */}
-              <audio controls preload="none" src={c.api.url(c.scoped(`speech/syntheses/${encodeURIComponent(value.id)}/audio`))} data-speech-detail-audio />
+              <audio controls preload="none" src={c.api.url(c.scoped(audioPath))} data-speech-detail-audio />
               <button type="button" onClick={() => void download()}>下载 MP3</button>
               {downloadName ? <small>{`已下载 ${downloadName}`}</small> : null}
             </>

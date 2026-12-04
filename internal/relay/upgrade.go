@@ -121,6 +121,11 @@ func validateStorage(db *sql.DB, version int) error {
 			return err
 		}
 	}
+	if version >= speechAsyncSchemaLevel {
+		if err := validateSpeechAsyncSchema(transaction); err != nil {
+			return err
+		}
+	}
 	if version >= 2 {
 		if err := routingExtension(transaction, false); err != nil {
 			return err
@@ -336,6 +341,16 @@ func upgradeToAt(location Location, output string, target int) (UpgradeResult, e
 			return UpgradeResult{}, err
 		}
 		if err := validateVideoProviderSchema(transaction); err != nil {
+			return UpgradeResult{}, err
+		}
+	}
+	if target >= speechAsyncSchemaLevel && from < speechAsyncSchemaLevel {
+		// One transactional CREATE TABLE/INDEX step behind the pre-upgrade
+		// backup; a failure rolls back and retains the source (AC-9.1).
+		if err := applySpeechAsyncSchema(transaction); err != nil {
+			return UpgradeResult{}, fmt.Errorf("speech async schema migration failed; source retained: %w", err)
+		}
+		if _, err := transaction.Exec("UPDATE meta SET version=?", speechAsyncSchemaLevel); err != nil {
 			return UpgradeResult{}, err
 		}
 	}

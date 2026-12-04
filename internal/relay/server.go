@@ -29,6 +29,9 @@ type Config struct {
 	// controlled verification harness sets it, production serve keeps the
 	// official-recommendation default.
 	VideoPollInterval time.Duration
+	// SpeechAsyncPollInterval overrides the background speech poll cadence.
+	// Zero means the product default (ten seconds); only tests inject it.
+	SpeechAsyncPollInterval time.Duration
 	// SpeechRetention is how long a generated audio BLOB is kept. Zero means
 	// the 24-hour product default; serve injects --speech-retention.
 	SpeechRetention time.Duration
@@ -112,7 +115,7 @@ func New(store *Store, config Config) *Server {
 		config.SpeechStreamTTL = speechStreamInputTTL
 	}
 	transport := &http.Transport{Proxy: nil, DialContext: config.Policy.Dial, DisableKeepAlives: true, ForceAttemptHTTP2: false, TLSHandshakeTimeout: 5 * time.Second, ResponseHeaderTimeout: config.HeaderTimeout}
-	return &Server{Store: store, Config: config, latency: make(map[string]*latencyPool), sessions: make(map[string]session), routing: make(map[string]*routeRuntime), health: make(map[string]*routeHealth), checking: make(map[int64]bool), passwordSlots: make(chan struct{}, 2), client: &http.Client{Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}, videoPolls: videoPollWorker{interval: config.VideoPollInterval}, speech: speechRuntime{retention: speechRetentionWorker{interval: config.SpeechCleanupInterval}, streams: speechStreamRuntime{ttl: config.SpeechStreamTTL, cleanup: speechStreamCleanupWorker{interval: config.SpeechStreamInterval}}}}
+	return &Server{Store: store, Config: config, latency: make(map[string]*latencyPool), sessions: make(map[string]session), routing: make(map[string]*routeRuntime), health: make(map[string]*routeHealth), checking: make(map[int64]bool), passwordSlots: make(chan struct{}, 2), client: &http.Client{Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}, videoPolls: videoPollWorker{interval: config.VideoPollInterval}, speech: speechRuntime{retention: speechRetentionWorker{interval: config.SpeechCleanupInterval}, streams: speechStreamRuntime{ttl: config.SpeechStreamTTL, cleanup: speechStreamCleanupWorker{interval: config.SpeechStreamInterval}}, asyncPolls: speechAsyncPollWorker{interval: config.SpeechAsyncPollInterval}}}
 }
 func reply(writer http.ResponseWriter, status int, value any) {
 	writer.Header().Set("Content-Type", "application/json")
@@ -127,13 +130,21 @@ func (server *Server) storageFailure() {
 	log.Print("storage_write_failed")
 }
 func jsonInput(writer http.ResponseWriter, request *http.Request, target any) error {
+	return jsonInputLimit(writer, request, target, 64*1024, 10*time.Second)
+}
+
+// jsonInputLimit is the shared bounded JSON reader. The default entry keeps the
+// untouched 64 KiB / 10 s contract; the long-text speech entry passes its own
+// larger envelope and read deadline. Oversize input is a read error, never a
+// silent truncation.
+func jsonInputLimit(writer http.ResponseWriter, request *http.Request, target any, maxBytes int64, readDeadline time.Duration) error {
 	kind, _, err := mime.ParseMediaType(request.Header.Get("Content-Type"))
 	if err != nil || kind != "application/json" {
 		return errors.New("JSON required")
 	}
-	_ = http.NewResponseController(writer).SetReadDeadline(time.Now().Add(10 * time.Second))
+	_ = http.NewResponseController(writer).SetReadDeadline(time.Now().Add(readDeadline))
 	defer http.NewResponseController(writer).SetReadDeadline(time.Time{})
-	data, err := io.ReadAll(http.MaxBytesReader(writer, request.Body, 64*1024))
+	data, err := io.ReadAll(http.MaxBytesReader(writer, request.Body, maxBytes))
 	if err != nil {
 		return err
 	}

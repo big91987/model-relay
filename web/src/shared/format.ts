@@ -6,6 +6,17 @@ export function characterCount(value: string): number {
   return Array.from(value).length;
 }
 
+// speechCountedCharacters mirrors the server's background-speech measure:
+// after trimming, each Han code point counts 2 and every other code point
+// counts 1. It is presentation only; the server re-counts and rejects an
+// over-limit submission without truncating it.
+const HAN = /\p{Script=Han}/u;
+export function speechCountedCharacters(value: string): number {
+  let count = 0;
+  for (const character of Array.from(value.trim())) count += HAN.test(character) ? 2 : 1;
+  return count;
+}
+
 export function list(value: any): any[] {
   if (Array.isArray(value)) return value;
   if (value && Array.isArray(value.items)) return value.items;
@@ -62,6 +73,9 @@ const calls: Record<string, string> = {
   canceled: '已取消',
   stopped: '已停止',
   process_interrupted: '进程中断',
+  accepted: '后台合成中',
+  submit_unknown: '提交结果未知',
+  result_unavailable: '结果无法取回',
 };
 const checks: Record<string, string> = { checking: '核验中', success: '核验通过', failed: '核验失败', canceled: '已取消', unknown: '未知' };
 const invitations: Record<string, string> = { pending: '待接受', accepted: '已接受', revoked: '已撤销', expired: '已过期' };

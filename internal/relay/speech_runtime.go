@@ -14,9 +14,10 @@ import (
 // state_ownership). Each part keeps its own internal synchronisation; no caller
 // reaches into another capability's state.
 type speechRuntime struct {
-	retention speechRetentionWorker
-	streams   speechStreamRuntime
-	voices    speechVoiceCache
+	retention  speechRetentionWorker
+	streams    speechStreamRuntime
+	voices     speechVoiceCache
+	asyncPolls speechAsyncPollWorker
 }
 
 // speechStreamInput is one accepted-but-not-yet-fetched generation. The text

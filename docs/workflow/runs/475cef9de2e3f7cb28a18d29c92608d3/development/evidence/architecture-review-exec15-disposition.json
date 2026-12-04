@@ -1,0 +1,298 @@
+{
+  "mode": "incremental",
+  "base_snapshot": "7d1f10008c965a653989bb51fb864334bb175e9e7f81157713cc07dc9370e6d8",
+  "candidate_snapshot": "c282b3cfef75ec948879bacf042b1aa01ce2bb76aa1c7c5829e403d8ad215a91",
+  "changed_paths": [
+    "cmd/model-relay/main.go",
+    "docs/engineering/console-architecture.md",
+    "docs/engineering/sqlite-lifecycle.md",
+    "internal/relay/backup.go",
+    "internal/relay/console_api.go",
+    "internal/relay/server.go",
+    "internal/relay/speech_api.go",
+    "internal/relay/speech_async_api.go",
+    "internal/relay/speech_async_lifecycle.go",
+    "internal/relay/speech_async_policy.go",
+    "internal/relay/speech_async_provider.go",
+    "internal/relay/speech_async_schema.go",
+    "internal/relay/speech_async_store.go",
+    "internal/relay/speech_async_worker.go",
+    "internal/relay/speech_runtime.go",
+    "internal/relay/speech_store.go",
+    "internal/relay/speech_worker.go",
+    "internal/relay/store.go",
+    "internal/relay/upgrade.go",
+    "web/src/features/editors.tsx",
+    "web/src/features/models.tsx",
+    "web/src/features/speech-async.tsx",
+    "web/src/features/speech.tsx",
+    "web/src/shared/error-codes.ts",
+    "web/src/shared/format.ts"
+  ],
+  "model_called": true,
+  "static_regressions": 0,
+  "findings": [
+    {
+      "kind": "model",
+      "disposition": "new_or_extended",
+      "finding": {
+        "check": "state_ownership",
+        "change_ids": [
+          "C32",
+          "C37"
+        ],
+        "disposition": "new_or_extended",
+        "reason": "Main built the catalog response purely from the models/prices projection owned by the catalog path. The candidate's catalog handler now issues a per-model read of speech_async_profiles (speechAsyncProfileFor via console/catalog transaction) to compute async_speech_enabled/limit, so the catalog transport path absorbs ownership of the async-capability state lookup rather than consuming a capability-owned projection. This couples catalog rendering to the async-capability storage table and duplicates the enable/limit interpretation that admission (C1324-C1330) and the config endpoint (C1067-C1089) already own. The rule 'offered only when enabled and limit stored' is now re-encoded in the catalog assembly instead of being read from a single capability owner.",
+        "evidence": [
+          {
+            "path": "internal/relay/console_api.go",
+            "line": "+\t\t// Background long-text speech is offered only when the per-model switch"
+          },
+          {
+            "path": "internal/relay/console_api.go",
+            "line": "+\t\t\tprofile, found, profileErr := speechAsyncProfileFor(transaction, alias)"
+          }
+        ]
+      }
+    },
+    {
+      "kind": "model",
+      "disposition": "new_or_extended",
+      "finding": {
+        "check": "business_rule_ownership",
+        "change_ids": [
+          "C2330",
+          "C2339",
+          "C2340"
+        ],
+        "disposition": "new_or_extended",
+        "reason": "Main's reconcileSpeechSynthesis determined the allowed set of request states for operator reconciliation inline. The candidate adds speechAsyncTaskExists to pick between two allowed-state sets based on whether an async task row exists, embedding the async capability's 'which terminal states are reconcilable' rule inside the sync reconciliation use case. That reconciliation-eligibility rule belongs to the async capability (which otherwise keeps its state vocabulary in speech_async_policy.go / speech_async_store.go per C1787). The result is that the sync reconciliation flow now reaches into the async task table to decide a rule for a different capability, splitting ownership of the async terminal-state policy across speech_store.go and the async module.",
+        "evidence": [
+          {
+            "path": "internal/relay/speech_store.go",
+            "line": "+\tasync, err := speechAsyncTaskExists(transaction, requestID)"
+          },
+          {
+            "path": "internal/relay/speech_store.go",
+            "line": "+\tif async {"
+          },
+          {
+            "path": "internal/relay/speech_store.go",
+            "line": "+\t\tallowed = state == \"success\" || state == \"upstream_failed\" || state == \"submit_unknown\" || state == \"result_unavailable\""
+          }
+        ]
+      }
+    },
+    {
+      "kind": "model",
+      "disposition": "new_or_extended",
+      "finding": {
+        "check": "gateway_upstream_separation",
+        "change_ids": [
+          "C894",
+          "C898",
+          "C900"
+        ],
+        "disposition": "new_or_extended",
+        "reason": "The new Retrieve adapter compares the provider-returned download URL's host against provider.baseURL and admits an HTTP link when it points back at the configured upstream host ('loopback' escape). This makes the upstream wire adapter own an outbound-policy decision (which scheme/authority a supplier download may use) inside the HTTP call implementation, instead of deferring to the configured Policy.Dial outbound seam that server.go establishes for transport. This is a new policy responsibility absorbed by the protocol adapter that main did not have; the adapter now partially decides reachability policy rather than only speaking the provider protocol.",
+        "evidence": [
+          {
+            "path": "internal/relay/speech_async_provider.go",
+            "line": "+\t// Supplier links must be HTTPS. The one exception is a link that points"
+          },
+          {
+            "path": "internal/relay/speech_async_provider.go",
+            "line": "+\tbase, _ := url.Parse(provider.baseURL)"
+          },
+          {
+            "path": "internal/relay/speech_async_provider.go",
+            "line": "+\tif parsed.Scheme != \"https\" && !loopback {"
+          }
+        ]
+      }
+    }
+  ],
+  "model_batch_count": 1,
+  "model_batches": [
+    {
+      "paths": [
+        "cmd/model-relay/main.go",
+        "docs/engineering/console-architecture.md",
+        "docs/engineering/sqlite-lifecycle.md",
+        "internal/relay/backup.go",
+        "internal/relay/console_api.go",
+        "internal/relay/server.go",
+        "internal/relay/speech_api.go",
+        "internal/relay/speech_async_api.go",
+        "internal/relay/speech_async_lifecycle.go",
+        "internal/relay/speech_async_policy.go",
+        "internal/relay/speech_async_provider.go",
+        "internal/relay/speech_async_schema.go",
+        "internal/relay/speech_async_store.go",
+        "internal/relay/speech_async_worker.go",
+        "internal/relay/speech_runtime.go",
+        "internal/relay/speech_store.go",
+        "internal/relay/speech_worker.go",
+        "internal/relay/store.go",
+        "internal/relay/upgrade.go",
+        "web/src/features/editors.tsx",
+        "web/src/features/models.tsx",
+        "web/src/features/speech-async.tsx",
+        "web/src/features/speech.tsx",
+        "web/src/shared/error-codes.ts",
+        "web/src/shared/format.ts"
+      ],
+      "status": "complete",
+      "response": {
+        "reviewed_paths": [
+          "cmd/model-relay/main.go",
+          "docs/engineering/console-architecture.md",
+          "docs/engineering/sqlite-lifecycle.md",
+          "internal/relay/backup.go",
+          "internal/relay/console_api.go",
+          "internal/relay/server.go",
+          "internal/relay/speech_api.go",
+          "internal/relay/speech_async_api.go",
+          "internal/relay/speech_async_lifecycle.go",
+          "internal/relay/speech_async_policy.go",
+          "internal/relay/speech_async_provider.go",
+          "internal/relay/speech_async_schema.go",
+          "internal/relay/speech_async_store.go",
+          "internal/relay/speech_async_worker.go",
+          "internal/relay/speech_runtime.go",
+          "internal/relay/speech_store.go",
+          "internal/relay/speech_worker.go",
+          "internal/relay/store.go",
+          "internal/relay/upgrade.go",
+          "web/src/features/editors.tsx",
+          "web/src/features/models.tsx",
+          "web/src/features/speech-async.tsx",
+          "web/src/features/speech.tsx",
+          "web/src/shared/error-codes.ts",
+          "web/src/shared/format.ts"
+        ],
+        "blockers": [],
+        "findings": [
+          {
+            "check": "state_ownership",
+            "change_ids": [
+              "C32",
+              "C37"
+            ],
+            "disposition": "new_or_extended",
+            "reason": "Main built the catalog response purely from the models/prices projection owned by the catalog path. The candidate's catalog handler now issues a per-model read of speech_async_profiles (speechAsyncProfileFor via console/catalog transaction) to compute async_speech_enabled/limit, so the catalog transport path absorbs ownership of the async-capability state lookup rather than consuming a capability-owned projection. This couples catalog rendering to the async-capability storage table and duplicates the enable/limit interpretation that admission (C1324-C1330) and the config endpoint (C1067-C1089) already own. The rule 'offered only when enabled and limit stored' is now re-encoded in the catalog assembly instead of being read from a single capability owner."
+          },
+          {
+            "check": "business_rule_ownership",
+            "change_ids": [
+              "C2330",
+              "C2339",
+              "C2340"
+            ],
+            "disposition": "new_or_extended",
+            "reason": "Main's reconcileSpeechSynthesis determined the allowed set of request states for operator reconciliation inline. The candidate adds speechAsyncTaskExists to pick between two allowed-state sets based on whether an async task row exists, embedding the async capability's 'which terminal states are reconcilable' rule inside the sync reconciliation use case. That reconciliation-eligibility rule belongs to the async capability (which otherwise keeps its state vocabulary in speech_async_policy.go / speech_async_store.go per C1787). The result is that the sync reconciliation flow now reaches into the async task table to decide a rule for a different capability, splitting ownership of the async terminal-state policy across speech_store.go and the async module."
+          },
+          {
+            "check": "gateway_upstream_separation",
+            "change_ids": [
+              "C894",
+              "C898",
+              "C900"
+            ],
+            "disposition": "new_or_extended",
+            "reason": "The new Retrieve adapter compares the provider-returned download URL's host against provider.baseURL and admits an HTTP link when it points back at the configured upstream host ('loopback' escape). This makes the upstream wire adapter own an outbound-policy decision (which scheme/authority a supplier download may use) inside the HTTP call implementation, instead of deferring to the configured Policy.Dial outbound seam that server.go establishes for transport. This is a new policy responsibility absorbed by the protocol adapter that main did not have; the adapter now partially decides reachability policy rather than only speaking the provider protocol."
+          }
+        ],
+        "reviewer": {
+          "model": "deepseek-flash",
+          "usage": {
+            "prompt_tokens": 69571,
+            "completion_tokens": 774,
+            "total_tokens": 70345,
+            "prompt_tokens_details": {
+              "cached_tokens": 256
+            },
+            "prompt_cache_hit_tokens": 256,
+            "prompt_cache_miss_tokens": 69315
+          },
+          "duration_seconds": 6.173
+        }
+      }
+    }
+  ],
+  "model_response": {
+    "reviewed_paths": [
+      "cmd/model-relay/main.go",
+      "docs/engineering/console-architecture.md",
+      "docs/engineering/sqlite-lifecycle.md",
+      "internal/relay/backup.go",
+      "internal/relay/console_api.go",
+      "internal/relay/server.go",
+      "internal/relay/speech_api.go",
+      "internal/relay/speech_async_api.go",
+      "internal/relay/speech_async_lifecycle.go",
+      "internal/relay/speech_async_policy.go",
+      "internal/relay/speech_async_provider.go",
+      "internal/relay/speech_async_schema.go",
+      "internal/relay/speech_async_store.go",
+      "internal/relay/speech_async_worker.go",
+      "internal/relay/speech_runtime.go",
+      "internal/relay/speech_store.go",
+      "internal/relay/speech_worker.go",
+      "internal/relay/store.go",
+      "internal/relay/upgrade.go",
+      "web/src/features/editors.tsx",
+      "web/src/features/models.tsx",
+      "web/src/features/speech-async.tsx",
+      "web/src/features/speech.tsx",
+      "web/src/shared/error-codes.ts",
+      "web/src/shared/format.ts"
+    ],
+    "blockers": [],
+    "findings": [
+      {
+        "check": "state_ownership",
+        "change_ids": [
+          "C32",
+          "C37"
+        ],
+        "disposition": "new_or_extended",
+        "reason": "Main built the catalog response purely from the models/prices projection owned by the catalog path. The candidate's catalog handler now issues a per-model read of speech_async_profiles (speechAsyncProfileFor via console/catalog transaction) to compute async_speech_enabled/limit, so the catalog transport path absorbs ownership of the async-capability state lookup rather than consuming a capability-owned projection. This couples catalog rendering to the async-capability storage table and duplicates the enable/limit interpretation that admission (C1324-C1330) and the config endpoint (C1067-C1089) already own. The rule 'offered only when enabled and limit stored' is now re-encoded in the catalog assembly instead of being read from a single capability owner."
+      },
+      {
+        "check": "business_rule_ownership",
+        "change_ids": [
+          "C2330",
+          "C2339",
+          "C2340"
+        ],
+        "disposition": "new_or_extended",
+        "reason": "Main's reconcileSpeechSynthesis determined the allowed set of request states for operator reconciliation inline. The candidate adds speechAsyncTaskExists to pick between two allowed-state sets based on whether an async task row exists, embedding the async capability's 'which terminal states are reconcilable' rule inside the sync reconciliation use case. That reconciliation-eligibility rule belongs to the async capability (which otherwise keeps its state vocabulary in speech_async_policy.go / speech_async_store.go per C1787). The result is that the sync reconciliation flow now reaches into the async task table to decide a rule for a different capability, splitting ownership of the async terminal-state policy across speech_store.go and the async module."
+      },
+      {
+        "check": "gateway_upstream_separation",
+        "change_ids": [
+          "C894",
+          "C898",
+          "C900"
+        ],
+        "disposition": "new_or_extended",
+        "reason": "The new Retrieve adapter compares the provider-returned download URL's host against provider.baseURL and admits an HTTP link when it points back at the configured upstream host ('loopback' escape). This makes the upstream wire adapter own an outbound-policy decision (which scheme/authority a supplier download may use) inside the HTTP call implementation, instead of deferring to the configured Policy.Dial outbound seam that server.go establishes for transport. This is a new policy responsibility absorbed by the protocol adapter that main did not have; the adapter now partially decides reachability policy rather than only speaking the provider protocol."
+      }
+    ],
+    "reviewer": {
+      "model": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 69571,
+        "completion_tokens": 774,
+        "total_tokens": 70345,
+        "prompt_tokens_details": {
+          "cached_tokens": 256
+        },
+        "prompt_cache_hit_tokens": 256,
+        "prompt_cache_miss_tokens": 69315
+      },
+      "duration_seconds": 6.173
+    }
+  }
+}

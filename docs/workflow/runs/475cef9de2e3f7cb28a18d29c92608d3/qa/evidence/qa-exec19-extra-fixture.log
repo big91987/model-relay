@@ -1,0 +1,23 @@
+=== RUN   TestQASpeechAsyncFeeAndReconciliationProjection
+    qa_exec19_fee_test.go:40: QA_FEE request=oNjbwzCvjY23zMvA0WqC4w detail_fee=7 ledger_fee=7 confirmed=7 usage=7
+    qa_exec19_fee_test.go:67: QA_RECONCILED request=_EllIAfykH6zm634FpQA9w confirmed=42 usage=42 fee=42 reason=speech_async_reconciliation
+--- PASS: TestQASpeechAsyncFeeAndReconciliationProjection (2.71s)
+=== RUN   TestQASpeechAsyncAudioSurvivesRestartWithinRetention
+    qa_exec19_restart_audio_test.go:50: QA_RESTART_AUDIO request=5_wfVL--KFsWpoN4Jl77Qg status=200 content_type=audio/mpeg bytes=37
+--- PASS: TestQASpeechAsyncAudioSurvivesRestartWithinRetention (4.08s)
+=== RUN   TestQASpeechAsyncRetentionCleanupClearsBlobKeepsLedger
+    qa_exec19_retention_test.go:55: QA_RETENTION request=ifHiPH0xsYN84ZPXmUoLZw state=succeeded usage=5 charges=1 audio_http=410 code=speech_audio_expired
+--- PASS: TestQASpeechAsyncRetentionCleanupClearsBlobKeepsLedger (2.75s)
+=== RUN   TestQASpeechAsyncLedgerConfirmedCharacters
+    qa_speech_async_extra_test.go:38: QA_LEDGER_LIST_KEYS [items page page_size total]
+    qa_speech_async_extra_test.go:46: QA_LEDGER_LIST_ROW_KEYS [character_limit duration_ms fee_reserved id key_id speech_params audio_path audio_state confirmed_output_tokens cost_micro_usd pending period provider_code provider_state confirmed_characters confirmed_input_tokens fee_micro_usd text_characters total_tokens usage_unit voice_id token_usage_applies prompt_tokens retained_until voice_name time alias completion_tokens error_code state legacy_pending usage_characters tenant_id]
+    qa_speech_async_extra_test.go:50: QA_LEDGER detail_usage=7 detail_confirmed=7 ledger_usage=7 ledger_confirmed=7 list_confirmed=7
+--- PASS: TestQASpeechAsyncLedgerConfirmedCharacters (2.78s)
+=== RUN   TestQASpeechAsyncRestartQueuedContinues
+    qa_speech_async_extra_test.go:107: QA_RESTART state=succeeded provider_task_id=remote-task-1 submit=1 query=2 retrieve=1 download=1
+--- PASS: TestQASpeechAsyncRestartQueuedContinues (2.78s)
+=== RUN   TestQASpeechAsyncRejectedThenNewOperationSucceeds
+    qa_speech_async_extra_test.go:143: QA_RETRY failed=XF3_7KigMBVZm6rH1Sj09g new=QsSQW72P4OKgtetZA9_qIA submit_hits=2
+--- PASS: TestQASpeechAsyncRejectedThenNewOperationSucceeds (2.78s)
+PASS
+ok  	model-relay/internal/relay	19.486s

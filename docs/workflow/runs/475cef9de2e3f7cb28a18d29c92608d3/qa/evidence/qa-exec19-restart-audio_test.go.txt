@@ -1,0 +1,54 @@
+package relay
+
+// Independent QA addition for this acceptance round (not part of the
+// candidate). AC-6 requires that an unexpired product-owned audio copy is
+// still readable after a real store reopen inside the retention window.
+
+import (
+	"bytes"
+	"net/http/httptest"
+	"testing"
+)
+
+func TestQASpeechAsyncAudioSurvivesRestartWithinRetention(t *testing.T) {
+	fixture := newSpeechFixtureIn(t)
+	upstream := newSpeechAsyncUpstream()
+	fixture.server.client.Transport = upstream
+	async := &speechAsyncFixture{speechFixture: fixture, upstream: upstream}
+	if status, body := fixture.admin.call("PUT", "models/voice/speech-async", map[string]any{"enabled": true, "character_limit": 1000, "expected_revision": 0}, "qa-restart-audio-profile"); status != 200 {
+		t.Fatalf("profile: %d %v", status, body)
+	}
+	upstream.pushQuery(200, `{"base_resp":{"status_code":0},"status":"Success","file_id":"file-qa-restart","extra_info":{"usage_characters":6}}`)
+	status, submitted := async.submit("qa-restart-audio-op", "hello")
+	if status != 200 {
+		t.Fatalf("submit: %d %v", status, submitted)
+	}
+	requestID := submitted["request_id"].(string)
+	async.tick()
+	before := async.audioRequest(fixture.admin.cookie, requestID, "")
+	if before.Code != 200 || !bytes.Equal(before.Body.Bytes(), upstream.downloadBody) {
+		t.Fatalf("audio before restart: %d", before.Code)
+	}
+	expected := append([]byte(nil), upstream.downloadBody...)
+
+	fixture.server.Store.Close()
+	store, err := Open(fixture.directory, fixture.keyFile)
+	if err != nil {
+		t.Fatalf("reopen: %v", err)
+	}
+	defer store.Close()
+	server := New(store, Config{Authority: "127.0.0.1:5544", Clock: fixture.now})
+	client := &consoleClient{test: t, server: server}
+	if status, _ := client.call("POST", "login", map[string]string{"account": "admin", "password": fixture.password}, ""); status != 200 {
+		t.Fatalf("login after restart: %d", status)
+	}
+	request := httptest.NewRequest("GET", "http://127.0.0.1:5544/admin/api/speech/async-syntheses/"+requestID+"/audio?tenant="+fixture.tenant, nil)
+	request.Header.Set("Origin", "http://127.0.0.1:5544")
+	request.AddCookie(client.cookie)
+	writer := httptest.NewRecorder()
+	server.ServeHTTP(writer, request)
+	t.Logf("QA_RESTART_AUDIO request=%s status=%d content_type=%s bytes=%d", requestID, writer.Code, writer.Header().Get("Content-Type"), writer.Body.Len())
+	if writer.Code != 200 || writer.Header().Get("Content-Type") != "audio/mpeg" || !bytes.Equal(writer.Body.Bytes(), expected) {
+		t.Fatalf("audio after restart: %d %q", writer.Code, writer.Header().Get("Content-Type"))
+	}
+}

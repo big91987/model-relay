@@ -1,0 +1,16 @@
+# Fixed regression receipt <workspace>/test-results/verification/20261204T003657Z-2719500885 (extracted key lines, candidate tree unchanged)
+CHANGE_SELECTION {"status":"ok","groups":[{"id":"full-quick","reason":"rule cmd-entry via cmd/model-relay/deployment_test.go (+3 more trigger paths)","commands":[["make","verify-quick-gates"]],"needs_node_deps":true,"budget_ms":1500000},{"id":"go-tests-browser","reason":"rule browser-harness-go via tests/browser/console.go (+3 more trigger paths)","commands":[["go","test","-race","-count=1","./tests/browser"]],"budget_ms":300000},{"id":"go-tests-realprovider","reason":"rule realprovider-harness via tests/realprovider/realprovider_test.go","commands":[["go","test","-race","-count=1","./tests/realprovider"]],"budget_ms":600000},{"id":"go-relay","reason":"rule relay-go-shared via internal/relay/console_api.go (+24 more trigger paths)","commands":[["go","test","-race","-count=1","-v","-timeout=0","./internal/relay","-parallel=4"]],"uncapped":true,"budget_ms":0}],"outside_rules":[],"widenings":[{"to":"full-quick","reason":"full quick gate already runs: go-tests-verify, node-frontend, node-react-components, browser-console-quick"}],"test_group_count":4}
+COMMAND_START stage=full-quick: make verify-quick-gates started_utc=2026-12-04T00:37:13.077065Z budget_ms=1499999
+COMMAND_END stage=full-quick: make verify-quick-gates exit=0 cancelled=false execute_ms=411040 group_check_ms=0
+COMMAND_START stage=go-tests-browser: go test -race -count=1 ./tests/browser started_utc=2026-12-04T00:44:04.121564Z budget_ms=299999
+COMMAND_END stage=go-tests-browser: go test -race -count=1 ./tests/browser exit=0 cancelled=false execute_ms=19775 group_check_ms=0
+COMMAND_START stage=go-tests-realprovider: go test -race -count=1 ./tests/realprovider started_utc=2026-12-04T00:44:23.897426Z budget_ms=599999
+COMMAND_END stage=go-tests-realprovider: go test -race -count=1 ./tests/realprovider exit=0 cancelled=false execute_ms=3595 group_check_ms=0
+COMMAND_START stage=go-relay: go test -race -count=1 -v -timeout=0 ./internal/relay -parallel=4 started_utc=2026-12-04T00:44:27.493126Z budget_ms=0 uncapped=true
+COMMAND_END stage=go-relay: go test -race -count=1 -v -timeout=0 ./internal/relay -parallel=4 exit=0 cancelled=false execute_ms=809599 group_check_ms=0
+REAL_SEEDANCE status=not_run reason=private_config_absent group=real-seedance-private
+REAL_SPEECH_ASYNC status=not_run reason=private_config_absent group=real-speech-async-private
+REAL_SPEECH status=not_run reason=private_config_absent group=real-speech-private
+REAL_SPEECH_STREAM status=not_run reason=private_config_absent group=real-speech-stream-private
+GATE_END exit=0 cancelled=false failed_commands=0 finished_utc=2026-12-04T00:57:57.120942Z
+CLEAN_END gate_exit=0 source_unchanged=true NODE_PATH=unset

@@ -3,70 +3,138 @@
   "groups": {
     "core": {
       "commands": [
-        ["make", "format-check"],
-        ["make", "vet"],
-        ["make", "build"]
+        [
+          "make",
+          "format-check"
+        ],
+        [
+          "make",
+          "vet"
+        ],
+        [
+          "make",
+          "build"
+        ]
       ],
       "budget_ms": 300000
     },
     "go-relay": {
       "commands": [
-        ["go", "test", "-race", "-count=1", "-v", "-timeout=0", "./internal/relay", "-parallel=4"]
+        [
+          "go",
+          "test",
+          "-race",
+          "-count=1",
+          "-v",
+          "-timeout=0",
+          "./internal/relay",
+          "-parallel=4"
+        ]
       ],
       "uncapped": true,
       "budget_ms": 0
     },
     "go-relay-backup": {
-      "commands": [["make", "verify-relay-module", "MODULE=backup"]],
+      "commands": [
+        [
+          "make",
+          "verify-relay-module",
+          "MODULE=backup"
+        ]
+      ],
       "uncapped": true,
       "budget_ms": 0
     },
     "go-relay-model-import": {
-      "commands": [["make", "verify-relay-module", "MODULE=model-import"]],
+      "commands": [
+        [
+          "make",
+          "verify-relay-module",
+          "MODULE=model-import"
+        ]
+      ],
       "uncapped": true,
       "budget_ms": 0
     },
     "go-relay-reports": {
-      "commands": [["make", "verify-relay-module", "MODULE=reports"]],
+      "commands": [
+        [
+          "make",
+          "verify-relay-module",
+          "MODULE=reports"
+        ]
+      ],
       "uncapped": true,
       "budget_ms": 0
     },
     "go-tests-verify": {
       "commands": [
-        ["go", "test", "-race", "-count=1", "./tests/verify"]
+        [
+          "go",
+          "test",
+          "-race",
+          "-count=1",
+          "./tests/verify"
+        ]
       ],
       "budget_ms": 600000
     },
     "go-tests-browser": {
       "commands": [
-        ["go", "test", "-race", "-count=1", "./tests/browser"]
+        [
+          "go",
+          "test",
+          "-race",
+          "-count=1",
+          "./tests/browser"
+        ]
       ],
       "budget_ms": 300000
     },
     "node-frontend": {
       "commands": [
-        ["node", "--test", "tests/browser/*.test.mjs"]
+        [
+          "node",
+          "--test",
+          "tests/browser/*.test.mjs"
+        ]
       ],
       "needs_node_deps": true,
       "budget_ms": 600000
     },
     "browser-console-quick": {
       "commands": [
-        ["go", "run", "./tests/browser", "-quick"]
+        [
+          "go",
+          "run",
+          "./tests/browser",
+          "-quick"
+        ]
       ],
       "needs_node_deps": true,
       "budget_ms": 720000
     },
     "full-quick": {
       "commands": [
-        ["make", "verify-quick-gates"]
+        [
+          "make",
+          "verify-quick-gates"
+        ]
       ],
       "needs_node_deps": true,
       "budget_ms": 1500000
     },
     "real-speech-private": {
       "commands": [
-        ["go", "test", "-count=1", "-v", "./tests/realprovider", "-run", "TestRealProviderSpeechPrivateReference"]
+        [
+          "go",
+          "test",
+          "-count=1",
+          "-v",
+          "./tests/realprovider",
+          "-run",
+          "TestRealProviderSpeechPrivateReference"
+        ]
       ],
       "budget_ms": 300000,
       "post": {
@@ -78,7 +146,15 @@
     },
     "real-speech-stream-private": {
       "commands": [
-        ["go", "test", "-count=1", "-v", "./tests/realprovider", "-run", "TestRealProviderSpeechStreamPrivateReference"]
+        [
+          "go",
+          "test",
+          "-count=1",
+          "-v",
+          "./tests/realprovider",
+          "-run",
+          "TestRealProviderSpeechStreamPrivateReference"
+        ]
       ],
       "budget_ms": 300000,
       "post": {
@@ -90,7 +166,17 @@
     },
     "real-seedance-private": {
       "commands": [
-        ["go", "test", "-race", "-count=1", "-v", "-timeout=50m", "./tests/realprovider", "-run", "^TestRealProviderSeedanceVideo$"]
+        [
+          "go",
+          "test",
+          "-race",
+          "-count=1",
+          "-v",
+          "-timeout=50m",
+          "./tests/realprovider",
+          "-run",
+          "^TestRealProviderSeedanceVideo$"
+        ]
       ],
       "budget_ms": 3300000,
       "post": {
@@ -102,23 +188,58 @@
     },
     "node-react-components": {
       "commands": [
-        ["make", "console-test"]
+        [
+          "make",
+          "console-test"
+        ]
       ],
       "needs_node_deps": true,
       "budget_ms": 600000
     },
     "browser-console-one-width": {
       "commands": [
-        ["go", "run", "./tests/browser", "-quick", "-console-width=390"]
+        [
+          "go",
+          "run",
+          "./tests/browser",
+          "-quick",
+          "-console-width=390"
+        ]
       ],
       "needs_node_deps": true,
       "budget_ms": 420000
     },
     "go-tests-realprovider": {
       "commands": [
-        ["go", "test", "-race", "-count=1", "./tests/realprovider"]
+        [
+          "go",
+          "test",
+          "-race",
+          "-count=1",
+          "./tests/realprovider"
+        ]
       ],
       "budget_ms": 600000
+    },
+    "real-speech-async-private": {
+      "commands": [
+        [
+          "go",
+          "test",
+          "-count=1",
+          "-v",
+          "./tests/realprovider",
+          "-run",
+          "TestRealProviderSpeechAsyncPrivateReference"
+        ]
+      ],
+      "budget_ms": 1200000,
+      "post": {
+        "requires_env": "REALPROVIDER_SPEECH_ASYNC_ENV_FILE",
+        "report_env": "REALPROVIDER_SPEECH_ASYNC_REPORT",
+        "report_name": "real-speech-async.md",
+        "default_path": "test-results/private/minimax-tts-async.env"
+      }
     }
   },
   "rules": [
@@ -169,7 +290,9 @@
     },
     {
       "id": "relay-go-shared",
-      "match": ["internal/relay/*.go"],
+      "match": [
+        "internal/relay/*.go"
+      ],
       "exclude": [
         "internal/relay/*_test.go",
         "internal/relay/admin_response.go",
@@ -178,18 +301,29 @@
         "internal/relay/backup.go",
         "internal/relay/console_reports.go"
       ],
-      "groups": ["go-relay", "browser-console-quick"],
+      "groups": [
+        "go-relay",
+        "browser-console-quick"
+      ],
       "note": "Shared or unclassified Relay Go code runs the complete Relay suite and console journey"
     },
     {
       "id": "relay-backup",
-      "match": ["internal/relay/backup.go"],
-      "groups": ["go-relay-backup"]
+      "match": [
+        "internal/relay/backup.go"
+      ],
+      "groups": [
+        "go-relay-backup"
+      ]
     },
     {
       "id": "relay-model-import-tests",
-      "match": ["internal/relay/model_import_test.go"],
-      "groups": ["go-relay-model-import"]
+      "match": [
+        "internal/relay/model_import_test.go"
+      ],
+      "groups": [
+        "go-relay-model-import"
+      ]
     },
     {
       "id": "relay-reports",
@@ -198,7 +332,10 @@
         "internal/relay/console_request_id_query_test.go",
         "internal/relay/console_summaries_test.go"
       ],
-      "groups": ["go-relay-reports", "browser-console-quick"]
+      "groups": [
+        "go-relay-reports",
+        "browser-console-quick"
+      ]
     },
     {
       "id": "relay-go-local",

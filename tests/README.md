@@ -46,12 +46,12 @@ Relay 模块组使用 `make verify-relay-module MODULE=<模块>`，在同一 Go 
 
 ## 私有真实供应商用例（语音与 Seedance 视频）
 
-`tests/change-rules.json` 中带 `post` 标记的组（`real-speech-private`、`real-speech-stream-private`、`real-seedance-private`）不参与普通选测：只在所有已选受控检查成功后运行，并且只在提供私有配置时运行。每个 post 组独立判定，互不抑制。
+`tests/change-rules.json` 中带 `post` 标记的组（`real-speech-private`、`real-speech-stream-private`、`real-speech-async-private`、`real-seedance-private`）不参与普通选测：只在所有已选受控检查成功后运行，并且只在提供私有配置时运行。每个 post 组独立判定，互不抑制。
 
-- 私有配置来源：组声明的环境变量（可给相对工作区的路径），或该组 `post.default_path` 指向的本工作区 Git 忽略文件——语音同步与流式都读取 `REALPROVIDER_SPEECH_ENV_FILE` / `test-results/private/minimax-tts.env`（各自独立报告），Seedance 为 `REALPROVIDER_ARK_VIDEO_ENV_FILE` / `test-results/private/ark-seedance.env`。文件只由测试进程读取；选择器不读取、不打印、不复制其内容，也不把它写入回执。
+- 私有配置来源：组声明的环境变量（可给相对工作区的路径），或该组 `post.default_path` 指向的本工作区 Git 忽略文件——语音同步与流式都读取 `REALPROVIDER_SPEECH_ENV_FILE` / `test-results/private/minimax-tts.env`（各自独立报告），异步长文本读取 `REALPROVIDER_SPEECH_ASYNC_ENV_FILE` / `test-results/private/minimax-tts-async.env`，Seedance 为 `REALPROVIDER_ARK_VIDEO_ENV_FILE` / `test-results/private/ark-seedance.env`。文件只由测试进程读取；选择器不读取、不打印、不复制其内容，也不把它写入回执。
 - 没有私有配置（常规 CI、其他工作区）时，回执 `post_groups` 中该组为 `status=not_run`、`reason=private_config_absent`，固定回归照常通过。
 - 受控检查失败时不启动任何真实用例（`reason=controlled_regression_failed`），避免无意义计费。
-- 语音同步真实用例只做一次系统音色查询和一次短文本同步合成；语音流式真实用例单独做一次短文本流式合成，报告首字节是否早于处理器返回、接收字节数、终端状态与费用一致性，账户/模型不支持 `stream=true` 时记为 Blocked；Seedance 真实用例对固定模型 `doubao-seedance-2-0-260128` 做一次文生视频和一次首帧图生视频，包级 `-timeout=50m` 覆盖两段轮询。以上用例都无自动重试；失败时回执该组 `status=failed`、`exit=1`，并在回执目录写脱敏报告 `real-speech.md` / `real-speech-stream.md` / `real-seedance.md`。
+- 语音同步真实用例只做一次系统音色查询和一次短文本同步合成；语音流式真实用例单独做一次短文本流式合成，报告首字节是否早于处理器返回、接收字节数、终端状态与费用一致性，账户/模型不支持 `stream=true` 时记为 Blocked；异步长文本真实用例做一次直接短文本提交、按上游任务标识轮询到终态并在成功时取回可播放音频，报告真实状态序列、各阶段耗时、字节数与已知用量，账号/模型不支持异步或明确拒绝时记为 Blocked、传输可达后的失败与 12 分钟未到终态记 Failed；Seedance 真实用例对固定模型 `doubao-seedance-2-0-260128` 做一次文生视频和一次首帧图生视频，包级 `-timeout=50m` 覆盖两段轮询。以上用例都无自动重试；失败时回执该组 `status=failed`、`exit=1`，并在回执目录写脱敏报告 `real-speech.md` / `real-speech-stream.md` / `real-speech-async.md` / `real-seedance.md`。
 - 外部不可达的 Blocked 需要传输证据：只有 `provider_timeout` 且测试进程的直连探测（DNS → TCP → TLS，不发送 HTTP 请求与凭据）同样失败时才记 Blocked 并 `t.Skip`。`provider_unavailable` 同时覆盖供应商 HTTP 5xx、传输失败与凭据装配失败，没有“无供应商响应”的证据，仍记 `failed`；传输可达但超时、音色解析错误、已建立流式响应体后的协议/传输失败也记 `failed`（退出非 0）。该分类由 `TestSpeechProviderFailureClassification` 固定，报告逐项写明产品码、传输探测阶段与原因，不允许把可复现的供应商或凭据回归归入 Blocked。
 - Blocked 组仍 `exit=0`（没有受控断言失败），但会打印 `REALPROVIDER_STATUS=blocked`，回执 `post_groups[].status` 记 `blocked`；`ran` 表示真实用例成功执行/通过，非零退出一律记 `failed`。三者可辨，不使用退出 0 冒充真实联调成功。
 - 安全边界：不关闭出站策略、不指定自定义 IP、不放宽重定向或私网规则；授权、余额、网络或协议错误直接留证并停止。

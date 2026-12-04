@@ -1,0 +1,27 @@
+=== RUN   TestSpeechAsyncCharacterCountBoundaries
+--- PASS: TestSpeechAsyncCharacterCountBoundaries (0.01s)
+=== RUN   TestSpeechAsyncSubmissionLimitAndConfiguration
+--- PASS: TestSpeechAsyncSubmissionLimitAndConfiguration (2.58s)
+=== RUN   TestSpeechAsyncJourneyPersistsAndDownloads
+--- PASS: TestSpeechAsyncJourneyPersistsAndDownloads (2.54s)
+=== RUN   TestSpeechAsyncSubmitUnknownNeverResubmits
+--- PASS: TestSpeechAsyncSubmitUnknownNeverResubmits (2.49s)
+=== RUN   TestSpeechAsyncSubmitRejectionAndTransportFailures
+--- PASS: TestSpeechAsyncSubmitRejectionAndTransportFailures (2.56s)
+=== RUN   TestSpeechAsyncQueryRetriesBackoffAndFetchDeadline
+--- PASS: TestSpeechAsyncQueryRetriesBackoffAndFetchDeadline (2.57s)
+=== RUN   TestSpeechAsyncRetrieveRetriesThenSucceeds
+--- PASS: TestSpeechAsyncRetrieveRetriesThenSucceeds (2.54s)
+=== RUN   TestSpeechAsyncConcurrentDuplicateSubmits
+--- PASS: TestSpeechAsyncConcurrentDuplicateSubmits (2.50s)
+=== RUN   TestSpeechAsyncCrossTenantAndSchemaGates
+--- PASS: TestSpeechAsyncCrossTenantAndSchemaGates (5.04s)
+=== RUN   TestSpeechAsyncReconciliationAndRequestLogProjection
+--- PASS: TestSpeechAsyncReconciliationAndRequestLogProjection (2.60s)
+=== RUN   TestSpeechAsyncRestartRecoveryAndPersistence
+--- PASS: TestSpeechAsyncRestartRecoveryAndPersistence (2.54s)
+PASS
+ok  	model-relay/internal/relay	29.589s
+real 34.32
+user 33.40
+sys 1.74

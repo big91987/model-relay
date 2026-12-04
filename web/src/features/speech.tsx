@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useConsole } from '../shared/context';
 import { ConsoleError, errorMessage } from '../shared/errors';
-import { characterCount, list, money } from '../shared/format';
+import { characterCount, list, money, speechCountedCharacters } from '../shared/format';
+import { SpeechAsyncDetail, SpeechAsyncTaskList, asyncStateText } from './speech-async';
 
 // 语音合成页（issue #174、#178）：选择可用 Key 与已授权语音模型，由服务端用
 // 上游凭据查询系统音色，输入文本并调整语速/音量/音调后提交流式朗读。页面
@@ -81,8 +82,11 @@ function terminalPhase(state: string): SpeechPhase {
   return 'failed';
 }
 
+type SpeechMode = 'instant' | 'async';
+
 export function SpeechPage() {
   const c = useConsole();
+  const [mode, setMode] = useState<SpeechMode>('instant');
   const [models, setModels] = useState<any[] | null>(null);
   const [catalogError, setCatalogError] = useState('');
   const [catalogNonce, setCatalogNonce] = useState(0);
@@ -104,6 +108,8 @@ export function SpeechPage() {
   const busyRef = useRef(false);
   const [formError, setFormError] = useState('');
   const [result, setResult] = useState<any>(null);
+  const [asyncTask, setAsyncTask] = useState<any>(null);
+  const [asyncRefresh, setAsyncRefresh] = useState(0);
   const [phase, setPhase] = useState<SpeechPhase>('idle');
   const phaseRef = useRef<SpeechPhase>('idle');
   const [audioSrc, setAudioSrc] = useState('');
@@ -115,12 +121,19 @@ export function SpeechPage() {
   const playbackEpoch = useRef(0);
   const objectURL = useRef('');
 
+  const asyncMode = mode === 'async';
   const characters = characterCount(text);
+  const countedCharacters = speechCountedCharacters(text);
   const selectedModel = models?.find(model => model.alias === alias);
   const priced = selectedModel?.tenant_character_rate !== null && selectedModel?.tenant_character_rate !== undefined;
   const availableKeys = (keys ?? []).filter(key => key?.usable && (key?.speech_models ?? []).includes(alias));
   const selectedKey = availableKeys.find(key => key.id === keyID);
-  const eligibleModels = (models ?? []).filter(model => !keys || (keys ?? []).some(key => key.usable && (key.speech_models ?? []).includes(model.alias)));
+  const asyncLimit: number | null = asyncMode ? (selectedModel?.async_speech_character_limit ?? null) : null;
+  const overAsyncLimit = asyncMode && asyncLimit !== null && countedCharacters > asyncLimit;
+  const eligibleModels = (models ?? []).filter(model => {
+    if (asyncMode && !(model.async_speech_enabled === true && model.async_speech_character_limit !== null && model.async_speech_character_limit !== undefined)) return false;
+    return !keys || (keys ?? []).some(key => key.usable && (key.speech_models ?? []).includes(model.alias));
+  });
   const streaming = phase === 'connecting' || phase === 'generating' || phase === 'blocked';
   const stoppable = streaming || phase === 'stopping';
 
@@ -214,8 +227,22 @@ export function SpeechPage() {
 
   useEffect(() => {
     resetSelection();
+    setAsyncTask(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [alias, keyID, c.tenant]);
+  }, [alias, keyID, c.tenant, mode]);
+
+  // A mode switch filters the selectable models; if the current alias is no
+  // longer offered in the new mode, select the first offered one. This never
+  // submits anything and never deletes existing background tasks.
+  useEffect(() => {
+    if (!models) return;
+    const offered = (models ?? []).filter(model => {
+      if (mode === 'async' && !(model.async_speech_enabled === true && model.async_speech_character_limit !== null && model.async_speech_character_limit !== undefined)) return false;
+      return !keys || (keys ?? []).some(key => key.usable && (key.speech_models ?? []).includes(model.alias));
+    });
+    if (!offered.some(model => model.alias === alias)) setAlias(offered[0]?.alias ?? '');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mode, models, keys]);
 
   // 离开页面（卸载）时立即断流：暂停并移除媒体源会中止浏览器读流，服务端
   // 请求上下文随之取消并按停止结算。这里直接操作元素，避免卸载后再设置状态。
@@ -268,7 +295,7 @@ export function SpeechPage() {
   useEffect(() => {
     if (!schemaRequired && alias && keyID && c.tenant) void loadVoices(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [alias, keyID, c.tenant, schemaRequired]);
+  }, [alias, keyID, c.tenant, schemaRequired, mode]);
 
   // 受理后把 <audio> 指向一次性流并尝试自动播放。被浏览器策略拒绝时显示
   // 显式「开始播放」，保留同一 src 与已缓冲数据，不新建请求。
@@ -334,7 +361,7 @@ export function SpeechPage() {
     };
   }, [result?.request_id, streaming, readBack, setPhaseSafe]);
 
-  const fingerprint = () => JSON.stringify({ alias, keyID, voiceID, text, speed, vol, pitch });
+  const fingerprint = () => JSON.stringify({ mode, alias, keyID, voiceID, text, speed, vol, pitch });
 
   const submit = async () => {
     if (busyRef.current) return;
@@ -350,7 +377,16 @@ export function SpeechPage() {
     if (!priced) return setFormError('该语音模型未定价：请联系管理员发布字符单价');
     if (!voiceID) return setFormError('请选择系统音色');
     if (text.trim() === '') return setFormError('请输入要合成的文本');
-    if (characters > TEXT_LIMIT) return setFormError(`文本超过 ${TEXT_LIMIT} 个字符上限`);
+    if (asyncMode) {
+      if (asyncLimit === null) return setFormError('该语音模型尚未开启后台长文本配音，请选择其他已开启模型');
+      if (countedCharacters > asyncLimit) {
+        // Local rejection keeps the input untouched; the server applies the same
+        // counted rule and never truncates a submission.
+        return setFormError(`当前 ${countedCharacters} / 上限 ${asyncLimit} 计数字符，请缩短或手动分段后重新提交；不会截断文本。`);
+      }
+    } else if (characters > TEXT_LIMIT) {
+      return setFormError(`文本超过 ${TEXT_LIMIT} 个字符上限`);
+    }
     const speedValue = parseNumber(speed, 1);
     if (speedValue === null || speedValue < SPEED_MIN || speedValue > SPEED_MAX) return setFormError(`语速需在 ${SPEED_MIN}–${SPEED_MAX} 之间`);
     const volValue = parseNumber(vol, 1);
@@ -360,7 +396,7 @@ export function SpeechPage() {
     busyRef.current = true;
     setBusy(true);
     releaseAudio();
-    setResult(null);
+    if (!asyncMode) setResult(null);
     setPhaseSafe('preparing');
     playbackEpoch.current += 1;
     const epoch = playbackEpoch.current;
@@ -369,6 +405,34 @@ export function SpeechPage() {
     const same = submitted.current?.fingerprint === current;
     const operation = same ? submitted.current!.operation : crypto.randomUUID();
     submitted.current = { operation, fingerprint: current };
+    if (asyncMode) {
+      try {
+        const value = await c.api.request(
+          `speech/async-syntheses?tenant=${encodeURIComponent(c.tenant)}`,
+          'POST',
+          { alias, voice_id: voiceID, input_mode: 'text', text, speed: speedValue, vol: volValue, pitch: pitchValue },
+          operation,
+          { keyID },
+        );
+        if (epoch !== playbackEpoch.current) return;
+        // The server returned a durable projection (including submit_unknown).
+        // It ends this operation identity; the page never resubmits it.
+        submitted.current = null;
+        setAsyncTask(value);
+        setAsyncRefresh(value => value + 1);
+        setFormError('');
+      } catch (error) {
+        if (epoch !== playbackEpoch.current) return;
+        const code = error instanceof ConsoleError ? error.code : '';
+        if (code) submitted.current = null;
+        if (code === 'storage_schema_required') setSchemaRequired(true);
+        setFormError(`${error instanceof Error ? error.message : String(error)}${code ? ` ${correctionFor(code)}` : '提交结果未知，请先刷新任务列表确认是否已创建；不要直接重复提交。'}`);
+      } finally {
+        busyRef.current = false;
+        setBusy(false);
+      }
+      return;
+    }
     try {
       const value = await c.api.request(
         `speech/syntheses?tenant=${encodeURIComponent(c.tenant)}`,
@@ -504,6 +568,20 @@ export function SpeechPage() {
     }
   };
 
+  const openLog = (id: string) => {
+    c.setFilters({ request_id: id });
+    c.navigate('records');
+  };
+
+  const openAsyncDetail = async (id: string) => {
+    try {
+      const value = await c.api.request(c.scoped(`speech/async-syntheses/${encodeURIComponent(id)}`));
+      c.detail(`后台配音任务 · ${id}`, <SpeechAsyncDetail value={value} onLog={openLog} />);
+    } catch (error) {
+      c.notice(error instanceof Error ? error.message : String(error));
+    }
+  };
+
   const audioStateText = result?.audio_state === 'ready' ? result.retained_until ?? '未知' : '未保留完整音频';
   const usageUnknownText = phase === 'stopped' ? '未知（待确认）' : '未知（待上游回执）';
 
@@ -518,6 +596,18 @@ export function SpeechPage() {
           void submit();
         }}
       >
+        <fieldset className="speech-mode" data-speech-mode={mode}>
+          <legend>提交方式</legend>
+          <label>
+            <input type="radio" name="speech-mode" value="instant" checked={!asyncMode} onChange={() => setMode('instant')} />
+            即时朗读（同步/流式）
+          </label>
+          <label>
+            <input type="radio" name="speech-mode" value="async" checked={asyncMode} onChange={() => setMode('async')} />
+            后台长文本配音
+          </label>
+          <small>两种方式共用 Key、模型、音色与参数；切换不会自动提交，也不会取消已存在的后台任务。</small>
+        </fieldset>
         <label htmlFor="speech-model">语音模型</label>
         <select id="speech-model" required value={alias} onChange={event => setAlias(event.target.value)} disabled={!eligibleModels.length}>
           {models === null ? (
@@ -532,7 +622,7 @@ export function SpeechPage() {
             ))
           )}
         </select>
-        <small>{catalogError ? `读取模型目录失败：${catalogError}` : models === null ? '' : eligibleModels.length === 0 ? '待配置：请先在模型托管中创建 kind=speech 模型、授权本租户并给 Key 授权。' : priced ? '仅显示当前租户已授权且你的 Key 可用的语音模型。' : '该模型未定价：请联系平台管理员发布字符单价后才能生成。'}</small>
+        <small>{catalogError ? `读取模型目录失败：${catalogError}` : models === null ? '' : eligibleModels.length === 0 ? (asyncMode ? '待配置：管理员需先在模型托管中为该语音模型开启「长文本配置」并设置计数字符上限，再授权本租户与 Key。' : '待配置：请先在模型托管中创建 kind=speech 模型、授权本租户并给 Key 授权。') : priced ? (asyncMode ? '仅显示已开启后台长文本配音、当前租户已授权且你的 Key 可用的语音模型。' : '仅显示当前租户已授权且你的 Key 可用的语音模型。') : '该模型未定价：请联系平台管理员发布字符单价后才能生成。'}</small>
         {catalogError ? <button type="button" onClick={() => setCatalogNonce(value => value + 1)}>重新读取目录</button> : null}
 
         <label htmlFor="speech-key">本次使用的 Key</label>
@@ -563,7 +653,21 @@ export function SpeechPage() {
 
         <label htmlFor="speech-text">文本</label>
         <textarea id="speech-text" data-sensitive="true" required value={text} onChange={event => setText(event.target.value)} />
-        <small><span data-speech-char-count>{characters}</span>/{TEXT_LIMIT} 字符（Unicode 码点，前后端同一算法）</small>
+        {asyncMode ? (
+          <>
+            <small>
+              输入方式：直接文本；
+              <span data-speech-async-char-count>{countedCharacters}</span> / <span data-speech-async-limit>{asyncLimit ?? '—'}</span> 计数字符（汉字计 2，其他字符计 1；仅展示，服务端权威）
+            </small>
+            {overAsyncLimit ? (
+              <div className="error" data-speech-async-limit-warning>
+                当前 {countedCharacters} / 上限 {asyncLimit} 计数字符，请缩短或手动分段后重新提交；不会截断文本。
+              </div>
+            ) : null}
+          </>
+        ) : (
+          <small><span data-speech-char-count>{characters}</span>/{TEXT_LIMIT} 字符（Unicode 码点，前后端同一算法）</small>
+        )}
 
         <label htmlFor="speech-speed">语速 speed（0.5–2.0，默认 1.0）</label>
         <input id="speech-speed" type="text" inputMode="decimal" autoComplete="off" placeholder="1.0" value={speed} onChange={event => setSpeed(event.target.value)} />
@@ -571,15 +675,44 @@ export function SpeechPage() {
         <input id="speech-vol" type="text" inputMode="decimal" autoComplete="off" placeholder="1.0" value={vol} onChange={event => setVol(event.target.value)} />
         <label htmlFor="speech-pitch">音调 pitch（-12–12，默认 0）</label>
         <input id="speech-pitch" type="text" inputMode="numeric" autoComplete="off" placeholder="0" value={pitch} onChange={event => setPitch(event.target.value)} />
-        <small>输出格式固定为 MP3；第一段音频到达即开始播放，停止会立即静音并尽力取消上游。</small>
+        <small>{asyncMode ? '后台模式提交后由服务端持久推进，离开页面或刷新后仍可查；原文不保存，任务完成后可在保留期内试听与下载。' : '输出格式固定为 MP3；第一段音频到达即开始播放，停止会立即静音并尽力取消上游。'}</small>
 
         {formError ? <div className="error" data-speech-form-error>{formError}</div> : null}
         <div className="actions">
-          <button type="submit" className="primary" data-speech-submit data-speech-busy={busy ? '1' : '0'} disabled={busy || !priced || !availableKeys.length || !voices?.length || phase === 'preparing' || streaming || phase === 'stopping'}>
-            生成并朗读
+          <button
+            type="submit"
+            className="primary"
+            data-speech-submit={asyncMode ? undefined : '1'}
+            data-speech-async-submit={asyncMode ? '1' : undefined}
+            data-speech-busy={busy ? '1' : '0'}
+            disabled={busy || !priced || !availableKeys.length || !voices?.length || (asyncMode ? phase === 'preparing' : phase === 'preparing' || streaming || phase === 'stopping')}
+          >
+            {asyncMode ? '提交后台长文本配音' : '生成并朗读'}
           </button>
         </div>
       </form>
+
+      {asyncMode && asyncTask ? (
+        <div className="card" data-speech-async-result data-speech-async-task data-speech-async-task-id={asyncTask.request_id} data-speech-async-state={asyncTask.state}>
+          <h2>本次后台提交</h2>
+          <dl>
+            <dt>状态</dt><dd data-speech-async-state-text>{asyncStateText(asyncTask.state)}</dd>
+            <dt>Request ID</dt><dd>{asyncTask.request_id}</dd>
+            <dt>计数字符</dt><dd>{`${asyncTask.text_characters} / 上限 ${asyncTask.character_limit}`}</dd>
+            <dt>字符用量</dt><dd>{asyncTask.usage_characters ?? '未知（待上游回执）'}</dd>
+            <dt>平台费用</dt><dd>{asyncTask.fee_micro_usd === null || asyncTask.fee_micro_usd === undefined ? '未知（待上游回执）' : money(asyncTask.fee_micro_usd)}</dd>
+          </dl>
+          {asyncTask.state === 'submit_unknown' ? (
+            <div className="error">提交结果未知：可能已受理、可能已产生费用；产品没有自动重试。请刷新任务列表确认，不要直接重复提交。</div>
+          ) : asyncTask.state === 'failed' ? (
+            <div className="error">提交失败；原文不保存，请修改输入后以新的操作标识重新提交。</div>
+          ) : null}
+          <div className="actions">
+            <button type="button" onClick={() => void openAsyncDetail(asyncTask.request_id)}>查看任务详情</button>
+            <button type="button" onClick={() => openLog(asyncTask.request_id)}>在调用日志核对</button>
+          </div>
+        </div>
+      ) : null}
 
       {result ? (
         <div className="card" data-speech-result>
@@ -633,6 +766,8 @@ export function SpeechPage() {
           {audioDownload ? <small data-speech-download-name>{`已下载 ${audioDownload}`}</small> : null}
         </div>
       ) : null}
+
+      {asyncMode ? <SpeechAsyncTaskList tenant={c.tenant} refreshToken={asyncRefresh} onLog={openLog} /> : null}
     </section>
   );
 }

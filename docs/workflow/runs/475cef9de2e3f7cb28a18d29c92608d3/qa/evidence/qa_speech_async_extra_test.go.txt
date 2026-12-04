@@ -1,0 +1,154 @@
+package relay
+
+// Independent QA additions (not part of the candidate). Two checks the fixed
+// suites do not cover directly:
+//  1. AC-7: the call-log projection must agree with the task detail on the
+//     confirmed characters for a receipt-based async success.
+//  2. AC-3: after a real store reopen, a queued task keeps its provider task id,
+//     is polled under that id, and the provider submission count stays 1.
+
+import (
+	"context"
+	"net/netip"
+	"testing"
+)
+
+func TestQASpeechAsyncLedgerConfirmedCharacters(t *testing.T) {
+	fixture := newSpeechAsyncFixture(t)
+	fixture.upstream.pushQuery(200, `{"base_resp":{"status_code":0},"status":"Success","file_id":"file-qa","extra_info":{"usage_characters":7}}`)
+	status, submitted := fixture.submit("qa-ledger-op", "你好世界")
+	if status != 200 {
+		t.Fatalf("submit: %d %v", status, submitted)
+	}
+	requestID := submitted["request_id"].(string)
+	fixture.tick()
+	status, detail := fixture.detail(requestID)
+	if status != 200 || detail["state"] != "succeeded" {
+		t.Fatalf("detail: %d %v", status, detail)
+	}
+	status, ledger := fixture.admin.call("GET", "workspace/requests/"+requestID, nil, "")
+	if status != 200 {
+		t.Fatalf("ledger: %d %v", status, ledger)
+	}
+	listStatus, listBody := fixture.admin.call("GET", "workspace/requests?tenant="+fixture.tenant+"&page=1&page_size=25", nil, "")
+	if listStatus != 200 {
+		t.Fatalf("ledger list: %d %v", listStatus, listBody)
+	}
+	listConfirmed := any(nil)
+	t.Logf("QA_LEDGER_LIST_KEYS %v", func() []string { keys := []string{}; for k := range listBody { keys = append(keys, k) }; return keys }())
+	for _, field := range []string{"data", "items", "rows"} {
+		rows, ok := listBody[field].([]any)
+		if !ok { continue }
+		for _, row := range rows {
+			entry := row.(map[string]any)
+			if entry["id"] == requestID {
+				listConfirmed = entry["confirmed_characters"]
+				t.Logf("QA_LEDGER_LIST_ROW_KEYS %v", func() []string { keys := []string{}; for k := range entry { keys = append(keys, k) }; return keys }())
+			}
+		}
+	}
+	t.Logf("QA_LEDGER detail_usage=%v detail_confirmed=%v ledger_usage=%v ledger_confirmed=%v list_confirmed=%v",
+		detail["usage_characters"], detail["confirmed_characters"], ledger["usage_characters"], ledger["confirmed_characters"], listConfirmed)
+	if listConfirmed != float64(7) {
+		t.Errorf("call-log list confirmed_characters=%v want 7", listConfirmed)
+	}
+	if ledger["usage_characters"] != float64(7) {
+		t.Errorf("call-log usage_characters=%v want 7", ledger["usage_characters"])
+	}
+	if ledger["confirmed_characters"] != detail["confirmed_characters"] {
+		t.Errorf("call-log confirmed_characters=%v differs from task detail confirmed=%v", ledger["confirmed_characters"], detail["confirmed_characters"])
+	}
+}
+
+func TestQASpeechAsyncRestartQueuedContinues(t *testing.T) {
+	fixture := newSpeechFixtureIn(t)
+	upstream := newSpeechAsyncUpstream()
+	fixture.server.client.Transport = upstream
+	async := &speechAsyncFixture{speechFixture: fixture, upstream: upstream}
+	if status, body := fixture.admin.call("PUT", "models/voice/speech-async", map[string]any{"enabled": true, "character_limit": 1000, "expected_revision": 0}, "qa-restart-profile"); status != 200 {
+		t.Fatalf("profile: %d %v", status, body)
+	}
+	upstream.pushQuery(200, `{"base_resp":{"status_code":0},"status":"Processing"}`)
+	upstream.pushQuery(200, `{"base_resp":{"status_code":0},"status":"Success","file_id":"file-qa","extra_info":{"usage_characters":2}}`)
+	status, submitted := async.submit("qa-restart-op", "hello")
+	if status != 200 || submitted["state"] != "queued" {
+		t.Fatalf("submit: %d %v", status, submitted)
+	}
+	requestID := submitted["request_id"].(string)
+	if submit, _, _, _ := upstream.counts(); submit != 1 {
+		t.Fatalf("submit hits: %d", submit)
+	}
+	var running int
+	if fixture.server.Store.DB.QueryRow("SELECT running FROM admissions WHERE request_id=?", requestID).Scan(&running) != nil || running != 0 {
+		t.Fatalf("accepted background task must not occupy the interactive running slot: %d", running)
+	}
+
+	// Real restart: close the store and reopen the same installation.
+	fixture.server.Store.Close()
+	store, err := Open(fixture.directory, fixture.keyFile)
+	if err != nil {
+		t.Fatalf("reopen: %v", err)
+	}
+	defer store.Close()
+	server := New(store, Config{Authority: "127.0.0.1:5544", Clock: fixture.now, Policy: Policy{Resolver: fixedResolver{[]netip.Addr{netip.MustParseAddr("8.8.8.8")}}}})
+	server.client.Transport = upstream
+
+	// The reopened worker keeps the original provider task id and never
+	// resubmits; two cadences observe Processing and then Success+bytes.
+	fixture.advance(speechAsyncPollDefault)
+	server.pollSpeechAsyncTasks(context.Background())
+	fixture.advance(speechAsyncPollDefault)
+	server.pollSpeechAsyncTasks(context.Background())
+	var state, providerTaskID string
+	if store.DB.QueryRow("SELECT state,provider_task_id FROM speech_async_tasks WHERE request_id=?", requestID).Scan(&state, &providerTaskID) != nil {
+		t.Fatal("task row after restart")
+	}
+	submit, query, retrieve, download := upstream.counts()
+	t.Logf("QA_RESTART state=%s provider_task_id=%s submit=%d query=%d retrieve=%d download=%d", state, providerTaskID, submit, query, retrieve, download)
+	if state != "succeeded" {
+		t.Fatalf("restarted queued task state=%q want succeeded", state)
+	}
+	if providerTaskID != "remote-task-1" {
+		t.Fatalf("provider task id changed across restart: %q", providerTaskID)
+	}
+	if submit != 1 {
+		t.Fatalf("restart resubmitted to the provider: submit=%d", submit)
+	}
+	if query < 1 || retrieve != 1 || download != 1 {
+		t.Fatalf("restart did not continue query/fetch: query=%d retrieve=%d download=%d", query, retrieve, download)
+	}
+}
+
+func TestQASpeechAsyncRejectedThenNewOperationSucceeds(t *testing.T) {
+	fixture := newSpeechAsyncFixture(t)
+	fixture.upstream.submitBody = `{"base_resp":{"status_code":1008,"status_msg":"insufficient balance"}}`
+	status, failed := fixture.submit("qa-fail-op", "hello")
+	if status != 200 || failed["state"] != "failed" {
+		t.Fatalf("definite rejection: %d %v", status, failed)
+	}
+	failedID := failed["request_id"].(string)
+	// The user corrects the account issue and resubmits under a NEW operation.
+	fixture.upstream.submitBody = `{"base_resp":{"status_code":0,"status_msg":"success"},"task_id":"remote-task-1","trace_id":"async-trace"}`
+	fixture.upstream.pushQuery(200, `{"base_resp":{"status_code":0},"status":"Success","file_id":"file-qa","extra_info":{"usage_characters":2}}`)
+	status, succeeded := fixture.submit("qa-fail-retry-op", "hello")
+	if status != 200 || succeeded["state"] != "queued" {
+		t.Fatalf("new operation: %d %v", status, succeeded)
+	}
+	newID := succeeded["request_id"].(string)
+	fixture.tick()
+	if _, detail := fixture.detail(newID); detail["state"] != "succeeded" {
+		t.Fatalf("new operation did not succeed: %v", detail)
+	}
+	submit, _, _, _ := fixture.upstream.counts()
+	t.Logf("QA_RETRY failed=%s new=%s submit_hits=%d", failedID, newID, submit)
+	if submit != 2 {
+		t.Fatalf("one submission per user intent: submit=%d", submit)
+	}
+	var failedCharges, newCharges int
+	if fixture.server.Store.DB.QueryRow("SELECT count(*) FROM charge_entries WHERE request_id=?", failedID).Scan(&failedCharges) != nil || failedCharges != 0 {
+		t.Fatalf("definite rejection must not charge: %d", failedCharges)
+	}
+	if fixture.server.Store.DB.QueryRow("SELECT count(*) FROM charge_entries WHERE request_id=?", newID).Scan(&newCharges) != nil || newCharges != 1 {
+		t.Fatalf("successful retry must charge once: %d", newCharges)
+	}
+}

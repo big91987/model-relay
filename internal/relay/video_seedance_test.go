@@ -518,7 +518,7 @@ func TestVideoSchemaSixRequiresProviderUpgrade(test *testing.T) {
 		test.Fatal(err)
 	}
 	result, err := UpgradeConsoleAt(location, filepath.Join(root, "upgrade.tar"))
-	if err != nil || result.FromSchema != 6 || result.Schema != 9 {
+	if err != nil || result.FromSchema != 6 || result.Schema != currentSchema {
 		test.Fatal("schema 6 to 9 upgrade", result, err)
 	}
 	upgraded, err := OpenAt(location)
@@ -657,7 +657,7 @@ func TestVideoProviderMigrationFromSchemaEight(test *testing.T) {
 	seeded.Close()
 
 	result, err := UpgradeConsoleAt(location, filepath.Join(root, "upgrade.tar"))
-	if err != nil || result.Result != "migrated" || result.FromSchema != 8 || result.Schema != 9 {
+	if err != nil || result.Result != "migrated" || result.FromSchema != 8 || result.Schema != currentSchema {
 		test.Fatal("schema 8 to 9 upgrade", result, err)
 	}
 	upgraded, err := OpenAt(location)

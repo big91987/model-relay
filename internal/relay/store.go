@@ -204,7 +204,11 @@ CREATE TABLE requests(id TEXT PRIMARY KEY, time TEXT NOT NULL, key_id TEXT, alia
 // currentSchema is the newest storage version this binary creates or upgrades
 // to. It advances with the newest migration and is independent of any single
 // capability's milestone (the video levels are declared in video_schema.go).
-const currentSchema = 9
+// CurrentSchema is the newest storage version this binary creates or upgrades
+// to; the command contract and the serve gate read it instead of a literal.
+const CurrentSchema = 10
+
+const currentSchema = CurrentSchema
 
 func Init(directory, keyFile string) (string, error) {
 	location, err := ResolveLocation(directory, keyFile, "", false)
@@ -410,6 +414,16 @@ func initSchemaAt(location Location, version int) (string, error) {
 			return "", err
 		}
 	}
+	if version >= speechAsyncSchemaLevel {
+		// Schema 10 is one pure CREATE TABLE/INDEX step; the same function runs
+		// on the explicit upgrade path.
+		if err = applySpeechAsyncSchema(transaction); err != nil {
+			transaction.Rollback()
+			db.Close()
+			cleanup()
+			return "", err
+		}
+	}
 	if err = routingExtension(transaction, true); err != nil {
 		transaction.Rollback()
 		db.Close()
@@ -548,7 +562,7 @@ func openLocation(location Location, allowLegacy bool) (*Store, error) {
 	}
 	var version int
 	var sentinel []byte
-	if err = db.QueryRow("SELECT version,sentinel FROM meta").Scan(&version, &sentinel); err != nil || (version != 1 && version != 2 && version != 3 && version != 4 && version != 5 && version != 6 && version != 7 && version != 8 && version != 9) {
+	if err = db.QueryRow("SELECT version,sentinel FROM meta").Scan(&version, &sentinel); err != nil || (version < 1 || version > currentSchema) {
 		store.Close()
 		return nil, errors.New("unsupported or invalid database version")
 	}
@@ -589,6 +603,12 @@ func openLocation(location Location, allowLegacy bool) (*Store, error) {
 	}
 	if version >= videoKindSchemaLevel {
 		if err = store.recoverVideoTasks(); err != nil {
+			store.Close()
+			return nil, err
+		}
+	}
+	if version >= speechAsyncSchemaLevel {
+		if err = store.recoverSpeechAsyncTasks(); err != nil {
 			store.Close()
 			return nil, err
 		}

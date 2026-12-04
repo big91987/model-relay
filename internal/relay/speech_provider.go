@@ -80,11 +80,14 @@ func (failure *speechProviderFailure) Error() string {
 	return "speech provider rejected the request: " + failure.Message
 }
 
-// minimaxSpeech implements speechProvider over one configured upstream.
+// minimaxSpeech implements speechProvider over one configured upstream. The
+// outbound policy is carried so link admissibility (SupplierLink) is decided by
+// the operator's policy module, never by the wire adapter itself.
 type minimaxSpeech struct {
 	client  *http.Client
 	baseURL string
 	token   string
+	policy  Policy
 }
 
 // speechAdapterFor is the single construction site: it resolves the upstream,
@@ -98,7 +101,7 @@ func (server *Server) speechAdapterFor(upstreamID int64) (*minimaxSpeech, error)
 	if err != nil {
 		return nil, errors.New("upstream credential could not be read")
 	}
-	return &minimaxSpeech{client: server.client, baseURL: strings.TrimSuffix(upstream.URL, "/"), token: token}, nil
+	return &minimaxSpeech{client: server.client, baseURL: strings.TrimSuffix(upstream.URL, "/"), token: token, policy: server.Config.Policy}, nil
 }
 
 func (server *Server) speechProviderFor(upstreamID int64) (speechProvider, error) {
