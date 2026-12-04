@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/base64"
+	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -138,6 +139,14 @@ var (
 	speechCloneDemoMode atomic.Int64
 	speechCloneMu       sync.Mutex
 	speechCloneVoiceIDs []string
+	// Voice-design fixture (explicitly a controlled test upstream): design
+	// calls, read-only checks and deletions are counted separately from clone
+	// and synthesis so the journey can prove each stage's call count.
+	speechDesignCreates  atomic.Int64
+	speechDesignChecks   atomic.Int64
+	speechDesignDeletes  atomic.Int64
+	speechDesignMu       sync.Mutex
+	speechDesignVoiceIDs []string
 )
 
 const maxLoggedTurns = 20
@@ -148,6 +157,32 @@ const maxLoggedTurns = 20
 // must start from zero instead of inheriting the previous viewport's calls
 // (the 1440 run read 4+1 creates and failed video_creates==1 in the fixed
 // regression of 2026-12-01).
+// controlledDesignTrial renders a one-second mono PCM WAV as lowercase hex. It
+// is the trial_audio shape the design journey decodes; it is a fixture, not a
+// real supplier response.
+func controlledDesignTrial() string {
+	const rate = 8000
+	dataBytes := rate
+	buffer := make([]byte, 44+dataBytes)
+	copy(buffer[0:4], "RIFF")
+	binary.LittleEndian.PutUint32(buffer[4:8], uint32(36+dataBytes))
+	copy(buffer[8:12], "WAVE")
+	copy(buffer[12:16], "fmt ")
+	binary.LittleEndian.PutUint32(buffer[16:20], 16)
+	binary.LittleEndian.PutUint16(buffer[20:22], 1)
+	binary.LittleEndian.PutUint16(buffer[22:24], 1)
+	binary.LittleEndian.PutUint32(buffer[24:28], rate)
+	binary.LittleEndian.PutUint32(buffer[28:32], rate)
+	binary.LittleEndian.PutUint16(buffer[32:34], 1)
+	binary.LittleEndian.PutUint16(buffer[34:36], 8)
+	copy(buffer[36:40], "data")
+	binary.LittleEndian.PutUint32(buffer[40:44], uint32(dataBytes))
+	for index := 44; index < len(buffer); index++ {
+		buffer[index] = 0x80
+	}
+	return hex.EncodeToString(buffer)
+}
+
 func resetVideoFixture() {
 	turnMutex.Lock()
 	videoTasks = map[string]*videoTask{}
@@ -172,6 +207,12 @@ func resetVideoFixture() {
 	speechCloneMu.Lock()
 	speechCloneVoiceIDs = nil
 	speechCloneMu.Unlock()
+	speechDesignCreates.Store(0)
+	speechDesignChecks.Store(0)
+	speechDesignDeletes.Store(0)
+	speechDesignMu.Lock()
+	speechDesignVoiceIDs = nil
+	speechDesignMu.Unlock()
 	speechStreamMode.Store(0)
 	speechStreamFirstChunk.Store(0)
 	speechStreamFirstBytes.Store(0)
@@ -618,7 +659,7 @@ func consoleJourneyAtWidth(width int) error {
 			last := seedanceLast
 			turnMutex.Unlock()
 			writer.Header().Set("Content-Type", "application/json")
-			json.NewEncoder(writer).Encode(map[string]any{"dispatches": dispatched.Load(), "turns": loggedTurns(), "video_creates": videoCreates.Load(), "speech_voices": speechVoices.Load(), "speech_syntheses": speechSyntheses.Load(), "speech_stream_first_chunk_ms": speechStreamFirstChunk.Load(), "speech_stream_first_chunk_bytes": speechStreamFirstBytes.Load(), "speech_stream_release_ms": speechStreamReleaseAt.Load(), "speech_stream_terminal_ms": speechStreamTerminal.Load(), "speech_stream_cancels": speechStreamCancels.Load(), "speech_async_submits": speechAsyncSubmits.Load(), "speech_async_queries": speechAsyncQueries.Load(), "speech_async_retrieves": speechAsyncRetrieves.Load(), "speech_clone_uploads": speechCloneUploads.Load(), "speech_clone_creates": speechCloneCreates.Load(), "speech_clone_deletes": speechCloneDeletes.Load(), "speech_clone_files": speechCloneFiles.Load(), "speech_clone_demos": speechCloneDemos.Load(), "seedance_creates": seedanceCreates.Load(), "seedance_last": last})
+			json.NewEncoder(writer).Encode(map[string]any{"dispatches": dispatched.Load(), "turns": loggedTurns(), "video_creates": videoCreates.Load(), "speech_voices": speechVoices.Load(), "speech_syntheses": speechSyntheses.Load(), "speech_stream_first_chunk_ms": speechStreamFirstChunk.Load(), "speech_stream_first_chunk_bytes": speechStreamFirstBytes.Load(), "speech_stream_release_ms": speechStreamReleaseAt.Load(), "speech_stream_terminal_ms": speechStreamTerminal.Load(), "speech_stream_cancels": speechStreamCancels.Load(), "speech_async_submits": speechAsyncSubmits.Load(), "speech_async_queries": speechAsyncQueries.Load(), "speech_async_retrieves": speechAsyncRetrieves.Load(), "speech_clone_uploads": speechCloneUploads.Load(), "speech_clone_creates": speechCloneCreates.Load(), "speech_clone_deletes": speechCloneDeletes.Load(), "speech_clone_files": speechCloneFiles.Load(), "speech_clone_demos": speechCloneDemos.Load(), "speech_design_creates": speechDesignCreates.Load(), "speech_design_checks": speechDesignChecks.Load(), "speech_design_deletes": speechDesignDeletes.Load(), "seedance_creates": seedanceCreates.Load(), "seedance_last": last})
 			return
 		}
 		if request.Method == "POST" && request.URL.Path == "/test/speech-stream-mode" {
@@ -778,8 +819,16 @@ func consoleJourneyAtWidth(width int) error {
 			return
 		}
 		if request.Method == "POST" && request.URL.Path == "/v1/delete_voice" {
-			speechCloneDeletes.Add(1)
+			var input struct {
+				VoiceType string `json:"voice_type"`
+			}
+			_ = json.NewDecoder(request.Body).Decode(&input)
 			writer.Header().Set("Content-Type", "application/json")
+			if input.VoiceType == "voice_generation" {
+				speechDesignDeletes.Add(1)
+			} else {
+				speechCloneDeletes.Add(1)
+			}
 			fmt.Fprint(writer, `{"base_resp":{"status_code":0,"status_msg":"success"}}`)
 			return
 		}
@@ -787,6 +836,21 @@ func consoleJourneyAtWidth(width int) error {
 			speechCloneFiles.Add(1)
 			writer.Header().Set("Content-Type", "application/json")
 			fmt.Fprint(writer, `{"base_resp":{"status_code":0,"status_msg":"success"},"file_id":7001}`)
+			return
+		}
+		if request.Method == "POST" && request.URL.Path == "/v1/voice_design" {
+			count := speechDesignCreates.Add(1)
+			var input struct {
+				Prompt      string `json:"prompt"`
+				PreviewText string `json:"preview_text"`
+			}
+			_ = json.NewDecoder(request.Body).Decode(&input)
+			voiceID := fmt.Sprintf("design-voice-%d", count)
+			speechDesignMu.Lock()
+			speechDesignVoiceIDs = append(speechDesignVoiceIDs, voiceID)
+			speechDesignMu.Unlock()
+			writer.Header().Set("Content-Type", "application/json")
+			fmt.Fprintf(writer, `{"base_resp":{"status_code":0,"status_msg":"success"},"voice_id":%q,"trial_audio":%q,"trace_id":"controlled-design-trace","extra_info":{"usage_characters":%d}}`, voiceID, controlledDesignTrial(), len([]rune(input.PreviewText)))
 			return
 		}
 		if request.Method == "POST" && request.URL.Path == "/v1/t2a_v2" {
@@ -1245,11 +1309,13 @@ func openConsoleHandlerWithSeed(location relay.Location, authority, testAuthorit
 	server.StartVideoWorker(workerContext)
 	server.StartSpeechAsyncWorker(workerContext)
 	server.StartSpeechCloneWorker(workerContext)
+	server.StartSpeechDesignWorker(workerContext)
 	return handler, func() error {
 		cancelWorker()
 		server.StopVideoWorker()
 		server.StopSpeechAsyncWorker()
 		server.StopSpeechCloneWorker()
+		server.StopSpeechDesignWorker()
 		return store.Close()
 	}, nil
 }

@@ -4,7 +4,7 @@ import { enumLabel, money, sourceKind } from '../shared/format';
 import { usePageAction } from '../shared/usePageAction';
 import { usePageData } from '../shared/usePageData';
 import { Actions, AsyncBody, col, DataTable, FactTree } from '../shared/ui';
-import { boundEditor, editorAction, grantEditor, modelEditor, priceEditor, speechAsyncEditor, speechCloneEditor } from './editors';
+import { boundEditor, editorAction, grantEditor, modelEditor, priceEditor, speechAsyncEditor, speechCloneEditor, speechDesignEditor } from './editors';
 import { ModelImportPanel } from './model-import';
 
 // protocol names the capability a model actually speaks. It follows the stored
@@ -170,7 +170,7 @@ function ModelsTable({ values, favorites, favoritesFailed, onImport }: { values:
                       });
                     }],
                     ['租户授权', () => editorAction(c, () => grantEditor(c, row.alias))],
-                    ...(row.kind === 'speech' ? [['长文本配置', () => editorAction(c, () => speechAsyncEditor(c, row.alias))] as [string, () => void], ['音色复刻配置', () => editorAction(c, () => speechCloneEditor(c, row.alias))] as [string, () => void]] : []),
+                    ...(row.kind === 'speech' ? [['长文本配置', () => editorAction(c, () => speechAsyncEditor(c, row.alias))] as [string, () => void], ['音色复刻配置', () => editorAction(c, () => speechCloneEditor(c, row.alias))] as [string, () => void], ['文字设计配置', () => editorAction(c, () => speechDesignEditor(c, row.alias))] as [string, () => void]] : []),
                     ['上界', () => boundEditor(c, row.alias)],
                     ['详情', async () => {
                       const [versions, bounds] = await Promise.all([

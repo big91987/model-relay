@@ -260,6 +260,26 @@
         "report_name": "real-speech-clone.md",
         "default_path": "test-results/private/minimax-tts-clone.env"
       }
+    },
+    "real-speech-design-private": {
+      "commands": [
+        [
+          "go",
+          "test",
+          "-count=1",
+          "-v",
+          "./tests/realprovider",
+          "-run",
+          "TestRealProviderSpeechDesignPrivateReference"
+        ]
+      ],
+      "budget_ms": 1200000,
+      "post": {
+        "requires_env": "REALPROVIDER_SPEECH_DESIGN_ENV_FILE",
+        "report_env": "REALPROVIDER_SPEECH_DESIGN_REPORT",
+        "report_name": "real-speech-design.md",
+        "default_path": "test-results/private/minimax-tts-design.env"
+      }
     }
   },
   "rules": [

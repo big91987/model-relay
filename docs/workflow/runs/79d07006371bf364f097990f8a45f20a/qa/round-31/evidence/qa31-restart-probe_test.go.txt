@@ -1,0 +1,158 @@
+package relay
+
+import (
+	"testing"
+	"time"
+)
+
+// Temporary independent-QA probe (execution 31) for the restart branches that
+// the delivered suite does not pin: generating→creation_unknown,
+// previewing→ready (trial unavailable, receipt charged) and
+// deleting→delete_unknown (selection invalidated). It is not part of the
+// delivered test suite; the source copy is kept under the QA evidence folder
+// and the file is removed after the run.
+func TestQA31DesignRestartBranches(t *testing.T) {
+	t.Run("generating becomes creation unknown without resend", func(t *testing.T) {
+		fixture := newSpeechFixture(t)
+		fixture.enableDesign(nil)
+		status, created := fixture.createDesign("qa31-recover-generating", designInput())
+		if status != 202 {
+			t.Fatalf("create: %d %v", status, created)
+		}
+		requestID := created["request_id"].(string)
+		if _, err := fixture.server.Store.DB.Exec("UPDATE speech_designs SET state='generating' WHERE request_id=?", requestID); err != nil {
+			t.Fatalf("simulate dispatch: %v", err)
+		}
+		if _, err := fixture.server.Store.DB.Exec("UPDATE requests SET state='started' WHERE id=?", requestID); err != nil {
+			t.Fatalf("simulate request: %v", err)
+		}
+		if _, err := fixture.server.Store.DB.Exec("UPDATE admissions SET running=1,pending=1,fee_reserved=1 WHERE request_id=?", requestID); err != nil {
+			t.Fatalf("simulate admission: %v", err)
+		}
+
+		if err := fixture.server.Store.recoverSpeechDesigns(); err != nil {
+			t.Fatalf("recover: %v", err)
+		}
+		status, detail := fixture.designDetail(requestID)
+		if status != 200 || detail["state"] != "creation_unknown" || detail["error_code"] != "speech_design_creation_unknown" || detail["fee_status"] != "pending" {
+			t.Fatalf("generating recovery: %d %v", status, detail)
+		}
+		var requestState, code string
+		var running, pending, reserved int
+		if err := fixture.server.Store.DB.QueryRow("SELECT state,error_code FROM requests WHERE id=?", requestID).Scan(&requestState, &code); err != nil {
+			t.Fatalf("request state: %v", err)
+		}
+		if err := fixture.server.Store.DB.QueryRow("SELECT running,pending,fee_reserved FROM admissions WHERE request_id=?", requestID).Scan(&running, &pending, &reserved); err != nil {
+			t.Fatalf("admission state: %v", err)
+		}
+		if requestState != "submit_unknown" || code != "speech_design_creation_unknown" || running != 0 || pending != 1 || reserved != 0 {
+			t.Fatalf("generating recovery rows: request=%s/%s admission=%d/%d/%d", requestState, code, running, pending, reserved)
+		}
+		var charges int
+		if err := fixture.server.Store.DB.QueryRow("SELECT count(*) FROM charge_entries WHERE request_id=?", requestID).Scan(&charges); err != nil || charges != 0 {
+			t.Fatalf("unknown must not write charges: %d %v", charges, err)
+		}
+		if fixture.upstream.designHits != 0 {
+			t.Fatalf("restart recovery resent the design: %d", fixture.upstream.designHits)
+		}
+	})
+
+	t.Run("previewing becomes ready with trial unavailable and receipt charged", func(t *testing.T) {
+		fixture := newSpeechFixture(t)
+		price := int64(7)
+		fixture.enableDesign(price)
+		status, created := fixture.createDesign("qa31-recover-previewing", designInput())
+		if status != 202 {
+			t.Fatalf("create: %d %v", status, created)
+		}
+		requestID := created["request_id"].(string)
+		nowText := time.Now().UTC().Format(time.RFC3339Nano)
+		if _, err := fixture.server.Store.DB.Exec("UPDATE speech_designs SET state='previewing',voice_id='design-voice-9',usage_characters=5,generated_at=?,state_changed_at=?,updated_at=? WHERE request_id=?", nowText, nowText, nowText, requestID); err != nil {
+			t.Fatalf("simulate previewing: %v", err)
+		}
+		if _, err := fixture.server.Store.DB.Exec("UPDATE requests SET state='started' WHERE id=?", requestID); err != nil {
+			t.Fatalf("simulate request: %v", err)
+		}
+		if _, err := fixture.server.Store.DB.Exec("UPDATE admissions SET running=1,pending=1,fee_reserved=12 WHERE request_id=?", requestID); err != nil {
+			t.Fatalf("simulate admission: %v", err)
+		}
+
+		if err := fixture.server.Store.recoverSpeechDesigns(); err != nil {
+			t.Fatalf("recover: %v", err)
+		}
+		status, detail := fixture.designDetail(requestID)
+		if status != 200 || detail["state"] != "ready" || detail["demo_state"] != "unavailable" || detail["voice_id"] != "design-voice-9" {
+			t.Fatalf("previewing recovery: %d %v", status, detail)
+		}
+		if detail["fee_source"] != "provider_receipt+configured_voice_price" || detail["fee_micro_usd"] != "12" || detail["fee_status"] != "confirmed" {
+			t.Fatalf("previewing fee: %v", detail)
+		}
+		var requestState string
+		var running, pending, reserved int
+		if err := fixture.server.Store.DB.QueryRow("SELECT state FROM requests WHERE id=?", requestID).Scan(&requestState); err != nil {
+			t.Fatalf("request state: %v", err)
+		}
+		if err := fixture.server.Store.DB.QueryRow("SELECT running,pending,fee_reserved FROM admissions WHERE request_id=?", requestID).Scan(&running, &pending, &reserved); err != nil {
+			t.Fatalf("admission state: %v", err)
+		}
+		if requestState != "success" || running != 0 || pending != 0 || reserved != 0 {
+			t.Fatalf("previewing recovery rows: request=%s admission=%d/%d/%d", requestState, running, pending, reserved)
+		}
+		rows, err := fixture.server.Store.DB.Query("SELECT reason,fee FROM charge_entries WHERE request_id=? ORDER BY ordinal", requestID)
+		if err != nil {
+			t.Fatalf("charges: %v", err)
+		}
+		defer rows.Close()
+		reasons := map[string]int64{}
+		for rows.Next() {
+			var reason string
+			var fee int64
+			if err := rows.Scan(&reason, &fee); err != nil {
+				t.Fatalf("charge scan: %v", err)
+			}
+			reasons[reason] = fee
+		}
+		if reasons["speech_design_preview"] != 5 || reasons["speech_design_voice_fee"] != 7 {
+			t.Fatalf("previewing charge entries: %v", reasons)
+		}
+		if fixture.upstream.designHits != 0 {
+			t.Fatalf("previewing recovery resent the design: %d", fixture.upstream.designHits)
+		}
+	})
+
+	t.Run("deleting becomes delete unknown and invalidates selection", func(t *testing.T) {
+		fixture := newSpeechFixture(t)
+		fixture.enableDesign(nil)
+		status, created := fixture.createDesign("qa31-recover-deleting", designInput())
+		if status != 202 {
+			t.Fatalf("create: %d %v", status, created)
+		}
+		requestID := created["request_id"].(string)
+		fixture.processDesigns()
+		if status, selected := fixture.designAction("POST", "speech/designs/"+requestID+"/selection", ""); status != 200 || selected["selected"] != true {
+			t.Fatalf("select: %d %v", status, selected)
+		}
+		if _, err := fixture.server.Store.DB.Exec("UPDATE speech_designs SET state='deleting',delete_operation='qa31-delete-op' WHERE request_id=?", requestID); err != nil {
+			t.Fatalf("simulate deleting: %v", err)
+		}
+
+		if err := fixture.server.Store.recoverSpeechDesigns(); err != nil {
+			t.Fatalf("recover: %v", err)
+		}
+		status, detail := fixture.designDetail(requestID)
+		if status != 200 || detail["state"] != "delete_unknown" || detail["selected"] != false {
+			t.Fatalf("deleting recovery: %d %v", status, detail)
+		}
+		var selections int
+		if err := fixture.server.Store.DB.QueryRow("SELECT count(*) FROM speech_design_selections WHERE request_id=?", requestID).Scan(&selections); err != nil || selections != 0 {
+			t.Fatalf("selection row must be removed: %d %v", selections, err)
+		}
+		status, refused := fixture.synthesize("qa31-delete-unknown-synth", map[string]any{"alias": "voice", "voice_id": "design-voice-1", "text": "删除未知后不可合成"})
+		if status == 200 || fixture.upstream.synthHits != 0 {
+			t.Fatalf("delete_unknown synthesised: %d %v hits=%d", status, refused, fixture.upstream.synthHits)
+		}
+		if fixture.upstream.designDeleteHits != 0 {
+			t.Fatalf("restart recovery automatically deleted the vendor voice: %d", fixture.upstream.designDeleteHits)
+		}
+	})
+}

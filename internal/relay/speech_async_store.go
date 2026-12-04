@@ -336,13 +336,14 @@ func (server *Server) admitSpeechAsyncSynthesis(principal Principal, tenantID, k
 	if !ok {
 		return admission, code, speechAsyncStatusForCode(code)
 	}
-	// A private cloned voice is only enabled for the synchronous entry in this
-	// change; the background long-text entry refuses it before touching a
-	// provider (design D-1). The lookup and ownership decision come from the
-	// clone capability's seam, shared with the synchronous admission.
-	if _, access, err := speechCloneVoiceOwnership(server.Store.Schema).VoiceAccess(transaction, tenantID, principal.ID, input.VoiceID); err != nil {
+	// A private voice is only enabled for the synchronous entry in this change;
+	// the background long-text entry refuses it before touching a provider
+	// (design D-1). The private-voice directory asks each capability's own
+	// resolver; this entry consumes only the ownership classification and never
+	// binds or interprets a capability's row.
+	if voice, err := resolveSpeechPrivateVoice(transaction, server.Store.Schema, tenantID, principal.ID, input.VoiceID, input.Alias, keyID, false); err != nil {
 		return admission, "storage_unavailable", 503
-	} else if code := speechVoiceEntryRefusal(access, false, true); code != "" {
+	} else if code := speechVoiceEntryRefusal(voice.Access, false, true); code != "" {
 		return admission, code, speechAsyncStatusForCode(code)
 	}
 	profile, found, err := speechAsyncProfileFor(transaction, input.Alias)

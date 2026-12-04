@@ -419,6 +419,81 @@ func (ownership cloneVoiceOwnership) VoiceAccess(source videoQueryer, tenantID, 
 	return job, speechVoiceOwned, nil
 }
 
+// speechClonePrivateVoiceSource is the clone capability's own resolver for a
+// synthesis voice id: the job lookup and its ownership rule come from the clone
+// seam, and the usability rule plus the creation-time provider binding come
+// from speechCloneVoiceAvailable. No other capability reads these rows.
+func speechClonePrivateVoiceSource(schema int) speechPrivateVoiceSource {
+	return clonePrivateVoiceSource{schema: schema}
+}
+
+type clonePrivateVoiceSource struct {
+	schema int
+}
+
+var _ speechPrivateVoiceSource = clonePrivateVoiceSource{}
+
+func (source clonePrivateVoiceSource) Resolve(transaction *sql.Tx, tenantID, creatorID, voiceID, alias, keyID string, bind bool) (speechPrivateVoiceResolution, bool, error) {
+	job, access, err := speechCloneVoiceOwnership(source.schema).VoiceAccess(transaction, tenantID, creatorID, voiceID)
+	if err != nil {
+		return speechPrivateVoiceResolution{}, false, err
+	}
+	if access == speechVoiceSystem {
+		return speechPrivateVoiceResolution{}, false, nil
+	}
+	resolution := speechPrivateVoiceResolution{Access: access}
+	if access == speechVoiceForeign || !bind {
+		return resolution, true, nil
+	}
+	code, err := speechCloneVoiceAvailable(transaction, job, alias, keyID)
+	if err != nil {
+		return speechPrivateVoiceResolution{}, true, err
+	}
+	resolution.Code = code
+	resolution.UpstreamID, resolution.ProviderModel = job.UpstreamID, job.ProviderModel
+	return resolution, true, nil
+}
+
+// VoiceIDTaken answers the identifier-collision question from this capability's
+// own row: a clone job already binds the provider voice id.
+func (source clonePrivateVoiceSource) VoiceIDTaken(transaction *sql.Tx, requestID, voiceID string) (bool, error) {
+	var count int
+	if err := transaction.QueryRow("SELECT count(*) FROM speech_clone_jobs WHERE voice_id=?", voiceID).Scan(&count); err != nil {
+		return false, err
+	}
+	return count > 0, nil
+}
+
+// speechCloneReconciliationOwner is the clone capability's own rule for an
+// operator-confirmed reconciliation: it discriminates its ledger row, names its
+// charge reason and writes the confirmed usage to speech_clone_jobs. The shared
+// reconciliation writer only calls this owner.
+func speechCloneReconciliationOwner(schema int) speechReconciliationOwner {
+	return cloneReconciliationOwner{installed: schema >= speechCloneSchemaLevel}
+}
+
+type cloneReconciliationOwner struct {
+	installed bool
+}
+
+var _ speechReconciliationOwner = cloneReconciliationOwner{}
+
+func (owner cloneReconciliationOwner) Owns(transaction *sql.Tx, requestID string) (bool, error) {
+	if !owner.installed {
+		return false, nil
+	}
+	return speechCloneJobExists(transaction, requestID)
+}
+
+func (cloneReconciliationOwner) ReasonCode() string {
+	return speechCloneReconcileReason
+}
+
+func (cloneReconciliationOwner) RecordUsage(transaction *sql.Tx, requestID string, characters int64) error {
+	_, err := transaction.Exec("UPDATE speech_clone_jobs SET usage_characters=? WHERE request_id=?", characters, requestID)
+	return err
+}
+
 // speechCloneJobExists identifies the clone capability of a ledger row by the
 // presence of its job row, mirroring the async discriminator.
 func speechCloneJobExists(transaction *sql.Tx, requestID string) (bool, error) {

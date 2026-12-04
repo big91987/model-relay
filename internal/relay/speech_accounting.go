@@ -122,6 +122,52 @@ func speechCloneChargesFor(usage *int64, voicePrice *int64, costRate, feeRate in
 	return plan, nil
 }
 
+// Voice-design charge reasons. The preview-character receipt and the optional
+// configured per-voice design price are always distinct entries; the
+// reconciliation entry is written by the shared operator path.
+const (
+	speechDesignPreviewReason   = "speech_design_preview"
+	speechDesignVoiceFeeReason  = "speech_design_voice_fee"
+	speechDesignReconcileReason = "speech_design_reconciliation"
+)
+
+// speechDesignChargesFor derives the design settlement plan from one provider
+// character receipt and the optional configured per-voice design price. An
+// absent receipt leaves the preview-character fee pending (never a confirmed
+// zero); a configured price is a second, always-known entry.
+func speechDesignChargesFor(usage *int64, voicePrice *int64, costRate, feeRate int64) (speechDesignChargePlan, error) {
+	plan := speechDesignChargePlan{}
+	if usage != nil {
+		cost, fee, err := speechChargeAmountsFor(*usage, costRate, feeRate)
+		if err != nil {
+			return plan, err
+		}
+		plan.Charges = append(plan.Charges, speechDesignChargeEntry{
+			Ordinal:    1,
+			Cost:       cost,
+			Fee:        fee,
+			Characters: *usage,
+			Reason:     speechDesignPreviewReason,
+			Evidence:   "provider_usage_characters",
+		})
+	} else {
+		plan.Pending = 1
+	}
+	if voicePrice != nil {
+		ordinal := 1
+		if usage != nil {
+			ordinal = 2
+		}
+		plan.Charges = append(plan.Charges, speechDesignChargeEntry{
+			Ordinal:  ordinal,
+			Fee:      *voicePrice,
+			Reason:   speechDesignVoiceFeeReason,
+			Evidence: "configured_voice_price",
+		})
+	}
+	return plan, nil
+}
+
 // speechOperationFingerprint is the canonical idempotency fingerprint. It
 // includes the capability namespace, alias, voice, the text digest (never the
 // text) and the normalized parameters. The streamed entry uses its own

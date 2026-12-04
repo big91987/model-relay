@@ -1,0 +1,31 @@
+# Independent QA browser runs, round 24 (redacted tool summaries)
+# Tool: project browser runner; real Go production handler + isolated SQLite schema 12;
+# upstream is the explicit controlled loopback test double, not a real supplier.
+
+BROWSER_PHASE name=console state=start utc=2026-12-04T13:18:08.308079Z
+BROWSER_CONSOLE_SETUP width=1280 schema=12 sqlite=custom serve=in-process-production-handler policy=controlled-loopback video_poll=1s
+{"suite":"console-real-go-ui","width":1280,"result":"passed","provider":"controlled_http_not_supplier","coverage":"twelve-pages + ... + speech instant/streaming playback download stop and voice recovery + background long-text config limit submit refresh-success download recovery and call-log character reconciliation + speech text-design description create trial select synthesise delete and recovery + records request-id exact query with empty state and invalid-time recovery"}
+BROWSER_CONSOLE width=1280 result=passed provider=controlled_http_not_supplier
+BROWSER_PHASE name=console state=end utc=2026-12-04T13:19:55.977132Z elapsed_ms=107668 ok=true
+
+BROWSER_PHASE name=console state=start utc=2026-12-04T13:20:03.12017Z
+BROWSER_CONSOLE_SETUP width=390 schema=12 sqlite=custom serve=in-process-production-handler policy=controlled-loopback video_poll=1s
+{"suite":"console-real-go-ui","width":390,"result":"passed","provider":"controlled_http_not_supplier","coverage":"twelve-pages + ... + speech text-design description create trial select synthesise delete and recovery + records request-id exact query with empty state and invalid-time recovery"}
+BROWSER_CONSOLE width=390 result=passed provider=controlled_http_not_supplier
+BROWSER_PHASE name=console state=end utc=2026-12-04T13:21:50.353306Z elapsed_ms=107232 ok=true
+
+BROWSER_PHASE name=console state=start utc=2026-12-04T13:21:54.410688Z
+BROWSER_CONSOLE_SETUP width=1440 schema=12 sqlite=custom serve=in-process-production-handler policy=controlled-loopback video_poll=1s
+{"suite":"console-real-go-ui","width":1440,"result":"passed","provider":"controlled_http_not_supplier","coverage":"twelve-pages + ... + speech text-design description create trial select synthesise delete and recovery + records request-id exact query with empty state and invalid-time recovery"}
+BROWSER_CONSOLE width=1440 result=passed provider=controlled_http_not_supplier
+BROWSER_PHASE name=console state=end utc=2026-12-04T13:23:39.63918Z elapsed_ms=105227 ok=true
+
+# Journey assertions exercised by console-real-go-ui (stage names from console.mjs):
+# speech-design-<width>: fill prompt/preview, POST /admin/api/speech/designs -> 202 accepted,
+#   no invented voice_id, wait ready, exactly one design provider call.
+# speech-design-trial-<width>: play trial, speech_design_creates stays 1.
+# speech-design-select-<width>: explicit selection, speech_syntheses count unchanged.
+# speech-design-synthesize-<width>: use designed voice for a different text, separate
+#   request id, speech_design_creates stays 1.
+# speech-design-delete-<width>: delete, one delete call; 390px labelled scroll region.
+# Screenshots: test-results/speech-design-{1280,1440,390}.png (copied into this folder).

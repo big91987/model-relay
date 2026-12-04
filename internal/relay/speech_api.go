@@ -36,6 +36,9 @@ func (server *Server) speechAPI(writer http.ResponseWriter, request *http.Reques
 	if server.speechAsyncAPI(writer, request, current) {
 		return true
 	}
+	if server.speechDesignAPI(writer, request, current) {
+		return true
+	}
 	if server.speechCloneAPI(writer, request, current) {
 		return true
 	}

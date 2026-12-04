@@ -1,0 +1,93 @@
+package relay
+
+// Temporary QA probe for issue #184. It is deleted after execution; it is not
+// part of the delivered candidate. It exercises branches the durable suite does
+// not cover: definite provider rejection with fee release and an explicit retry,
+// a transport-unknown outcome, and switching the current selection.
+
+import "testing"
+
+func TestQADesignRejectionReleaseRetry(t *testing.T) {
+	fixture := newSpeechFixture(t)
+	fixture.enableDesign(nil)
+	fixture.upstream.designCode = 401
+	status, created := fixture.createDesign("qa-fail-1", designInput())
+	if status != 202 {
+		t.Fatalf("create: %d %v", status, created)
+	}
+	fixture.processDesigns()
+	status, detail := fixture.designDetail(created["request_id"].(string))
+	if status != 200 || detail["state"] != "failed" || detail["error_code"] != "provider_auth_failed" {
+		t.Fatalf("failed detail: %d %v", status, detail)
+	}
+	if detail["fee_micro_usd"] != nil || detail["fee_source"] != "not_charged" {
+		t.Fatalf("failed fee must not be charged: %v", detail)
+	}
+	fixture.upstream.designCode = 0
+	status, retried := fixture.createDesign("qa-fail-2", designInput())
+	if status != 202 {
+		t.Fatalf("retry after failure: %d %v", status, retried)
+	}
+	fixture.processDesigns()
+	status, done := fixture.designDetail(retried["request_id"].(string))
+	if status != 200 || done["state"] != "ready" {
+		t.Fatalf("retry detail: %d %v", status, done)
+	}
+}
+
+func TestQADesignTransportUnknownNeverRetries(t *testing.T) {
+	fixture := newSpeechFixture(t)
+	fixture.enableDesign(nil)
+	fixture.upstream.designUnknown = true
+	status, created := fixture.createDesign("qa-unknown-1", designInput())
+	if status != 202 {
+		t.Fatalf("create: %d %v", status, created)
+	}
+	fixture.processDesigns()
+	status, detail := fixture.designDetail(created["request_id"].(string))
+	if status != 200 || detail["state"] != "creation_unknown" || detail["fee_status"] != "pending" {
+		t.Fatalf("unknown detail: %d %v", status, detail)
+	}
+	fixture.processDesigns()
+	if fixture.upstream.designHits != 1 {
+		t.Fatalf("unknown design retried: %d", fixture.upstream.designHits)
+	}
+}
+
+func TestQADesignSelectionSwitches(t *testing.T) {
+	fixture := newSpeechFixture(t)
+	fixture.enableDesign(nil)
+	status, first := fixture.createDesign("qa-switch-1", designInput())
+	if status != 202 {
+		t.Fatalf("first create: %d %v", status, first)
+	}
+	firstID := first["request_id"].(string)
+	fixture.processDesigns()
+	secondInput := designInput()
+	secondInput["display_name"] = "第二个设计音色"
+	fixture.upstream.designVoiceID = "design-voice-2"
+	status, second := fixture.createDesign("qa-switch-2", secondInput)
+	if status != 202 {
+		t.Fatalf("second create: %d %v", status, second)
+	}
+	secondID := second["request_id"].(string)
+	fixture.processDesigns()
+	if status, _ := fixture.designAction("POST", "speech/designs/"+firstID+"/selection", ""); status != 200 {
+		t.Fatalf("select first: %d", status)
+	}
+	if _, secondDetail := fixture.designDetail(secondID); secondDetail["state"] != "ready" {
+		t.Fatalf("second design state: %v", secondDetail)
+	}
+	if status, body := fixture.designAction("POST", "speech/designs/"+secondID+"/selection", ""); status != 200 {
+		t.Fatalf("select second: %d %v", status, body)
+	}
+	status, available := fixture.designAvailable()
+	selection, _ := available["selection"].(map[string]any)
+	if status != 200 || selection["request_id"] != secondID || selection["valid"] != true {
+		t.Fatalf("selection switch: %d %v", status, available)
+	}
+	status, firstDetail := fixture.designDetail(firstID)
+	if status != 200 || firstDetail["selected"] != false {
+		t.Fatalf("old selection must be replaced: %d %v", status, firstDetail)
+	}
+}

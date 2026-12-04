@@ -1,0 +1,46 @@
+Independent QA browser runs (project browser connector, real Go production handler, schema 12, controlled loopback upstream)
+Candidate working tree = tests receipt source 975b5d11... ; provider = controlled_http_not_supplier (not a real supplier).
+
+# scope 1280
+BROWSER_PHASE name=console state=start utc=2026-12-04T11:11:37.16406Z
+BROWSER_CONSOLE_SETUP width=1280 schema=12 sqlite=custom serve=in-process-production-handler policy=controlled-loopback video_poll=1s
+{"suite":"console-editor-interruption","width":1280,"result":"passed","controlled_get_hold":true,"new_editor_save_enabled":true,"service_posts":1,"canceled_editor_posts":0}
+{"suite":"console-faults","width":1280,"result":"passed","cases":[{"case":"issuance-lost-response","mutations":1,"reads":3,"committed_status":201,"read_statuses":[503,404,200],"secret_replayed":false,"result":"passed"},{"case":"rotation-lost-response","mutations":1,"reads":3,"committed_status":200,"read_statuses":[503,404,200],"secret_replayed":false,"stacked_transition_status":409,"result":"passed"},{"case":"double-normal","proxy_posts":1,"admissions":1,"attempts":1,"actual_upstream_dispatches":1,"input_tokens":3,"output_tokens":4,"result":"passed"},{"case":"double-sse","proxy_posts":1,"admissions":1,"attempts":1,"actual_upstream_dispatches":1,"input_tokens":3,"output_tokens":4,"result":"passed"}]}
+{"suite":"speech-stream-timeline","width":1280,"first_play_before_terminal":true}
+{"suite":"console-theme","width":1280,"result":"passed"}
+{"suite":"console-real-go-ui","width":1280,"result":"passed","provider":"controlled_http_not_supplier"}
+BROWSER_CONSOLE width=1280 result=passed provider=controlled_http_not_supplier
+BROWSER_PHASE name=console state=end utc=2026-12-04T11:13:23.742446Z elapsed_ms=106578 ok=true
+
+# scope 390
+BROWSER_PHASE name=console state=start utc=2026-12-04T11:13:27.689732Z
+BROWSER_CONSOLE_SETUP width=390 schema=12 sqlite=custom serve=in-process-production-handler policy=controlled-loopback video_poll=1s
+{"suite":"console-editor-interruption","width":390,"result":"passed","controlled_get_hold":true,"new_editor_save_enabled":true,"service_posts":1,"canceled_editor_posts":0}
+{"suite":"console-faults","width":390,"result":"passed","cases":[{"case":"issuance-lost-response","mutations":1,"reads":3,"committed_status":201,"read_statuses":[503,404,200],"secret_replayed":false,"result":"passed"},{"case":"rotation-lost-response","mutations":1,"reads":3,"committed_status":200,"read_statuses":[503,404,200],"secret_replayed":false,"stacked_transition_status":409,"result":"passed"},{"case":"double-normal","proxy_posts":1,"admissions":1,"attempts":1,"actual_upstream_dispatches":1,"input_tokens":3,"output_tokens":4,"result":"passed"},{"case":"double-sse","proxy_posts":1,"admissions":1,"attempts":1,"actual_upstream_dispatches":1,"input_tokens":3,"output_tokens":4,"result":"passed"}]}
+{"suite":"speech-stream-timeline","width":390,"first_play_before_terminal":true}
+{"suite":"console-theme","width":390,"result":"passed"}
+{"suite":"console-real-go-ui","width":390,"result":"passed","provider":"controlled_http_not_supplier"}
+BROWSER_CONSOLE width=390 result=passed provider=controlled_http_not_supplier
+BROWSER_PHASE name=console state=end utc=2026-12-04T11:15:12.430965Z elapsed_ms=104740 ok=true
+
+# scope 1440
+BROWSER_PHASE name=console state=start utc=2026-12-04T11:15:14.082467Z
+BROWSER_CONSOLE_SETUP width=1440 schema=12 sqlite=custom serve=in-process-production-handler policy=controlled-loopback video_poll=1s
+{"suite":"console-editor-interruption","width":1440,"result":"passed","controlled_get_hold":true,"new_editor_save_enabled":true,"service_posts":1,"canceled_editor_posts":0}
+{"suite":"console-faults","width":1440,"result":"passed","cases":[{"case":"issuance-lost-response","mutations":1,"reads":3,"committed_status":201,"read_statuses":[503,404,200],"secret_replayed":false,"result":"passed"},{"case":"rotation-lost-response","mutations":1,"reads":3,"committed_status":200,"read_statuses":[503,404,200],"secret_replayed":false,"stacked_transition_status":409,"result":"passed"},{"case":"double-normal","proxy_posts":1,"admissions":1,"attempts":1,"actual_upstream_dispatches":1,"input_tokens":3,"output_tokens":4,"result":"passed"},{"case":"double-sse","proxy_posts":1,"admissions":1,"attempts":1,"actual_upstream_dispatches":1,"input_tokens":3,"output_tokens":4,"result":"passed"}]}
+{"suite":"speech-stream-timeline","width":1440,"first_play_before_terminal":true}
+{"suite":"console-theme","width":1440,"result":"passed"}
+{"suite":"console-real-go-ui","width":1440,"result":"passed","provider":"controlled_http_not_supplier"}
+BROWSER_CONSOLE width=1440 result=passed provider=controlled_http_not_supplier
+BROWSER_PHASE name=console state=end utc=2026-12-04T11:16:57.522985Z elapsed_ms=103440 ok=true
+
+# Speech-design assertions executed inside console.mjs (stage speech-design-*), all three viewports:
+# - POST /admin/api/speech/designs -> 202 accepted, voice_id null before any provider call
+# - poll to state=ready; provider design calls == 1; demo_state=ready (controlled WAV decoded)
+# - trial playback keeps design calls == 1
+# - explicit selection shows data-speech-design-selected=1 and does not call synthesis
+# - synthesis with the selected voice uses the same voice_id, distinct request id, design calls stays 1
+# - delete -> state=deleted, exactly one delete call
+# - 390px design records remain in a labelled scroll region
+# Note: the suite's printed coverage summary string is static and does not list the new design
+# stages; the assertions above are executed by tests/browser/console.mjs lines 1765-1827.

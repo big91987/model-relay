@@ -1,0 +1,39 @@
+
+ RUN  v5.1.2 <workspace>/web
+
+Not implemented: Window's confirm() method
+ ✓ tests/speech-design.test.tsx > speech design section > shows the real empty state and a specific reason when the model has no design capability 43ms
+ ✓ tests/speech-design.test.tsx > speech design section > rejects over-limit input locally and keeps the text without submitting 16ms
+ ✓ tests/speech-design.test.tsx > speech design section > submits with a fresh operation id, displays the selected candidate and only sends selection on select 14ms
+ ✓ tests/speech-design.test.tsx > speech design section > plays the trial through the product audio endpoint and never exposes the hex payload 10ms
+ ✓ tests/speech-design.test.tsx > speech design section > renders the three fee states without disguising partial knowledge 16ms
+ ✓ tests/speech.test.tsx > speech page > lists only usable speech keys and priced models and queries real voices 41ms
+ ✓ tests/speech.test.tsx > speech page > counts code points including emoji and rejects over-limit locally 46ms
+ ✓ tests/speech-clone.test.tsx > speech clone section > shows the real empty state and disables creation when the model has no clone capability 41ms
+ ✓ tests/speech-clone.test.tsx > speech clone section > projects only the creator rows and exposes detail/delete/check actions 9ms
+ ✓ tests/speech-clone.test.tsx > speech clone section > keeps a created voice usable when the preview is unavailable 7ms
+ ✓ tests/speech-clone.test.tsx > speech clone section > renders a failed creation with the corrective reason and never hides unknown fees 5ms
+Not implemented: HTMLMediaElement's play() method
+Not implemented: HTMLMediaElement's play() method
+ ✓ tests/speech-clone.test.tsx > speech page cloned source > recovers from an unavailable preview into a synchronous read with the same voice 46ms
+ ✓ tests/speech-clone.test.tsx > speech page cloned source > submits a synchronous generation with the private voice id 20ms
+Not implemented: HTMLMediaElement's play() method
+ ✓ tests/speech-design.test.tsx > speech design state isolation > clears the form, candidates, selection and trial when the Key changes 41ms
+ ✓ tests/speech-design.test.tsx > speech design state isolation > clears the form when the model or tenant changes 15ms
+ ✓ tests/speech-design.test.tsx > speech design state isolation > discards a late candidate response after the refresh token changes 8ms
+ ✓ tests/speech-design.test.tsx > speech page designed source > uses the explicitly selected design voice with a synchronous generation 16ms
+ ✓ tests/speech.test.tsx > speech page > accepts a streamed generation, plays before completion and reads back the terminal receipt 2074ms
+ ✓ tests/speech.test.tsx > speech page > offers an explicit play button when autoplay is rejected without a second request 37ms
+ ✓ tests/speech.test.tsx > speech page > submits once on a double click and stops once on a double stop 34ms
+ ✓ tests/speech.test.tsx > speech page > stops the upstream and shows a correction when the media element fails 21ms
+ ✓ tests/speech.test.tsx > speech page > shows a readable failure and retries with a new operation id 21ms
+ ✓ tests/speech.test.tsx > speech page > shows the blocked state when no speech model is authorized 7ms
+ ✓ tests/speech.test.tsx > speech page > distinguishes an empty voice catalogue from a provider failure and retries 17ms
+ ✓ tests/speech.test.tsx > speech page > clears the result and disconnects media when the tenant changes 20ms
+ ✓ tests/speech.test.tsx > speech page > clears stale voices and ignores a late response when the model changes 26ms
+
+ Test Files  3 passed (3)
+      Tests  26 passed (26)
+   Start at  22:01:12
+   Duration  3.09s (tests 59%, environment 31%, setup 7%, transform 1%, import 1%)
+

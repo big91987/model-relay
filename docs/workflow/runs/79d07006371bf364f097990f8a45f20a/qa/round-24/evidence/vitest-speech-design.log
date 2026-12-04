@@ -1,0 +1,19 @@
+
+ RUN  v5.1.2 <workspace>/web
+
+ ✓ tests/speech-design.test.tsx > speech design section > shows the real empty state and a specific reason when the model has no design capability 49ms
+ ✓ tests/speech-design.test.tsx > speech design section > rejects over-limit input locally and keeps the text without submitting 18ms
+ ✓ tests/speech-design.test.tsx > speech design section > submits with a fresh operation id, displays the selected candidate and only sends selection on select 15ms
+ ✓ tests/speech-design.test.tsx > speech design section > plays the trial through the product audio endpoint and never exposes the hex payload 11ms
+Not implemented: HTMLMediaElement's play() method
+ ✓ tests/speech-design.test.tsx > speech design section > renders the three fee states without disguising partial knowledge 17ms
+ ✓ tests/speech-design.test.tsx > speech design state isolation > clears the form, candidates, selection and trial when the Key changes 42ms
+ ✓ tests/speech-design.test.tsx > speech design state isolation > clears the form when the model or tenant changes 18ms
+ ✓ tests/speech-design.test.tsx > speech design state isolation > discards a late candidate response after the refresh token changes 9ms
+ ✓ tests/speech-design.test.tsx > speech page designed source > uses the explicitly selected design voice with a synchronous generation 19ms
+
+ Test Files  1 passed (1)
+      Tests  9 passed (9)
+   Start at  21:18:01
+   Duration  885ms (environment 63%, tests 26%, setup 8%, transform 2%, import 1%)
+

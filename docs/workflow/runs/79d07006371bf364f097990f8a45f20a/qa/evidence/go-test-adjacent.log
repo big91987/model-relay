@@ -1,0 +1,46 @@
+=== RUN   TestHTTPRestartAndBackup
+    persistence_test.go:14: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+--- FAIL: TestHTTPRestartAndBackup (0.15s)
+=== RUN   TestInstallationRecovery
+=== PAUSE TestInstallationRecovery
+=== RUN   TestSpeechCloneAuthorizationAndIsolation
+--- PASS: TestSpeechCloneAuthorizationAndIsolation (0.65s)
+=== RUN   TestSpeechClonePrivateVoiceRefusedOnBackgroundEntry
+--- PASS: TestSpeechClonePrivateVoiceRefusedOnBackgroundEntry (0.44s)
+=== RUN   TestSpeechPermissionDenialMatrix
+=== RUN   TestSpeechPermissionDenialMatrix/no_session
+=== RUN   TestSpeechPermissionDenialMatrix/unknown_key
+=== RUN   TestSpeechPermissionDenialMatrix/cross_tenant_key
+=== RUN   TestSpeechPermissionDenialMatrix/disabled_key
+=== RUN   TestSpeechPermissionDenialMatrix/model_not_granted_to_key
+=== RUN   TestSpeechPermissionDenialMatrix/paused_tenant
+=== RUN   TestSpeechPermissionDenialMatrix/tenant_calls_limit
+=== RUN   TestSpeechPermissionDenialMatrix/tenant_rpm_limit
+=== RUN   TestSpeechPermissionDenialMatrix/tenant_concurrency_limit
+=== RUN   TestSpeechPermissionDenialMatrix/tenant_budget_limit
+=== RUN   TestSpeechPermissionDenialMatrix/key_calls_limit
+--- PASS: TestSpeechPermissionDenialMatrix (2.58s)
+    --- PASS: TestSpeechPermissionDenialMatrix/no_session (0.23s)
+    --- PASS: TestSpeechPermissionDenialMatrix/unknown_key (0.23s)
+    --- PASS: TestSpeechPermissionDenialMatrix/cross_tenant_key (0.23s)
+    --- PASS: TestSpeechPermissionDenialMatrix/disabled_key (0.24s)
+    --- PASS: TestSpeechPermissionDenialMatrix/model_not_granted_to_key (0.23s)
+    --- PASS: TestSpeechPermissionDenialMatrix/paused_tenant (0.23s)
+    --- PASS: TestSpeechPermissionDenialMatrix/tenant_calls_limit (0.23s)
+    --- PASS: TestSpeechPermissionDenialMatrix/tenant_rpm_limit (0.23s)
+    --- PASS: TestSpeechPermissionDenialMatrix/tenant_concurrency_limit (0.24s)
+    --- PASS: TestSpeechPermissionDenialMatrix/tenant_budget_limit (0.24s)
+    --- PASS: TestSpeechPermissionDenialMatrix/key_calls_limit (0.24s)
+=== RUN   TestExplicitUpgradeConservation
+=== RUN   TestExplicitUpgradeConservation/mapped
+=== RUN   TestExplicitUpgradeConservation/orphan
+--- PASS: TestExplicitUpgradeConservation (0.04s)
+    --- PASS: TestExplicitUpgradeConservation/mapped (0.02s)
+    --- PASS: TestExplicitUpgradeConservation/orphan (0.02s)
+=== RUN   TestUpgradeAtomicFailureAndSchemaValidation
+--- PASS: TestUpgradeAtomicFailureAndSchemaValidation (0.13s)
+=== CONT  TestInstallationRecovery
+--- PASS: TestInstallationRecovery (0.46s)
+FAIL
+FAIL	model-relay/internal/relay	4.898s
+FAIL
