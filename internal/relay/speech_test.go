@@ -885,7 +885,9 @@ func TestSpeechRuntimeHasOneOwner(t *testing.T) {
 		}
 	}
 	runtime := readRelaySource(t, "speech_runtime.go")
-	for _, marker := range []string{"retention speechRetentionWorker", "voices    speechVoiceCache"} {
+	// Field alignment changes when a component is added, so the assertion names
+	// the owned types rather than an exact whitespace layout.
+	for _, marker := range []string{"speechRetentionWorker", "speechVoiceCache", "speechAsyncPollWorker"} {
 		if !strings.Contains(runtime, marker) {
 			t.Fatalf("speech runtime owner must hold %q", marker)
 		}

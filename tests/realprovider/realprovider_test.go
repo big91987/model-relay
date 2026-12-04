@@ -1143,14 +1143,27 @@ type speechPrivateReference struct {
 // consumed; unknown keys (and every value) stay in memory for this process.
 func loadSpeechPrivateReference(test *testing.T) (speechPrivateReference, []string) {
 	test.Helper()
+	return loadSpeechReference(test, "REALPROVIDER_SPEECH_ENV_FILE")
+}
+
+// loadSpeechAsyncPrivateReference reads the independent real asynchronous
+// reference file, so the long-text capability can be validated without
+// changing the synchronous/streamed evidence already recorded.
+func loadSpeechAsyncPrivateReference(test *testing.T) (speechPrivateReference, []string) {
+	test.Helper()
+	return loadSpeechReference(test, "REALPROVIDER_SPEECH_ASYNC_ENV_FILE")
+}
+
+func loadSpeechReference(test *testing.T, envName string) (speechPrivateReference, []string) {
+	test.Helper()
 	reference := speechPrivateReference{
 		Base:  strings.TrimRight(os.Getenv("PROVIDER_SPEECH_BASE_URL"), "/"),
 		Token: os.Getenv("PROVIDER_SPEECH_TOKEN"),
 		Model: os.Getenv("PROVIDER_SPEECH_MODEL"),
 		Voice: os.Getenv("PROVIDER_SPEECH_VOICE"),
 	}
-	if (reference.Base == "" || reference.Token == "") && os.Getenv("REALPROVIDER_SPEECH_ENV_FILE") != "" {
-		data, err := os.ReadFile(os.Getenv("REALPROVIDER_SPEECH_ENV_FILE"))
+	if (reference.Base == "" || reference.Token == "") && os.Getenv(envName) != "" {
+		data, err := os.ReadFile(os.Getenv(envName))
 		if err != nil {
 			test.Fatalf("private speech reference could not be read inside the test process; no values were printed")
 		}
@@ -1804,6 +1817,203 @@ func TestRealProviderSpeechStreamPrivateReference(t *testing.T) {
 // capture never retained the audio bytes themselves, so this is empty except
 // for a pre-stream JSON answer, which the handler records via Write.
 func streamBodyBytes(capture *realStreamCapture) []byte { return capture.json.Bytes() }
+
+// TestRealProviderSpeechAsyncPrivateReference runs one real asynchronous
+// long-text submission through the production handler in process: submit,
+// poll by the provider task id until a terminal state, and retrieve the audio
+// when the provider produced it. The report contains only structural facts and
+// durations; the text, credentials and provider links never leave memory.
+// Unsupported account/model or unreachable transport is recorded as Blocked,
+// while a reachable provider that rejects, fails or exceeds the wait window is
+// a real failure with a non-zero exit.
+func TestRealProviderSpeechAsyncPrivateReference(test *testing.T) {
+	reference, missing := loadSpeechAsyncPrivateReference(test)
+	if len(missing) > 0 {
+		test.Skipf("real async speech private reference not provided (missing %s); real integration stays Blocked", strings.Join(missing, ", "))
+	}
+	root := test.TempDir()
+	report := &strings.Builder{}
+	fmt.Fprintf(report, "# 真实供应商异步长文本语音核验（Issue #180）\n\n- 执行时间：%s\n- 模式：真实 Go 产品处理器（进程内）+ 隔离临时 SQLite；无回环监听\n- 私有引用：单次测试进程内静默加载；不记录、不回显、不入仓\n- 调用：一次直接短文本异步提交；成功时按 task_id 查询并以产品保存的字节取回音频；无自动重试\n- 费率口径：测试用字符单价 tenant=%d / cost=%d 微美元每百万字符（平台口径，不是供应商实收账单）\n\n", time.Now().UTC().Format(time.RFC3339), realSpeechTenantRate, realSpeechCostRate)
+	flushReport := func() {
+		if destination := os.Getenv("REALPROVIDER_SPEECH_ASYNC_REPORT"); destination != "" {
+			if err := os.WriteFile(destination, []byte(report.String()), 0600); err != nil {
+				test.Fatalf("speech async report write failed")
+			}
+		}
+	}
+	blocked := func(stage, code, detail string) {
+		fmt.Fprintf(report, "## 结论：Blocked（%s）\n\n- 阶段：%s\n- 产品错误码：%s\n- 说明：%s\n- 处置：真实异步能力未验证；不重试，不用受控夹具替代\n\n- 总结论：Blocked（真实异步集成未验证）\n", stage, stage, code, detail)
+		announceSpeechBlocked(stage, code, speechReachability{})
+		flushReport()
+		test.Skipf("real asynchronous speech integration is Blocked at %s (code=%s)", stage, code)
+	}
+	failed := func(stage, detail string) {
+		fmt.Fprintf(report, "## 结论：失败\n\n- 阶段：%s\n- 说明：%s\n- 处置：停止，不重试\n\n- 总结论：实际失败\n", stage, detail)
+		flushReport()
+		test.Fatalf("real asynchronous speech verification failed at %s", stage)
+	}
+
+	directory, keyFile := filepath.Join(root, "data"), filepath.Join(root, "key")
+	password, err := relay.InitConsole(directory, keyFile)
+	if err != nil {
+		test.Fatalf("isolated installation failed")
+	}
+	store, err := relay.Open(directory, keyFile)
+	if err != nil {
+		test.Fatalf("isolated installation could not be opened")
+	}
+	defer store.Close()
+	handler := relay.New(store, relay.Config{Authority: "127.0.0.1:5544", Version: "real-speech-async-private-reference", SpeechAsyncPollInterval: 2 * time.Second})
+	worker, stop := context.WithCancel(context.Background())
+	handler.StartSpeechAsyncWorker(worker)
+	defer func() {
+		stop()
+		handler.StopSpeechAsyncWorker()
+	}()
+	admin := &localAdmin{handler: handler}
+	if status, _ := admin.call(test, "POST", "login", map[string]any{"account": "admin", "password": password}, "", nil); status != 200 {
+		test.Fatal("in-process admin login failed")
+	}
+	if status, body := admin.call(test, "POST", "upstreams", map[string]any{"name": "authorized MiniMax async speech", "url": reference.Base, "token": reference.Token, "enabled": true, "source_kind": "provider"}, "real-async-upstream", nil); status != 201 {
+		failed("upstream_configuration", "产品错误码："+errorCodeOf(body))
+	}
+	if status, body := admin.call(test, "POST", "tenants", map[string]any{"name": "real async speech verification"}, "real-async-tenant", nil); status != 201 {
+		failed("tenant_creation", "产品错误码："+errorCodeOf(body))
+	}
+	if status, body := admin.call(test, "POST", "models", map[string]any{"alias": "real-speech-async", "kind": "speech", "enabled": true, "candidates": []map[string]any{{"upstream_id": 1, "remote_model": reference.Model, "enabled": true, "priority": 0, "weight": 1}}}, "real-async-model", nil); status != 201 {
+		failed("model_creation", "产品错误码："+errorCodeOf(body))
+	}
+	if status, body := admin.call(test, "PUT", "models/real-speech-async/tenant-grants", map[string]any{"tenants": []string{admin.tenant}}, "real-async-grant", nil); status != 200 {
+		failed("tenant_grant", "产品错误码："+errorCodeOf(body))
+	}
+	if status, body := admin.call(test, "POST", "models/real-speech-async/prices", map[string]any{"prices": []map[string]any{{"upstream_id": 1, "cost_character_rate": realSpeechCostRate, "tenant_character_rate": realSpeechTenantRate}}}, "real-async-prices", nil); status != 201 {
+		failed("price_publication", "产品错误码："+errorCodeOf(body))
+	}
+	if status, body := admin.call(test, "PUT", "models/real-speech-async/speech-async", map[string]any{"enabled": true, "character_limit": 100000, "expected_revision": 0}, "real-async-profile", nil); status != 200 {
+		failed("capability_configuration", "产品错误码："+errorCodeOf(body))
+	}
+	status, issued := admin.call(test, "POST", "tenants/"+admin.tenant+"/keys", map[string]any{"name": "real async speech key", "application": "issue-180", "enabled": true, "models": []string{"real-speech-async"}}, "real-async-key", nil)
+	if status != 201 {
+		failed("key_creation", "产品错误码："+errorCodeOf(issued))
+	}
+	var keyPayload struct {
+		ID string `json:"id"`
+	}
+	_ = json.Unmarshal(issued, &keyPayload)
+	keyID := keyPayload.ID
+	// One system-voice query selects a valid authorized voice.
+	status, voicesBody := admin.call(test, "GET", "speech/voices?tenant="+admin.tenant+"&alias=real-speech-async&key="+keyID+"&refresh=1", nil, "", nil)
+	var voices struct {
+		Voices []struct {
+			ID string `json:"voice_id"`
+		} `json:"voices"`
+	}
+	_ = json.Unmarshal(voicesBody, &voices)
+	if status != 200 {
+		code := errorCodeOf(voicesBody)
+		reach := speechReachability{}
+		if code == "provider_timeout" {
+			reach = probeSpeechReachability(reference.Base)
+		}
+		if classifySpeechPreResponse(code, reach) == "blocked" {
+			blocked("system_voice", code, "产品在超时内未取得供应商 HTTP 响应；测试进程直连探测同样失败")
+		}
+		failed("system_voice", "产品错误码："+code)
+	}
+	voice := reference.Voice
+	if voice == "" && len(voices.Voices) > 0 {
+		voice = voices.Voices[0].ID
+	}
+	if voice == "" {
+		failed("system_voice", "供应商未返回可用系统音色")
+	}
+
+	started := time.Now()
+	status, submitBody := admin.call(test, "POST", "speech/async-syntheses?tenant="+admin.tenant, map[string]any{"alias": "real-speech-async", "voice_id": voice, "input_mode": "text", "text": "异步长文本语音核验。"}, "real-async-submission", map[string]string{"X-Console-Key-ID": keyID})
+	submitElapsed := time.Since(started)
+	var projection struct {
+		RequestID       string  `json:"request_id"`
+		State           string  `json:"state"`
+		ErrorCode       string  `json:"error_code"`
+		TextCharacters  int64   `json:"text_characters"`
+		UsageCharacters *int64  `json:"usage_characters"`
+		FeeMicroUSD     *string `json:"fee_micro_usd"`
+	}
+	_ = json.Unmarshal(submitBody, &projection)
+	fmt.Fprintf(report, "- 提交阶段：HTTP %d，耗时 %d ms，计数字符 %d，状态 `%s`\n", status, submitElapsed.Milliseconds(), projection.TextCharacters, projection.State)
+	if status != 200 {
+		failed("submission", "提交端点返回 HTTP "+strconv.Itoa(status)+"；产品错误码："+errorCodeOf(submitBody))
+	}
+	if projection.State == "failed" {
+		blocked("submission", projection.ErrorCode, "供应商明确拒绝了异步提交（账号/模型可能不支持异步长文本）")
+	}
+	if projection.State == "submit_unknown" {
+		reach := probeSpeechReachability(reference.Base)
+		if reach.Stage != "ok" {
+			fmt.Fprintf(report, "- 提交结果未知且直连探测失败：传输阶段 `%s`\n", reach.Stage)
+			blocked("submission", projection.ErrorCode, "产品无法确认提交结果；本测试进程直连探测同样无法建立传输")
+		}
+		failed("submission", "提交结果未知，但传输可达；产品未自动重试，真实账号能力无法确认")
+	}
+	if projection.RequestID == "" {
+		failed("submission", "受理响应缺少 request_id")
+	}
+
+	seen := []string{}
+	terminal := ""
+	terminalCode := ""
+	deadline := time.Now().Add(12 * time.Minute)
+	for time.Now().Before(deadline) {
+		status, detailBody := admin.call(test, "GET", "speech/async-syntheses/"+projection.RequestID, nil, "", nil)
+		if status != 200 {
+			failed("query", "读取任务详情返回 HTTP "+strconv.Itoa(status))
+		}
+		var detail struct {
+			State           string  `json:"state"`
+			ErrorCode       string  `json:"error_code"`
+			UsageCharacters *int64  `json:"usage_characters"`
+			FeeMicroUSD     *string `json:"fee_micro_usd"`
+		}
+		_ = json.Unmarshal(detailBody, &detail)
+		if len(seen) == 0 || seen[len(seen)-1] != detail.State {
+			seen = append(seen, detail.State)
+		}
+		switch detail.State {
+		case "succeeded", "failed", "unavailable", "submit_unknown":
+			terminal = detail.State
+			terminalCode = detail.ErrorCode
+			projection.UsageCharacters = detail.UsageCharacters
+			projection.FeeMicroUSD = detail.FeeMicroUSD
+		}
+		if terminal != "" {
+			break
+		}
+		time.Sleep(2 * time.Second)
+	}
+	fmt.Fprintf(report, "- 观察到状态序列：%s\n", strings.Join(seen, " → "))
+	if terminal == "" {
+		failed("query", "12 分钟内未观察到终态；产品保持最后已知状态，未自动重试")
+	}
+	if terminal != "succeeded" {
+		failed("query", "上游最终状态为 `"+terminal+"`，错误码 `"+terminalCode+"`；产品未伪造成功")
+	}
+	usage := int64(-1)
+	if projection.UsageCharacters != nil {
+		usage = *projection.UsageCharacters
+	}
+	fee := "未知"
+	if projection.FeeMicroUSD != nil {
+		fee = *projection.FeeMicroUSD
+	}
+	audioStarted := time.Now()
+	audioStatus, audioBody := admin.call(test, "GET", "speech/async-syntheses/"+projection.RequestID+"/audio?download=1", nil, "", nil)
+	fmt.Fprintf(report, "- 成功后取回：HTTP %d，字节 %d，耗时 %d ms\n", audioStatus, len(audioBody), time.Since(audioStarted).Milliseconds())
+	if audioStatus != 200 || len(audioBody) < 4 || !(bytes.HasPrefix(audioBody, []byte("ID3")) || audioBody[0] == 0xff && audioBody[1]&0xe0 == 0xe0) {
+		failed("audio", "产品音频端点未返回可播放的 MP3 字节")
+	}
+	fmt.Fprintf(report, "- 字符用量：%d\n- 平台费用：%s 微美元（依据：上游 usage_characters 或补录）\n- 说明：产品只保存自身计数字符与音色标识，不保存原文或供应商下载链接\n\n- 总结论：真实异步提交、按 task_id 查询与结果取回完成\n", usage, fee)
+	flushReport()
+}
 
 func errorCodeOf(body []byte) string {
 	var payload struct {

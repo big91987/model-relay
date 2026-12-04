@@ -1,0 +1,555 @@
+{
+  "gate_timeout_ms": 0,
+  "gate_started_utc": "2026-12-04T00:37:08.38819Z",
+  "gate_finished_utc": "2026-12-04T00:57:57.120942Z",
+  "gate_cancelled": false,
+  "started_utc": "2026-12-04T00:36:57.377695Z",
+  "finished_utc": "2026-12-04T00:58:01.129186Z",
+  "command": "make verify-change -\u003e isolated change selection",
+  "isolation": "new private candidate; git history read-only",
+  "node_modules_before": false,
+  "clean_start_measured": true,
+  "npm_cache_before": false,
+  "node_modules_after": true,
+  "npm_cache_after": true,
+  "source_unchanged": true,
+  "candidate_unchanged": true,
+  "NODE_PATH": "unset",
+  "manual_preinstall": "none",
+  "source_before": {
+    "files": 287,
+    "go": "go1.27.4",
+    "head": "3e84df2115483f09f2402797c82e3713808e70d7",
+    "scope": "product + tests + build locks + project contracts + historical/current acceptance/design + Trellis specs + React sources; excludes console build output, dependencies and runtime material to avoid self-reference",
+    "working_tree_sha256": "2e192a9ec54b32954bdd58331fb1fede64d997fca018a5edc1f0a530c12e9349"
+  },
+  "source_after": {
+    "files": 287,
+    "go": "go1.27.4",
+    "head": "3e84df2115483f09f2402797c82e3713808e70d7",
+    "scope": "product + tests + build locks + project contracts + historical/current acceptance/design + Trellis specs + React sources; excludes console build output, dependencies and runtime material to avoid self-reference",
+    "working_tree_sha256": "2e192a9ec54b32954bdd58331fb1fede64d997fca018a5edc1f0a530c12e9349"
+  },
+  "versions": {
+    "go": "go version go1.27.4 darwin/arm64",
+    "node": "v26.13.0",
+    "npm": "11.20.0"
+  },
+  "dependency_receipt": "playwright=1.59.1; resolution=candidate/node_modules\nplaywright-core=1.59.1; resolution=candidate/node_modules\nreact=19.3.1; resolution=candidate/node_modules\nreact-dom=19.3.1; resolution=candidate/node_modules\nvite=7.3.8; resolution=candidate/node_modules\ntypescript=5.9.3; resolution=candidate/node_modules\nesbuild=0.28.2; rollup=4.68.8; platform binaries=candidate/node_modules\nchromium=Google Chrome for Testing 147.0.7727.15",
+  "gate_exit": 0,
+  "exit_code": 0,
+  "log_sha256": "26e9c7e5f4366c64ddefcc3fcb187d7965cda4dfc78ed6a0a7d1c28109ac9f56",
+  "log_bytes": 1129041,
+  "cleanup": "not_started; candidate_removed",
+  "auxiliary_commands": [
+    {
+      "stage": "change-head",
+      "exit": 0,
+      "cancelled": false,
+      "owned_group_absent": true,
+      "started_utc": "2026-12-04T00:36:57.379106Z",
+      "budget_ms": 119999,
+      "execute_ms": 13,
+      "group_check_ms": 0
+    },
+    {
+      "stage": "change-diff",
+      "exit": 0,
+      "cancelled": false,
+      "owned_group_absent": true,
+      "started_utc": "2026-12-04T00:36:57.392385Z",
+      "budget_ms": 119999,
+      "execute_ms": 21,
+      "group_check_ms": 0
+    },
+    {
+      "stage": "change-untracked",
+      "exit": 0,
+      "cancelled": false,
+      "owned_group_absent": true,
+      "started_utc": "2026-12-04T00:36:57.414204Z",
+      "budget_ms": 119999,
+      "execute_ms": 30,
+      "group_check_ms": 0
+    },
+    {
+      "stage": "source-inventory",
+      "exit": 0,
+      "cancelled": false,
+      "owned_group_absent": true,
+      "started_utc": "2026-12-04T00:36:57.45032Z",
+      "budget_ms": 119999,
+      "execute_ms": 28,
+      "group_check_ms": 0
+    },
+    {
+      "stage": "git-directory",
+      "exit": 0,
+      "cancelled": false,
+      "owned_group_absent": true,
+      "started_utc": "2026-12-04T00:37:04.981125Z",
+      "budget_ms": 119999,
+      "execute_ms": 17,
+      "group_check_ms": 0
+    },
+    {
+      "stage": "source-evidence",
+      "exit": 0,
+      "cancelled": false,
+      "owned_group_absent": true,
+      "started_utc": "2026-12-04T00:37:04.99918Z",
+      "budget_ms": 119999,
+      "execute_ms": 3087,
+      "group_check_ms": 0
+    },
+    {
+      "stage": "source-evidence",
+      "exit": 0,
+      "cancelled": false,
+      "owned_group_absent": true,
+      "started_utc": "2026-12-04T00:37:08.086999Z",
+      "budget_ms": 119999,
+      "execute_ms": 110,
+      "group_check_ms": 0
+    },
+    {
+      "stage": "prerequisite-go",
+      "exit": 0,
+      "cancelled": false,
+      "owned_group_absent": true,
+      "started_utc": "2026-12-04T00:37:08.197885Z",
+      "budget_ms": 119999,
+      "execute_ms": 7,
+      "group_check_ms": 0
+    },
+    {
+      "stage": "prerequisite-node",
+      "exit": 0,
+      "cancelled": false,
+      "owned_group_absent": true,
+      "started_utc": "2026-12-04T00:37:08.20519Z",
+      "budget_ms": 119999,
+      "execute_ms": 47,
+      "group_check_ms": 0
+    },
+    {
+      "stage": "prerequisite-npm",
+      "exit": 0,
+      "cancelled": false,
+      "owned_group_absent": true,
+      "started_utc": "2026-12-04T00:37:08.253277Z",
+      "budget_ms": 119999,
+      "execute_ms": 134,
+      "group_check_ms": 0
+    },
+    {
+      "stage": "verification-deps",
+      "exit": 0,
+      "cancelled": false,
+      "owned_group_absent": true,
+      "started_utc": "2026-12-04T00:37:08.388281Z",
+      "budget_ms": 599999,
+      "execute_ms": 4688,
+      "group_check_ms": 0
+    },
+    {
+      "stage": "full-quick: make verify-quick-gates",
+      "exit": 0,
+      "cancelled": false,
+      "owned_group_absent": true,
+      "started_utc": "2026-12-04T00:37:13.077065Z",
+      "budget_ms": 1499999,
+      "execute_ms": 411040,
+      "group_check_ms": 0
+    },
+    {
+      "stage": "go-tests-browser: go test -race -count=1 ./tests/browser",
+      "exit": 0,
+      "cancelled": false,
+      "owned_group_absent": true,
+      "started_utc": "2026-12-04T00:44:04.121564Z",
+      "budget_ms": 299999,
+      "execute_ms": 19775,
+      "group_check_ms": 0
+    },
+    {
+      "stage": "go-tests-realprovider: go test -race -count=1 ./tests/realprovider",
+      "exit": 0,
+      "cancelled": false,
+      "owned_group_absent": true,
+      "started_utc": "2026-12-04T00:44:23.897426Z",
+      "budget_ms": 599999,
+      "execute_ms": 3595,
+      "group_check_ms": 0
+    },
+    {
+      "stage": "go-relay: go test -race -count=1 -v -timeout=0 ./internal/relay -parallel=4",
+      "exit": 0,
+      "cancelled": false,
+      "owned_group_absent": true,
+      "started_utc": "2026-12-04T00:44:27.493126Z",
+      "budget_ms": 0,
+      "uncapped": true,
+      "execute_ms": 809599,
+      "group_check_ms": 0
+    },
+    {
+      "stage": "source-evidence",
+      "exit": 0,
+      "cancelled": false,
+      "owned_group_absent": true,
+      "started_utc": "2026-12-04T00:57:57.120978Z",
+      "budget_ms": 119999,
+      "execute_ms": 1210,
+      "group_check_ms": 0
+    },
+    {
+      "stage": "source-evidence",
+      "exit": 0,
+      "cancelled": false,
+      "owned_group_absent": true,
+      "started_utc": "2026-12-04T00:57:58.3322Z",
+      "budget_ms": 119999,
+      "execute_ms": 197,
+      "group_check_ms": 0
+    },
+    {
+      "stage": "dependency-probe",
+      "exit": 0,
+      "cancelled": false,
+      "owned_group_absent": true,
+      "started_utc": "2026-12-04T00:57:58.530295Z",
+      "budget_ms": 119999,
+      "execute_ms": 510,
+      "group_check_ms": 0
+    }
+  ],
+  "change": {
+    "base": {
+      "requested": "3e84df2115483f09f2402797c82e3713808e70d7",
+      "source": "HARNESS_BASE_COMMIT",
+      "resolved": "3e84df2115483f09f2402797c82e3713808e70d7"
+    },
+    "candidate": {
+      "head": "3e84df2115483f09f2402797c82e3713808e70d7",
+      "worktree_diff_sha256": "5c018ae30138ba437f62f7c73df9c1c4987abdbf46b61da370909131b47bce68",
+      "changed_files": [
+        {
+          "path": "cmd/model-relay/deployment_test.go",
+          "status": "M"
+        },
+        {
+          "path": "cmd/model-relay/main.go",
+          "status": "M"
+        },
+        {
+          "path": "cmd/model-relay/main_test.go",
+          "status": "M"
+        },
+        {
+          "path": "docs/engineering/console-architecture.md",
+          "status": "M"
+        },
+        {
+          "path": "docs/engineering/sqlite-lifecycle.md",
+          "status": "M"
+        },
+        {
+          "path": "docs/workflow/runs/475cef9de2e3f7cb28a18d29c92608d3/design.md",
+          "status": "untracked"
+        },
+        {
+          "path": "docs/workflow/runs/475cef9de2e3f7cb28a18d29c92608d3/development/evidence/speech-after-1280.png",
+          "status": "untracked"
+        },
+        {
+          "path": "docs/workflow/runs/475cef9de2e3f7cb28a18d29c92608d3/development/evidence/speech-after-390.png",
+          "status": "untracked"
+        },
+        {
+          "path": "docs/workflow/runs/475cef9de2e3f7cb28a18d29c92608d3/development/evidence/speech-async-task-390.png",
+          "status": "untracked"
+        },
+        {
+          "path": "docs/workflow/runs/475cef9de2e3f7cb28a18d29c92608d3/development/evidence/speech-before-1280.png",
+          "status": "untracked"
+        },
+        {
+          "path": "docs/workflow/runs/475cef9de2e3f7cb28a18d29c92608d3/development/evidence/speech-before-390.png",
+          "status": "untracked"
+        },
+        {
+          "path": "docs/workflow/runs/475cef9de2e3f7cb28a18d29c92608d3/development/implementation.md",
+          "status": "untracked"
+        },
+        {
+          "path": "docs/workflow/runs/475cef9de2e3f7cb28a18d29c92608d3/requirements.md",
+          "status": "untracked"
+        },
+        {
+          "path": "internal/relay/backup.go",
+          "status": "M"
+        },
+        {
+          "path": "internal/relay/console_api.go",
+          "status": "M"
+        },
+        {
+          "path": "internal/relay/console_favorites_test.go",
+          "status": "M"
+        },
+        {
+          "path": "internal/relay/console_migration_test.go",
+          "status": "M"
+        },
+        {
+          "path": "internal/relay/console_usage_identity_test.go",
+          "status": "M"
+        },
+        {
+          "path": "internal/relay/embeddings_test.go",
+          "status": "M"
+        },
+        {
+          "path": "internal/relay/location_test.go",
+          "status": "M"
+        },
+        {
+          "path": "internal/relay/server.go",
+          "status": "M"
+        },
+        {
+          "path": "internal/relay/speech_api.go",
+          "status": "M"
+        },
+        {
+          "path": "internal/relay/speech_async_api.go",
+          "status": "untracked"
+        },
+        {
+          "path": "internal/relay/speech_async_lifecycle.go",
+          "status": "untracked"
+        },
+        {
+          "path": "internal/relay/speech_async_policy.go",
+          "status": "untracked"
+        },
+        {
+          "path": "internal/relay/speech_async_provider.go",
+          "status": "untracked"
+        },
+        {
+          "path": "internal/relay/speech_async_schema.go",
+          "status": "untracked"
+        },
+        {
+          "path": "internal/relay/speech_async_store.go",
+          "status": "untracked"
+        },
+        {
+          "path": "internal/relay/speech_async_test.go",
+          "status": "untracked"
+        },
+        {
+          "path": "internal/relay/speech_async_worker.go",
+          "status": "untracked"
+        },
+        {
+          "path": "internal/relay/speech_runtime.go",
+          "status": "M"
+        },
+        {
+          "path": "internal/relay/speech_store.go",
+          "status": "M"
+        },
+        {
+          "path": "internal/relay/speech_test.go",
+          "status": "M"
+        },
+        {
+          "path": "internal/relay/speech_worker.go",
+          "status": "M"
+        },
+        {
+          "path": "internal/relay/store.go",
+          "status": "M"
+        },
+        {
+          "path": "internal/relay/upgrade.go",
+          "status": "M"
+        },
+        {
+          "path": "internal/relay/upgrade_test.go",
+          "status": "M"
+        },
+        {
+          "path": "internal/relay/video_seedance_test.go",
+          "status": "M"
+        },
+        {
+          "path": "internal/relay/video_test.go",
+          "status": "M"
+        },
+        {
+          "path": "tests/README.md",
+          "status": "M"
+        },
+        {
+          "path": "tests/browser/console.go",
+          "status": "M"
+        },
+        {
+          "path": "tests/browser/console.mjs",
+          "status": "M"
+        },
+        {
+          "path": "tests/browser/console_ui_test.go",
+          "status": "M"
+        },
+        {
+          "path": "tests/browser/migration.go",
+          "status": "M"
+        },
+        {
+          "path": "tests/browser/migration_test.go",
+          "status": "M"
+        },
+        {
+          "path": "tests/change-rules.json",
+          "status": "M"
+        },
+        {
+          "path": "tests/realprovider/realprovider_test.go",
+          "status": "M"
+        },
+        {
+          "path": "tests/verify/change_test.go",
+          "status": "M"
+        },
+        {
+          "path": "web/src/features/editors.tsx",
+          "status": "M"
+        },
+        {
+          "path": "web/src/features/models.tsx",
+          "status": "M"
+        },
+        {
+          "path": "web/src/features/speech-async.tsx",
+          "status": "untracked"
+        },
+        {
+          "path": "web/src/features/speech.tsx",
+          "status": "M"
+        },
+        {
+          "path": "web/src/shared/error-codes.ts",
+          "status": "M"
+        },
+        {
+          "path": "web/src/shared/format.ts",
+          "status": "M"
+        },
+        {
+          "path": "web/tests/speech-async.test.tsx",
+          "status": "untracked"
+        }
+      ]
+    },
+    "rules_file": "tests/change-rules.json",
+    "rules_sha256": "87f157deccbdc129f88d8bb8cbf97ce66c6cf7c98463a38e3ef12929d78449f5",
+    "selection": {
+      "status": "ok",
+      "groups": [
+        {
+          "id": "full-quick",
+          "reason": "rule cmd-entry via cmd/model-relay/deployment_test.go (+3 more trigger paths)",
+          "commands": [
+            [
+              "make",
+              "verify-quick-gates"
+            ]
+          ],
+          "needs_node_deps": true,
+          "budget_ms": 1500000
+        },
+        {
+          "id": "go-tests-browser",
+          "reason": "rule browser-harness-go via tests/browser/console.go (+3 more trigger paths)",
+          "commands": [
+            [
+              "go",
+              "test",
+              "-race",
+              "-count=1",
+              "./tests/browser"
+            ]
+          ],
+          "budget_ms": 300000
+        },
+        {
+          "id": "go-tests-realprovider",
+          "reason": "rule realprovider-harness via tests/realprovider/realprovider_test.go",
+          "commands": [
+            [
+              "go",
+              "test",
+              "-race",
+              "-count=1",
+              "./tests/realprovider"
+            ]
+          ],
+          "budget_ms": 600000
+        },
+        {
+          "id": "go-relay",
+          "reason": "rule relay-go-shared via internal/relay/console_api.go (+24 more trigger paths)",
+          "commands": [
+            [
+              "go",
+              "test",
+              "-race",
+              "-count=1",
+              "-v",
+              "-timeout=0",
+              "./internal/relay",
+              "-parallel=4"
+            ]
+          ],
+          "uncapped": true,
+          "budget_ms": 0
+        }
+      ],
+      "outside_rules": [],
+      "widenings": [
+        {
+          "to": "full-quick",
+          "reason": "full quick gate already runs: go-tests-verify, node-frontend, node-react-components, browser-console-quick"
+        }
+      ],
+      "test_group_count": 4
+    }
+  },
+  "post_groups": [
+    {
+      "group": "real-seedance-private",
+      "status": "not_run",
+      "reason": "private_config_absent"
+    },
+    {
+      "group": "real-speech-async-private",
+      "status": "not_run",
+      "reason": "private_config_absent"
+    },
+    {
+      "group": "real-speech-private",
+      "status": "not_run",
+      "reason": "private_config_absent"
+    },
+    {
+      "group": "real-speech-stream-private",
+      "status": "not_run",
+      "reason": "private_config_absent"
+    }
+  ]
+}

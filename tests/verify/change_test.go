@@ -881,6 +881,13 @@ func TestChangePostGroupContract(test *testing.T) {
 	if post.Post == nil || post.Post.RequiresEnv != "REALPROVIDER_SPEECH_ENV_FILE" || post.Post.ReportName != "real-speech.md" || post.Post.DefaultPath != "test-results/private/minimax-tts.env" {
 		test.Fatalf("project post group contract drifted: %+v", post.Post)
 	}
+	asyncSpeech := rules.Groups["real-speech-async-private"]
+	if asyncSpeech.Post == nil || asyncSpeech.Post.RequiresEnv != "REALPROVIDER_SPEECH_ASYNC_ENV_FILE" || asyncSpeech.Post.ReportEnv != "REALPROVIDER_SPEECH_ASYNC_REPORT" || asyncSpeech.Post.ReportName != "real-speech-async.md" || asyncSpeech.Post.DefaultPath != "test-results/private/minimax-tts-async.env" {
+		test.Fatalf("project async speech post group contract drifted: %+v", asyncSpeech.Post)
+	}
+	if len(asyncSpeech.Commands) != 1 || !strings.Contains(strings.Join(asyncSpeech.Commands[0], " "), "TestRealProviderSpeechAsyncPrivateReference") {
+		test.Fatalf("async speech post group must run the real entry: %v", asyncSpeech.Commands)
+	}
 	seedance := rules.Groups["real-seedance-private"]
 	if seedance.Post == nil || seedance.Post.RequiresEnv != "REALPROVIDER_ARK_VIDEO_ENV_FILE" || seedance.Post.ReportEnv != "REALPROVIDER_ARK_VIDEO_REPORT" || seedance.Post.ReportName != "real-seedance.md" || seedance.Post.DefaultPath != "test-results/private/ark-seedance.env" {
 		test.Fatalf("project Seedance post group contract drifted: %+v", seedance.Post)
@@ -892,7 +899,7 @@ func TestChangePostGroupContract(test *testing.T) {
 	for _, file := range []changedFile{{Path: "tests/realprovider/realprovider_test.go", Status: "M"}, {Path: "internal/relay/speech_api.go", Status: "M"}, {Path: "tests/change-rules.json", Status: "M"}} {
 		selection := selectChangeGroups(rules, []changedFile{file})
 		for _, group := range selection.Groups {
-			if group.ID == "real-speech-private" || group.ID == "real-seedance-private" {
+			if group.ID == "real-speech-private" || group.ID == "real-speech-async-private" || group.ID == "real-seedance-private" {
 				test.Fatalf("post group selected by rule for %s", file.Path)
 			}
 		}

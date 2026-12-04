@@ -60,7 +60,7 @@ func run(args []string) error {
 		if len(args) != 1 {
 			return errors.New("deployment-contract accepts no flags")
 		}
-		return json.NewEncoder(os.Stdout).Encode(map[string]any{"contract_version": 1, "binary_version": buildVersion, "storage": map[string]any{"sqlite_path": true, "init_schema": 9, "serve_schemas": []int{9}, "upgrade_from": []int{1, 2, 3, 4, 5, 6, 7, 8}, "explicit_upgrade": true, "backup_schemas": []int{1, 2, 3, 4, 5, 6, 7, 8, 9}, "restore_schemas": []int{1, 2, 3, 4, 5, 6, 7, 8, 9}}})
+		return json.NewEncoder(os.Stdout).Encode(map[string]any{"contract_version": 1, "binary_version": buildVersion, "storage": map[string]any{"sqlite_path": true, "init_schema": relay.CurrentSchema, "serve_schemas": []int{relay.CurrentSchema}, "upgrade_from": []int{1, 2, 3, 4, 5, 6, 7, 8, 9}, "explicit_upgrade": true, "backup_schemas": []int{1, 2, 3, 4, 5, 6, 7, 8, 9, 10}, "restore_schemas": []int{1, 2, 3, 4, 5, 6, 7, 8, 9, 10}}})
 	case "upgrade":
 		location, err := resolve()
 		if err != nil {
@@ -149,7 +149,7 @@ func run(args []string) error {
 		// `serve` accepts exactly the current schema; older installations must
 		// run the explicit upgrade (which backs up first) before serving
 		// (AC-9.1).
-		if store.Schema != 9 {
+		if store.Schema != relay.CurrentSchema {
 			return errors.New("explicit upgrade --data-dir --key-file --output required for this binary")
 		}
 		listener, err := net.Listen("tcp", *listen)
@@ -177,6 +177,10 @@ func run(args []string) error {
 		// releases the admission slot even when no browser ever fetched them.
 		relayServer.StartSpeechStreams(root)
 		defer relayServer.StopSpeechStreams()
+		// Background long-text tasks persist across restarts; the worker resumes
+		// querying them by their stored provider task id.
+		relayServer.StartSpeechAsyncWorker(root)
+		defer relayServer.StopSpeechAsyncWorker()
 		signals, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 		defer stop()
 		done := make(chan struct{})

@@ -1,0 +1,68 @@
+package relay
+
+// Independent QA addition for this acceptance round (not part of the
+// candidate). It checks the fee facts behind AC-7 on the fixed projection:
+// a receipt-based success exposes the priced fee, and an operator
+// reconciliation of an unknown submission also lands in the confirmed
+// character column of the call log (both charge reasons, one column).
+
+import "testing"
+
+func TestQASpeechAsyncFeeAndReconciliationProjection(t *testing.T) {
+	fixture := newSpeechAsyncFixture(t)
+	fixture.upstream.pushQuery(200, `{"base_resp":{"status_code":0},"status":"Success","file_id":"file-qa-fee","extra_info":{"usage_characters":7}}`)
+	status, submitted := fixture.submit("qa-fee-op", "hello")
+	if status != 200 {
+		t.Fatalf("submit: %d %v", status, submitted)
+	}
+	requestID := submitted["request_id"].(string)
+	fixture.tick()
+	status, detail := fixture.detail(requestID)
+	if status != 200 || detail["state"] != "succeeded" {
+		t.Fatalf("detail: %d %v", status, detail)
+	}
+	if detail["fee_micro_usd"] != "7" || detail["fee_source"] != "provider_receipt" || detail["fee_status"] != "confirmed" {
+		t.Fatalf("receipt fee facts: %v", detail)
+	}
+	liveStatus, live := fixture.admin.call("GET", "workspace/requests/"+requestID, nil, "")
+	entries, _ := live["charge_entries"].([]any)
+	var liveFee, liveCharacters any
+	if len(entries) == 1 {
+		entry := entries[0].(map[string]any)
+		liveFee, liveCharacters = entry["fee"], entry["characters"]
+	}
+	if liveStatus != 200 {
+		t.Fatalf("live ledger status: %d", liveStatus)
+	}
+	if liveFee != "7" || liveCharacters != float64(7) || live["confirmed_characters"] != float64(7) || live["usage_characters"] != float64(7) {
+		t.Fatalf("live ledger fee facts: %d %v", liveStatus, live)
+	}
+	t.Logf("QA_FEE request=%s detail_fee=%v ledger_fee=%v confirmed=%v usage=%v", requestID, detail["fee_micro_usd"], liveFee, live["confirmed_characters"], live["usage_characters"])
+
+	// Unknown submission reconciled with evidence: the same confirmed column
+	// must sum the reconciliation charge instead of staying at zero.
+	fixture.upstream.submitBody = `{"base_resp":{"status_code":0}}`
+	unknownStatus, unknown := fixture.submit("qa-fee-unknown-op", "hello")
+	if unknownStatus != 200 || unknown["state"] != "submit_unknown" {
+		t.Fatalf("unknown submit: %d %v", unknownStatus, unknown)
+	}
+	unknownID := unknown["request_id"].(string)
+	if status, body := fixture.admin.call("POST", "speech/syntheses/"+unknownID+"/reconciliation", map[string]any{"characters": 42, "reason": "provider receipt", "evidence": "controlled-invoice-qa", "expected_revision": 0}, "qa-fee-reconcile"); status != 200 {
+		t.Fatalf("reconciliation: %d %v", status, body)
+	}
+	ledgerStatus, ledger := fixture.admin.call("GET", "workspace/requests/"+unknownID, nil, "")
+	reconciledEntries, _ := ledger["charge_entries"].([]any)
+	var reconciledFee, reconciledReason any
+	if len(reconciledEntries) == 1 {
+		entry := reconciledEntries[0].(map[string]any)
+		reconciledFee, reconciledReason = entry["fee"], entry["reason"]
+	}
+	if ledgerStatus != 200 || ledger["confirmed_characters"] != float64(42) || ledger["usage_characters"] != float64(42) ||
+		reconciledFee != "42" || reconciledReason != "speech_async_reconciliation" {
+		t.Fatalf("reconciled ledger projection: %d %v", ledgerStatus, ledger)
+	}
+	if _, reconciledDetail := fixture.detail(unknownID); reconciledDetail["fee_source"] != "reconciliation" || reconciledDetail["fee_status"] != "confirmed" {
+		t.Fatalf("reconciled task detail: %v", reconciledDetail)
+	}
+	t.Logf("QA_RECONCILED request=%s confirmed=%v usage=%v fee=%v reason=%v", unknownID, ledger["confirmed_characters"], ledger["usage_characters"], reconciledFee, reconciledReason)
+}

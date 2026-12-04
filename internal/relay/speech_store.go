@@ -120,10 +120,11 @@ type speechSynthesisRow struct {
 
 const speechSynthesisColumns = "request_id,tenant_id,created_by,alias,upstream_id,voice_id,voice_name,params,text_characters,audio_format,audio_bytes,audio_sha256,audio_state,usage_characters,provider_trace_id,provider_code,provider_message,created_at,completed_at,retained_until"
 
-// startSpeechRequest writes the requests row (usage_unit=characters, stable
-// model identity snapshot) and the initial speech row inside the caller's
-// admission transaction.
-func startSpeechRequest(transaction *sql.Tx, store *Store, record Record, row speechSynthesisRow, stream bool) error {
+// startCharacterRequest writes the shared character-metred requests row
+// (usage_unit=characters, stable model identity snapshot) inside the caller's
+// admission transaction. Both the synchronous and the background speech entries
+// call it, so the request lifecycle fields are defined once.
+func startCharacterRequest(transaction *sql.Tx, store *Store, record Record, stream bool) error {
 	modelID, displayName, err := modelIdentityForAlias(contextWithoutCancel(), transaction, record.Alias)
 	if err != nil {
 		return err
@@ -139,10 +140,17 @@ func startSpeechRequest(transaction *sql.Tx, store *Store, record Record, row sp
 	if stream {
 		streamValue = 1
 	}
-	if _, err := transaction.Exec("INSERT INTO requests(id,time,key_id,alias,model,stream,revision,state,error_code,evidence_version,config_revision,model_revision,model_id,model_display_name,usage_unit) VALUES(?,?,?,?,?,?,?,'started','',2,?,?,?,?,'characters')", record.ID, record.Time, record.KeyID, record.Alias, record.Model, streamValue, modelRevision, configRevision, modelRevision, nullableText(modelID), nullableText(displayName)); err != nil {
+	_, err = transaction.Exec("INSERT INTO requests(id,time,key_id,alias,model,stream,revision,state,error_code,evidence_version,config_revision,model_revision,model_id,model_display_name,usage_unit) VALUES(?,?,?,?,?,?,?,'started','',2,?,?,?,?,'characters')", record.ID, record.Time, record.KeyID, record.Alias, record.Model, streamValue, modelRevision, configRevision, modelRevision, nullableText(modelID), nullableText(displayName))
+	return err
+}
+
+// startSpeechRequest writes the characteristic speech row after the shared
+// character request row.
+func startSpeechRequest(transaction *sql.Tx, store *Store, record Record, row speechSynthesisRow, stream bool) error {
+	if err := startCharacterRequest(transaction, store, record, stream); err != nil {
 		return err
 	}
-	_, err = transaction.Exec("INSERT INTO speech_syntheses("+speechSynthesisColumns+") VALUES(?,?,?,?,?,?,?,?,?,?,0,'','none',NULL,'','','',?,NULL,NULL)", row.RequestID, row.TenantID, row.CreatedBy, row.Alias, row.UpstreamID, row.VoiceID, row.VoiceName, row.Params, row.TextCharacters, row.AudioFormat, row.CreatedAt)
+	_, err := transaction.Exec("INSERT INTO speech_syntheses("+speechSynthesisColumns+") VALUES(?,?,?,?,?,?,?,?,?,?,0,'','none',NULL,'','','',?,NULL,NULL)", row.RequestID, row.TenantID, row.CreatedBy, row.Alias, row.UpstreamID, row.VoiceID, row.VoiceName, row.Params, row.TextCharacters, row.AudioFormat, row.CreatedAt)
 	return err
 }
 
@@ -308,17 +316,25 @@ func speechReconciliationFacts(transaction *sql.Tx, requestID string) (pending i
 // a success whose provider usage was unknown, then writes the caller-computed
 // charge entry and releases the pending admission. The decision rules and
 // amount computation live in the lifecycle and accounting owners.
-func writeSpeechReconciliation(transaction *sql.Tx, requestID string, revision, characters int64, reason, evidence, period string, cost, fee int64, now time.Time) error {
+func writeSpeechReconciliation(transaction *sql.Tx, requestID string, revision, characters int64, reason, evidence, period string, cost, fee int64, async bool, now time.Time) error {
 	if _, err := transaction.Exec("INSERT INTO speech_reconciliations(request_id,revision,characters,reason,evidence,created) VALUES(?,?,?,?,?,?)", requestID, revision, characters, reason, evidence, now.UTC().Format(time.RFC3339Nano)); err != nil {
 		return err
 	}
-	if _, err := transaction.Exec("INSERT INTO charge_entries(id,request_id,ordinal,revision,period,input_tokens,output_tokens,cost,fee,reason,evidence,characters) VALUES(?,?,1,?,?,0,0,?,?,?,?,?)", randomSecret(16), requestID, revision, period, cost, fee, "speech_reconciliation", evidence, characters); err != nil {
+	reasonCode := "speech_reconciliation"
+	if async {
+		reasonCode = "speech_async_reconciliation"
+	}
+	if _, err := transaction.Exec("INSERT INTO charge_entries(id,request_id,ordinal,revision,period,input_tokens,output_tokens,cost,fee,reason,evidence,characters) VALUES(?,?,1,?,?,0,0,?,?,?,?,?)", randomSecret(16), requestID, revision, period, cost, fee, reasonCode, evidence, characters); err != nil {
 		return err
 	}
 	if _, err := transaction.Exec("UPDATE requests SET usage_characters=? WHERE id=?", characters, requestID); err != nil {
 		return err
 	}
-	if _, err := transaction.Exec("UPDATE speech_syntheses SET usage_characters=? WHERE request_id=?", characters, requestID); err != nil {
+	if async {
+		if _, err := transaction.Exec("UPDATE speech_async_tasks SET usage_characters=? WHERE request_id=?", characters, requestID); err != nil {
+			return err
+		}
+	} else if _, err := transaction.Exec("UPDATE speech_syntheses SET usage_characters=? WHERE request_id=?", characters, requestID); err != nil {
 		return err
 	}
 	_, err := transaction.Exec("UPDATE admissions SET pending=0,fee_reserved=0,revision=revision+1 WHERE request_id=?", requestID)
@@ -421,7 +437,14 @@ func enrichSpeechRows(transaction *sql.Tx, values []map[string]any, now time.Tim
 		value["provider_trace_id"] = trace
 		value["provider_code"] = providerCode
 	}
-	return rows.Err()
+	err = rows.Err()
+	rows.Close()
+	if err != nil {
+		return err
+	}
+	// Background speech rows carry their facts in speech_async_tasks; the sync
+	// projection above leaves them untouched.
+	return enrichSpeechAsyncRows(transaction, values, now)
 }
 
 // speechUsageConfirmed formats the optional confirmed count for responses.
@@ -882,10 +905,21 @@ func (server *Server) reconcileSpeechSynthesis(requestID string, input speechRec
 	if err != nil {
 		return nil, "not_found", 404
 	}
-	// Operator reconciliation covers every terminal outcome whose provider
-	// receipt is unknown: a complete success, a stopped stream and an upstream
-	// failure after the stream body was established. Token retries never apply.
-	if pending == 0 || (state != "success" && state != "stopped" && state != "upstream_failed") {
+	async, asyncAllowed, err := speechAsyncReconcilable(transaction, requestID, state)
+	if err != nil {
+		return nil, "storage_unavailable", 503
+	}
+	// Operator reconciliation covers every outcome whose provider receipt is
+	// unknown: a complete success, a stopped stream, an upstream failure after
+	// the body was established, and the background entry's unknown submission
+	// or unavailable result. The async capability owns the latter set
+	// (speech_async_policy.go); this operation only consumes its verdict.
+	// Token retries never apply.
+	allowed := state == "success" || state == "stopped" || state == "upstream_failed"
+	if async {
+		allowed = asyncAllowed
+	}
+	if pending == 0 || !allowed {
 		return nil, "speech_reconciliation_not_pending", 409
 	}
 	closed, err := billPeriodClosed(transaction, tenantID, period)
@@ -904,7 +938,7 @@ func (server *Server) reconcileSpeechSynthesis(requestID string, input speechRec
 		return nil, "amount_overflow", 409
 	}
 	written := revision + 1
-	if err := writeSpeechReconciliation(transaction, requestID, written, *input.Characters, strings.TrimSpace(input.Reason), strings.TrimSpace(input.Evidence), period, cost, fee, now); err != nil {
+	if err := writeSpeechReconciliation(transaction, requestID, written, *input.Characters, strings.TrimSpace(input.Reason), strings.TrimSpace(input.Evidence), period, cost, fee, async, now); err != nil {
 		return nil, "storage_unavailable", 503
 	}
 	if err := transaction.Commit(); err != nil {

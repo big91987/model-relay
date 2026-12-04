@@ -18,7 +18,7 @@ func TestMigrationUpgradeTargetContracts(test *testing.T) {
 		args   []string
 	}{
 		{"schema2_compatibility", "./tests/browser/schema2", 2, nil},
-		{"production_cli", "./cmd/model-relay", 9, []string{"upgrade"}},
+		{"production_cli", "./cmd/model-relay", relay.CurrentSchema, []string{"upgrade"}},
 	} {
 		test.Run(scenario.name, func(test *testing.T) {
 			binary := filepath.Join(root, scenario.name)
@@ -42,7 +42,7 @@ func TestMigrationUpgradeTargetContracts(test *testing.T) {
 			if json.Unmarshal(output, &result) != nil || result.Schema != scenario.schema || result.FromSchema != 2 {
 				test.Fatal("migration target contract mismatch")
 			}
-			if scenario.schema == 9 && result.Result != "migrated" || scenario.schema == 2 && result.Result != "already_current" {
+			if scenario.schema == relay.CurrentSchema && result.Result != "migrated" || scenario.schema == 2 && result.Result != "already_current" {
 				test.Fatal("migration disposition mismatch")
 			}
 			store, err := relay.Open(directory, key)

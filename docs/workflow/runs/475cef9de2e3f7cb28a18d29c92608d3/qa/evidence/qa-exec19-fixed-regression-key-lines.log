@@ -1,0 +1,18 @@
+# Fixed regression receipt (execution 17): test-results/verification/20261204T020625Z-2005836084
+# Mode=executed, test_scope=incremental, base commit 3e84df2115483f09f2402797c82e3713808e70d7
+# Source before/after: 287 files, working_tree_sha256=298075ea87affe7324e54dc85a1039221a9efe3b32b6519ec5a9c98332159990 (unchanged)
+CHANGE_SELECTION groups: full-quick (cmd-entry), go-tests-browser, go-tests-realprovider, go-relay; outside_rules: []
+COMMAND_END stage=full-quick: make verify-quick-gates exit=0 execute_ms=489785 (489.8s)
+  - vitest: 25 files / 174 tests passed; console build; tsc; deployments; console-real-go-ui at 1280, 1440, 390 passed.
+COMMAND_END stage=go-tests-browser: go test -race -count=1 ./tests/browser exit=0 execute_ms=22231 (22.2s)
+COMMAND_END stage=go-tests-realprovider: go test -race -count=1 ./tests/realprovider exit=0 execute_ms=4748 (4.7s)
+COMMAND_END stage=go-relay: go test -race -count=1 -v -timeout=0 ./internal/relay -parallel=4 exit=0 execute_ms=1190058 (1190.1s)
+  - 304 top-level PASS lines; includes all 14 TestSpeechAsync* cases and the D-1 journey/ledger assertions.
+  - 0 `--- FAIL`; no skipped/failed commands.
+REAL_SEEDANCE status=not_run reason=private_config_absent group=real-seedance-private
+REAL_SPEECH_ASYNC status=not_run reason=private_config_absent group=real-speech-async-private
+REAL_SPEECH status=not_run reason=private_config_absent group=real-speech-private
+REAL_SPEECH_STREAM status=not_run reason=private_config_absent group=real-speech-stream-private
+GATE_END exit=0 cancelled=false failed_commands=0 finished_utc=2026-12-04T02:35:12.056124Z
+CLEAN_END gate_exit=0 source_unchanged=true NODE_PATH=unset
+# Gate wall time: 02:06:38.908Z -> 02:35:12.056Z = 1713.1s (28m33s), gate_timeout_ms=0.

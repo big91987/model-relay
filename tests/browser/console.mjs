@@ -6,6 +6,8 @@ import {chromium} from 'playwright';
 import {consoleFaults,upstreamDispatches} from './console-faults.mjs';
 const origin=process.env.RELAY_CONSOLE_ORIGIN;
 const selectedWidth=Number(process.env.RELAY_CONSOLE_WIDTH||0);
+// 受控语音产物：与 tests/browser/console.go 的 speechAudioPayload 同一字节。
+const speechAudioPayload='ID3\x04\x00\x00\x00\x00\x00\x00controlled-speech-mp3-bytes';
 const consoleWidths=[1280,1440,390];
 if(selectedWidth&&!consoleWidths.includes(selectedWidth))throw new Error('unsupported console viewport');
 const browser=await chromium.launch({headless:true,args:['--autoplay-policy=no-user-gesture-required','--mute-audio']});
@@ -1309,7 +1311,7 @@ try {
     await page.locator('#speech-voice option[value="male-qn-qingse"]').waitFor({state:'attached',timeout:20000});
     assert.ok((await page.locator('#speech-voice').textContent()).includes('青涩青年音色'),'server voice list must render voice_name');
     diagnostics.speech_fetched_at=(await page.locator('text=音色获取时间：').first().textContent()).includes('T');
-    await page.getByLabel('文本').fill('你好，这是一段受控语音合成文本。');
+    await page.getByLabel('文本',{exact:true}).fill('你好，这是一段受控语音合成文本。');
     assert.equal(await page.locator('[data-speech-char-count]').textContent(),'16');
     await page.screenshot({path:`test-results/speech-form-${width}.png`,fullPage:true});
     const upstreamOrigin=new URL(process.env.RELAY_CONSOLE_UPSTREAM).origin;
@@ -1319,7 +1321,7 @@ try {
     };
     const speechFacts=async()=>await videoFacts();
     const submitSpeech=async label=>{
-      await page.getByLabel('文本').fill(label);
+      await page.getByLabel('文本',{exact:true}).fill(label);
       const accepted=page.waitForResponse(response=>new URL(response.url()).pathname==='/admin/api/speech/syntheses'&&response.request().method()==='POST');
       await page.getByRole('button',{name:'生成并朗读',exact:true}).click();
       const response=await accepted;
@@ -1482,7 +1484,7 @@ try {
     await page.locator('[data-speech-state="completed"]').waitFor({timeout:20000});
     diagnostics.speech_stop_and_restart=true;
     stage=`speech-double-${width}`;
-    await page.getByLabel('文本').fill('双击提交只应产生一次上游合成的文本。');
+    await page.getByLabel('文本',{exact:true}).fill('双击提交只应产生一次上游合成的文本。');
     const beforeDouble=(await speechFacts()).speech_syntheses;
     const doubleAccepted=page.waitForResponse(response=>new URL(response.url()).pathname==='/admin/api/speech/syntheses'&&response.request().method()==='POST');
     // Two synchronous clicks: Playwright's sequential click() would wait for
@@ -1561,7 +1563,7 @@ try {
     await page.getByLabel('语音模型').selectOption('voice-'+width);
     await page.locator('#speech-voice option[value="male-qn-qingse"]').waitFor({state:'attached',timeout:20000});
     const beforeRejected=(await speechFacts()).speech_syntheses;
-    await page.getByLabel('文本').fill('controlled speech rejected');
+    await page.getByLabel('文本',{exact:true}).fill('controlled speech rejected');
     await page.getByRole('button',{name:'生成并朗读',exact:true}).click();
     await page.locator('[data-speech-form-error]').waitFor();
     const speechFailure=await page.locator('[data-speech-form-error]').textContent();
@@ -1570,6 +1572,123 @@ try {
     assert.equal((await speechFacts()).speech_syntheses,beforeRejected+1,'one rejected submission reaches the upstream once');
     assert.ok((await speechFacts()).speech_voices>=1);
     diagnostics.speech_journey=true;
+    // ---- 后台长文本配音（受控异步上游；显式标注测试夹具） ----
+    // 服务端持久任务、按上游任务标识查询、产品自存音频与刷新恢复都在真实
+    // Go 处理器 + SQLite 上验证；受控夹具不是真实供应商能力证据。
+    stage=`speech-async-config-${width}`;
+    await pressNav('模型托管');
+    const asyncModelRow=page.getByRole('row').filter({hasText:'voice-'+width});
+    await asyncModelRow.getByRole('button',{name:'长文本配置',exact:true}).click();
+    await page.getByLabel('开启后台长文本配音',{exact:true}).check();
+    await page.getByLabel('计数字符上限（汉字计 2，其他计 1）',{exact:true}).fill('100');
+    await save(page,`/admin/api/models/voice-${width}/speech-async`,'PUT',200);
+    const asyncProfileResponse=await page.request.get(origin+`/admin/api/models/voice-${width}/speech-async`);
+    assert.equal(asyncProfileResponse.status(),200);
+    const asyncProfile=await asyncProfileResponse.json();
+    assert.equal(asyncProfile.enabled,true,'capability switch is stored');
+    assert.equal(asyncProfile.character_limit,100,'explicit counted limit is stored');
+    diagnostics.speech_async_config=true;
+
+    stage=`speech-async-limit-${width}`;
+    await pressNav('语音合成');
+    await page.locator('#speech-model option[value="voice-'+width+'"]').waitFor({state:'attached',timeout:20000});
+    await page.getByLabel('语音模型').selectOption('voice-'+width);
+    await page.locator('#speech-voice option[value="male-qn-qingse"]').waitFor({state:'attached',timeout:20000});
+    await page.getByLabel('后台长文本配音',{exact:true}).check();
+    await page.locator('[data-speech-mode="async"]').waitFor();
+    const asyncFacts=async()=>await speechFacts();
+    const asyncSubmitsBefore=(await asyncFacts()).speech_async_submits;
+    const overLimitText='汉'.repeat(51);
+    await page.getByLabel('文本',{exact:true}).fill(overLimitText);
+    assert.equal(await page.locator('[data-speech-async-char-count]').textContent(),'102','Han counts two counted characters');
+    await page.locator('[data-speech-async-limit-warning]').waitFor();
+    await page.getByRole('button',{name:'提交后台长文本配音',exact:true}).click();
+    await page.waitForTimeout(300);
+    assert.equal((await asyncFacts()).speech_async_submits,asyncSubmitsBefore,'over-limit text never reaches the upstream');
+    assert.equal(await page.getByLabel('文本',{exact:true}).inputValue(),overLimitText,'the over-limit input is kept, not truncated');
+    diagnostics.speech_async_limit=true;
+
+    stage=`speech-async-submit-${width}`;
+    await page.getByLabel('文本',{exact:true}).fill('汉'.repeat(50));
+    assert.equal(await page.locator('[data-speech-async-char-count]').textContent(),'100','the boundary equals the stored limit');
+    const asyncAccepted=page.waitForResponse(response=>new URL(response.url()).pathname==='/admin/api/speech/async-syntheses'&&response.request().method()==='POST');
+    await page.getByRole('button',{name:'提交后台长文本配音',exact:true}).click();
+    const asyncResponse=await asyncAccepted;
+    assert.equal(asyncResponse.status(),200,'background submission is accepted');
+    const asyncProjection=await asyncResponse.json();
+    assert.equal(asyncProjection.state,'queued','confirmed provider task id moves to queued');
+    assert.equal(asyncProjection.text_characters,100,'the counted snapshot is stored');
+    assert.equal(asyncProjection.usage_characters,null,'acceptance does not invent usage');
+    // The immediate result card and the durable task-list row intentionally show
+    // the same request id; assert each surface with its own selector so the
+    // journey never relies on an ambiguous match.
+    const asyncResultCard=page.locator(`[data-speech-async-result][data-speech-async-task-id="${asyncProjection.request_id}"]`);
+    await asyncResultCard.waitFor();
+    assert.equal(await asyncResultCard.getAttribute('data-speech-async-state'),'queued','the immediate result card shows the durable queued state');
+    await page.locator(`[data-speech-async-tasks] tr[data-speech-async-task-id="${asyncProjection.request_id}"]`).waitFor({timeout:20000});
+    assert.equal((await asyncFacts()).speech_async_submits,asyncSubmitsBefore+1,'one upstream submission per accepted task');
+    await page.screenshot({path:`test-results/speech-async-${width}.png`,fullPage:true});
+    diagnostics.speech_async_submit=true;
+
+    // Leave the page immediately: the task must survive a real browser reload.
+    stage=`speech-async-refresh-${width}`;
+    await page.reload();
+    await page.locator('#workspace').waitFor({state:'visible'});
+    await pressNav('语音合成');
+    await page.getByLabel('后台长文本配音',{exact:true}).check();
+    await page.locator(`[data-speech-async-tasks] tr[data-speech-async-task-id="${asyncProjection.request_id}"]`).waitFor({timeout:20000});
+    assert.equal((await asyncFacts()).speech_async_submits,asyncSubmitsBefore+1,'refresh never resubmits');
+    diagnostics.speech_async_refresh=true;
+
+    stage=`speech-async-success-${width}`;
+    const setAsyncMode=async mode=>{
+      const response=await page.request.post(upstreamOrigin+'/test/speech-async-mode',{headers:{Authorization:'Bearer controlled-console-upstream','Content-Type':'application/json'},data:{mode}});
+      assert.equal(response.status(),200,'controlled async mode '+mode);
+    };
+    await setAsyncMode('success');
+    await page.locator(`[data-speech-async-tasks] tr[data-speech-async-task-id="${asyncProjection.request_id}"][data-speech-async-state="succeeded"]`).waitFor({timeout:25000});
+    const asyncQueriesAfter=(await asyncFacts()).speech_async_queries;
+    assert.ok(asyncQueriesAfter>=1,'the worker queried the provider task status');
+    assert.ok((await asyncFacts()).speech_async_retrieves>=1,'the product retrieved its own audio copy');
+    if(width===390){
+      const region=page.locator('[role="region"][aria-label*="后台配音任务"]');
+      assert.equal(await region.count(),1,'390px task list stays in a labelled scroll region');
+    }
+    diagnostics.speech_async_worker=true;
+
+    stage=`speech-async-detail-${width}`;
+    const asyncRow=page.locator(`[data-speech-async-tasks] tr[data-speech-async-task-id="${asyncProjection.request_id}"]`);
+    await asyncRow.getByRole('button',{name:'详情',exact:true}).click();
+    await page.locator('#detail[open]').waitFor({state:'visible'});
+    const asyncDetailText=await page.locator('#detail-content').textContent();
+    assert.ok(asyncDetailText.includes('controlled-async-task'),'detail shows the confirmed provider task id');
+    assert.ok(asyncDetailText.includes('字符用量'),'detail shows the character usage');
+    assert.ok(asyncDetailText.includes('provider_receipt'),'detail shows the receipt-based fee source');
+    const asyncAudio=await page.request.get(origin+'/admin/api/speech/async-syntheses/'+encodeURIComponent(asyncProjection.request_id)+'/audio?download=1');
+    assert.equal(asyncAudio.status(),200,'successful audio is downloadable inside the retention period');
+    assert.equal((await asyncAudio.body()).toString('utf8'),speechAudioPayload,'download bytes equal the product-owned copy');
+    const asyncDownloadPromise=page.waitForEvent('download');
+    await page.locator('#detail-content').getByRole('button',{name:'下载 MP3',exact:true}).click();
+    const asyncDownload=await asyncDownloadPromise;
+    assert.ok(asyncDownload.suggestedFilename().endsWith('.mp3'),'background audio download name identifies MP3');
+    diagnostics.speech_async_download=true;
+
+    stage=`speech-async-ledger-${width}`;
+    await page.locator('#detail-content').getByRole('button',{name:'在调用日志中核对',exact:true}).click();
+    await page.locator('#page-title').filter({hasText:'调用日志'}).waitFor();
+    await page.waitForFunction(id=>document.body.textContent.includes(id),asyncProjection.request_id);
+    const asyncLedgerResponse=await page.request.get(origin+'/admin/api/workspace/requests/'+encodeURIComponent(asyncProjection.request_id)+'?tenant='+encodeURIComponent(tenant));
+    assert.equal(asyncLedgerResponse.status(),200,'background request is in the call ledger');
+    const asyncLedger=await asyncLedgerResponse.json();
+    assert.equal(asyncLedger.audio_path,`speech/async-syntheses/${asyncProjection.request_id}/audio`,'ledger links the capability-owned audio path');
+    assert.equal(asyncLedger.usage_characters,4,'ledger usage equals the provider receipt');
+    await page.screenshot({path:`test-results/speech-async-ledger-${width}.png`,fullPage:true});
+    assert.equal(asyncLedger.confirmed_characters,4,'confirming characters aggregate the charge entry, not zero');
+    assert.equal(asyncLedger.confirmed_characters,asyncLedger.usage_characters,'call log agrees with the task detail character count');
+    const asyncLedgerRow=page.getByRole('row').filter({hasText:asyncProjection.request_id});
+    assert.ok((await asyncLedgerRow.textContent()).includes('4 / 4'),'ledger row renders usage / confirmed characters');
+    diagnostics.speech_async_ledger=true;
+
     // ---- Seedance 2.0 controlled journey (explicitly labelled test upstream) ----
     stage=`seedance-setup-${width}`;
     const seedanceToken='controlled-seedance-upstream';
@@ -1897,6 +2016,6 @@ try {
     stage=`keyboard-navigation-${width}`;await pressNav('API Keys');await keyboardJourney(page,width);
     stage=`secret-free-screenshot-${width}`;assert.ok(await page.evaluate(()=>[...document.querySelectorAll('.secret,input[type=password]')].every(input=>input.value==='')));await page.screenshot({path:`test-results/console-${width}.png`,fullPage:true});await page.getByRole('button',{name:'退出',exact:true}).click();await page.locator('#login-panel').waitFor({state:'visible'});assert.equal(await page.getByRole('radiogroup',{name:'主题'}).count(),1,'login page keeps the theme group after logout');assert.ok(await page.evaluate(()=>[...document.querySelectorAll('.secret,input[type=password]')].every(input=>input.value==='')));await context.close();
     await themeJourney(width);
-    console.log(JSON.stringify({suite:'console-real-go-ui',width,result:'passed',provider:'controlled_http_not_supplier',coverage:'twelve-pages + video text/first-frame submit idempotent-success-preview-download-failure-correction-refresh + keys list search filter and clear recovery + scoped issuance/call/ledger/limit rejection + dialog keyboard + secret cleanup + playground multi-turn streaming context usage refresh-clear and recovery + markdown export order/privacy/pending-stopped-failed states and empty-failure-recovery + records request-id exact query with empty state and invalid-time recovery'}));
+    console.log(JSON.stringify({suite:'console-real-go-ui',width,result:'passed',provider:'controlled_http_not_supplier',coverage:'twelve-pages + video text/first-frame submit idempotent-success-preview-download-failure-correction-refresh + keys list search filter and clear recovery + scoped issuance/call/ledger/limit rejection + dialog keyboard + secret cleanup + playground multi-turn streaming context usage refresh-clear and recovery + markdown export order/privacy/pending-stopped-failed states and empty-failure-recovery + speech instant/streaming playback download stop and voice recovery + background long-text config limit submit refresh-success download recovery and call-log character reconciliation + records request-id exact query with empty state and invalid-time recovery'}));
   }
 } catch(error) {const errorKind=error.message?.includes('strict mode violation')?'ambiguous_locator':error.name==='TimeoutError'?'timeout':error.name==='AssertionError'?'assertion':'other';const errorName=['TimeoutError','AssertionError','Error'].includes(error.name)?error.name:'Other';let snapshot={snapshot_available:false};if(activePage)try{snapshot={snapshot_available:true,...await consoleSnapshot(activePage)};}catch{}console.error(JSON.stringify({suite:'console-real-go-ui',stage,result:'failed',error_name:errorName,error_kind:errorKind,error_text:String(error.message??'').slice(0,400),...diagnostics,...snapshot}));process.exitCode=1;} finally {await browser.close();}

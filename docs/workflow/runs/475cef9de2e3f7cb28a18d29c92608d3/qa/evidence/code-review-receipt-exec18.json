@@ -1,0 +1,24 @@
+{
+  "node": "code_review",
+  "execution": 18,
+  "command_revision": 50,
+  "exit_code": 0,
+  "review_mode": "incremental",
+  "base": "3e84df2115483f09f2402797c82e3713808e70d7",
+  "candidate": "53d4de31e2253b0775f5d0c57655c16b56d8d52b",
+  "changed_paths": 27,
+  "source_inventory_sha256": "098e8972d18b6fc8e93f03e1265f03426ef30c89931c9c179edf9ab39157e364",
+  "source_unchanged": true,
+  "architecture_model_status": "no_findings",
+  "model_called": true,
+  "model_batches": {"planned": 1, "completed": 1},
+  "tool_exit_codes": {"archcheck": 0},
+  "baseline_findings": 0,
+  "regressions": 0,
+  "advisories": 0,
+  "unresolved": 0,
+  "errors": []
+}
+# Retained model review report (copied from harness-output/architecture/latest-report.json):
+# candidate_snapshot 05cb6a540ccab0f08d2696b598a14f32c855d0894047f2ceea746e0289968cf3,
+# 27 changed paths, model_called=true, findings=[]; matches QA's deterministic re-run snapshot on the frozen tree.

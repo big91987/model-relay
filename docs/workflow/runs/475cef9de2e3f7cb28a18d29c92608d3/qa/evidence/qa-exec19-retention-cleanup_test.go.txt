@@ -1,0 +1,59 @@
+package relay
+
+// Independent QA addition for this acceptance round (not part of the
+// candidate). It closes the explicit AC-6 gap around retention cleanup:
+// after the retained window, the cleanup round must clear the product-owned
+// audio BLOB while keeping the ledger facts and the terminal task state.
+
+import (
+	"context"
+	"testing"
+	"time"
+)
+
+func TestQASpeechAsyncRetentionCleanupClearsBlobKeepsLedger(t *testing.T) {
+	fixture := newSpeechAsyncFixture(t)
+	fixture.upstream.pushQuery(200, `{"base_resp":{"status_code":0},"status":"Success","file_id":"file-qa-retention","extra_info":{"usage_characters":5}}`)
+	status, submitted := fixture.submit("qa-retention-op", "hello")
+	if status != 200 || submitted["state"] != "queued" {
+		t.Fatalf("submit: %d %v", status, submitted)
+	}
+	requestID := submitted["request_id"].(string)
+	fixture.tick()
+
+	var state, audioState string
+	var audio []byte
+	if err := fixture.server.Store.DB.QueryRow("SELECT state,audio,audio_state FROM speech_async_tasks WHERE request_id=?", requestID).Scan(&state, &audio, &audioState); err != nil {
+		t.Fatalf("task row: %v", err)
+	}
+	if state != "succeeded" || audioState != "ready" || len(audio) == 0 {
+		t.Fatalf("expected stored audio before expiry: state=%q audio_state=%q bytes=%d", state, audioState, len(audio))
+	}
+
+	fixture.advance(24*time.Hour + time.Minute)
+	// The worker reads Store.now(); inject the advanced clock through the same
+	// effective-time seam the production clock recovery uses.
+	fixture.server.Store.clockMu.Lock()
+	fixture.server.Store.effectiveTime = fixture.now()
+	fixture.server.Store.clockMu.Unlock()
+	fixture.server.cleanupSpeechAudio(context.Background())
+
+	var cleared int
+	if err := fixture.server.Store.DB.QueryRow("SELECT count(*) FROM speech_async_tasks WHERE request_id=? AND audio IS NULL AND audio_state='expired'", requestID).Scan(&cleared); err != nil || cleared != 1 {
+		t.Fatalf("cleanup must clear the BLOB and mark expired: count=%d err=%v", cleared, err)
+	}
+	var charges int
+	if err := fixture.server.Store.DB.QueryRow("SELECT count(*) FROM charge_entries WHERE request_id=?", requestID).Scan(&charges); err != nil || charges != 1 {
+		t.Fatalf("cleanup must keep the single charge entry: count=%d err=%v", charges, err)
+	}
+	var taskState string
+	var usage int64
+	if err := fixture.server.Store.DB.QueryRow("SELECT state,usage_characters FROM speech_async_tasks WHERE request_id=?", requestID).Scan(&taskState, &usage); err != nil || taskState != "succeeded" || usage != 5 {
+		t.Fatalf("cleanup must keep state/usage: state=%q usage=%d err=%v", taskState, usage, err)
+	}
+	expired := fixture.audioRequest(fixture.admin.cookie, requestID, "")
+	t.Logf("QA_RETENTION request=%s state=%s usage=%d charges=%d audio_http=%d code=%s", requestID, taskState, usage, charges, expired.Code, speechErrorCode(decodeBody(t, expired)))
+	if expired.Code != 410 || speechErrorCode(decodeBody(t, expired)) != "speech_audio_expired" {
+		t.Fatalf("expired audio endpoint: %d %s", expired.Code, expired.Body.String())
+	}
+}

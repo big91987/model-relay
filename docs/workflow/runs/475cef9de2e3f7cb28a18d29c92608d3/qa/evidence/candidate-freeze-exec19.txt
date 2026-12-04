@@ -1,0 +1,10 @@
+# Independent QA candidate freeze, execution 19, 2026-12-04T02:37Z
+# Command: go run ./tests/evidence (GOCACHE/TMPDIR under test-results/qa-accept-exec19)
+{"files":287,"go":"go1.27.4","head":"3e84df2115483f09f2402797c82e3713808e70d7","scope":"product + tests + build locks + project contracts + historical/current acceptance/design + Trellis specs + React sources; excludes console build output, dependencies and runtime material to avoid self-reference","working_tree_sha256":"298075ea87affe7324e54dc85a1039221a9efe3b32b6519ec5a9c98332159990"}
+# Cross-checks:
+# - fixed regression execution 17 source_before/source_after = 298075ea... (287 files), source_unchanged=true.
+# - code review execution 18 base = 3e84df21..., source_unchanged=true, 27 changed product paths.
+# - deterministic architecture re-run on this tree snapshot = 05cb6a54... (conformant), identical to
+#   the candidate_snapshot in the code review node's retained report (harness-output/architecture/latest-report.json).
+# - workspace git status after QA work: only the candidate files, the run document directory and
+#   Git-ignored test-results content; no product/test file changed by QA.

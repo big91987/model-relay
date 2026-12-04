@@ -99,6 +99,12 @@ var (
 	videoOrder      atomic.Int64
 	speechVoices    atomic.Int64
 	speechSyntheses atomic.Int64
+	// Asynchronous long-text speech fixture (explicitly a controlled test
+	// upstream): one submission, a scripted state, and a product-owned download.
+	speechAsyncSubmits   atomic.Int64
+	speechAsyncQueries   atomic.Int64
+	speechAsyncRetrieves atomic.Int64
+	speechAsyncSuccess   atomic.Int64
 	// Streamed speech fixture state: mode 0 gated normal, 1 stop/hold until the
 	// client cancels, 2 truncated stream, 3 invalid hex. The gated mode withholds
 	// the remaining frames and the terminal event until the journey confirms
@@ -137,6 +143,10 @@ func resetVideoFixture() {
 	videoOrder.Store(0)
 	speechVoices.Store(0)
 	speechSyntheses.Store(0)
+	speechAsyncSubmits.Store(0)
+	speechAsyncQueries.Store(0)
+	speechAsyncRetrieves.Store(0)
+	speechAsyncSuccess.Store(0)
 	speechVoiceMode.Store(0)
 	speechStreamMode.Store(0)
 	speechStreamFirstChunk.Store(0)
@@ -530,6 +540,17 @@ func consoleJourneyAtWidth(width int) error {
 			fmt.Fprint(writer, videoArtifactPayload)
 			return
 		}
+		if request.Method == "GET" && path == "/v1/async-artifact" {
+			// A supplier download link is pre-signed: the product sends no
+			// provider credential for it.
+			if request.Header.Get("Authorization") != "" {
+				writer.WriteHeader(401)
+				return
+			}
+			writer.Header().Set("Content-Type", "audio/mpeg")
+			fmt.Fprint(writer, speechAudioPayload)
+			return
+		}
 		if strings.HasPrefix(path, "/ark/api/v3/") {
 			if request.Header.Get("Authorization") != "Bearer "+seedanceFixtureToken {
 				writer.WriteHeader(401)
@@ -556,7 +577,7 @@ func consoleJourneyAtWidth(width int) error {
 			last := seedanceLast
 			turnMutex.Unlock()
 			writer.Header().Set("Content-Type", "application/json")
-			json.NewEncoder(writer).Encode(map[string]any{"dispatches": dispatched.Load(), "turns": loggedTurns(), "video_creates": videoCreates.Load(), "speech_voices": speechVoices.Load(), "speech_syntheses": speechSyntheses.Load(), "speech_stream_first_chunk_ms": speechStreamFirstChunk.Load(), "speech_stream_first_chunk_bytes": speechStreamFirstBytes.Load(), "speech_stream_release_ms": speechStreamReleaseAt.Load(), "speech_stream_terminal_ms": speechStreamTerminal.Load(), "speech_stream_cancels": speechStreamCancels.Load(), "seedance_creates": seedanceCreates.Load(), "seedance_last": last})
+			json.NewEncoder(writer).Encode(map[string]any{"dispatches": dispatched.Load(), "turns": loggedTurns(), "video_creates": videoCreates.Load(), "speech_voices": speechVoices.Load(), "speech_syntheses": speechSyntheses.Load(), "speech_stream_first_chunk_ms": speechStreamFirstChunk.Load(), "speech_stream_first_chunk_bytes": speechStreamFirstBytes.Load(), "speech_stream_release_ms": speechStreamReleaseAt.Load(), "speech_stream_terminal_ms": speechStreamTerminal.Load(), "speech_stream_cancels": speechStreamCancels.Load(), "speech_async_submits": speechAsyncSubmits.Load(), "speech_async_queries": speechAsyncQueries.Load(), "speech_async_retrieves": speechAsyncRetrieves.Load(), "seedance_creates": seedanceCreates.Load(), "seedance_last": last})
 			return
 		}
 		if request.Method == "POST" && request.URL.Path == "/test/speech-stream-mode" {
@@ -603,6 +624,20 @@ func consoleJourneyAtWidth(width int) error {
 				speechVoiceMode.Store(3)
 			default:
 				speechVoiceMode.Store(0)
+			}
+			writer.Header().Set("Content-Type", "application/json")
+			json.NewEncoder(writer).Encode(map[string]any{"mode": body.Mode})
+			return
+		}
+		if request.Method == "POST" && request.URL.Path == "/test/speech-async-mode" {
+			var body struct {
+				Mode string `json:"mode"`
+			}
+			_ = json.NewDecoder(request.Body).Decode(&body)
+			if body.Mode == "success" {
+				speechAsyncSuccess.Store(1)
+			} else {
+				speechAsyncSuccess.Store(0)
 			}
 			writer.Header().Set("Content-Type", "application/json")
 			json.NewEncoder(writer).Encode(map[string]any{"mode": body.Mode})
@@ -667,6 +702,36 @@ func consoleJourneyAtWidth(width int) error {
 			writer.Header().Set("Content-Type", "application/json")
 			characters := len([]rune(input.Text))
 			fmt.Fprintf(writer, `{"base_resp":{"status_code":0,"status_msg":"success"},"data":{"audio":%q,"status":2},"trace_id":"controlled-trace","extra_info":{"audio_format":"mp3","usage_characters":%d}}`, hex.EncodeToString([]byte(speechAudioPayload)), characters)
+			return
+		}
+		if request.Method == "POST" && request.URL.Path == "/v1/t2a_async_v2" {
+			speechAsyncSubmits.Add(1)
+			var input struct {
+				Text string `json:"text"`
+			}
+			_ = json.NewDecoder(request.Body).Decode(&input)
+			writer.Header().Set("Content-Type", "application/json")
+			if strings.Contains(input.Text, "controlled async rejected") {
+				fmt.Fprint(writer, `{"base_resp":{"status_code":1026,"status_msg":"sensitive content"},"trace_id":"controlled-async-trace"}`)
+				return
+			}
+			fmt.Fprint(writer, `{"base_resp":{"status_code":0,"status_msg":"success"},"task_id":"controlled-async-task","trace_id":"controlled-async-trace"}`)
+			return
+		}
+		if request.Method == "GET" && request.URL.Path == "/v1/query/t2a_async_query_v2" {
+			speechAsyncQueries.Add(1)
+			writer.Header().Set("Content-Type", "application/json")
+			if speechAsyncSuccess.Load() == 1 {
+				fmt.Fprint(writer, `{"base_resp":{"status_code":0,"status_msg":"success"},"status":"Success","file_id":"controlled-async-file","trace_id":"controlled-async-trace","extra_info":{"usage_characters":4}}`)
+				return
+			}
+			fmt.Fprint(writer, `{"base_resp":{"status_code":0,"status_msg":"success"},"status":"Processing","trace_id":"controlled-async-trace"}`)
+			return
+		}
+		if request.Method == "GET" && request.URL.Path == "/v1/files/retrieve_content" {
+			speechAsyncRetrieves.Add(1)
+			writer.Header().Set("Content-Type", "application/json")
+			fmt.Fprintf(writer, `{"base_resp":{"status_code":0,"status_msg":"success"},"file":{"download_url":%q}}`, "http://"+request.Host+"/v1/async-artifact")
 			return
 		}
 		if request.Method != "POST" || request.URL.Path != "/v1/chat/completions" {
@@ -795,7 +860,7 @@ func consoleJourneyAtWidth(width int) error {
 			if err != nil {
 				return fmt.Errorf("console UI %d: %w", width, err)
 			}
-			fmt.Fprintf(os.Stdout, "BROWSER_CONSOLE_SETUP width=%d schema=9 sqlite=custom serve=in-process-production-handler policy=controlled-loopback video_poll=1s\n", width)
+			fmt.Fprintf(os.Stdout, "BROWSER_CONSOLE_SETUP width=%d schema=%d sqlite=custom serve=in-process-production-handler policy=controlled-loopback video_poll=1s\n", width, relay.CurrentSchema)
 			journey := exec.Command("node", "tests/browser/console.mjs")
 			journey.Env = append(os.Environ(),
 				"RELAY_CONSOLE_ORIGIN="+ui.origin,
@@ -1021,9 +1086,9 @@ func openConsoleHandlerWithSeed(location relay.Location, authority, testAuthorit
 	if err != nil {
 		return nil, nil, fmt.Errorf("open SQLITE_PATH installation: %w", err)
 	}
-	if store.Schema != 9 {
+	if store.Schema != relay.CurrentSchema {
 		store.Close()
-		return nil, nil, fmt.Errorf("installation schema %d is not 9", store.Schema)
+		return nil, nil, fmt.Errorf("installation schema %d is not %d", store.Schema, relay.CurrentSchema)
 	}
 	server := relay.New(store, relay.Config{
 		Authority: authority,
@@ -1032,7 +1097,8 @@ func openConsoleHandlerWithSeed(location relay.Location, authority, testAuthorit
 		// The journey still exercises the real poll worker; only the cadence
 		// is accelerated so three deterministic transitions complete in
 		// seconds instead of the production 10-second ticks.
-		VideoPollInterval: time.Second,
+		VideoPollInterval:       time.Second,
+		SpeechAsyncPollInterval: time.Second,
 	})
 	var handler http.Handler = server
 	if seedToken != "" {
@@ -1062,9 +1128,11 @@ func openConsoleHandlerWithSeed(location relay.Location, authority, testAuthorit
 	// harness must not reintroduce — serve itself cancels the root context.
 	workerContext, cancelWorker := context.WithCancel(context.Background())
 	server.StartVideoWorker(workerContext)
+	server.StartSpeechAsyncWorker(workerContext)
 	return handler, func() error {
 		cancelWorker()
 		server.StopVideoWorker()
+		server.StopSpeechAsyncWorker()
 		return store.Close()
 	}, nil
 }

@@ -135,7 +135,7 @@ func TestUpgradeRefusalIsNonMigrating(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				db.Exec("UPDATE meta SET version=9")
+				db.Exec("UPDATE meta SET version=999")
 				db.Close()
 			}
 			if _, err := Upgrade(directory, keyFile, output); err == nil {
@@ -150,7 +150,7 @@ func TestUpgradeRefusalIsNonMigrating(t *testing.T) {
 			db.QueryRow("SELECT version FROM meta").Scan(&version)
 			want := 1
 			if condition == "unknown_version" {
-				want = 9
+				want = 999
 			}
 			if version != want {
 				t.Fatal("failed upgrade mutated schema")

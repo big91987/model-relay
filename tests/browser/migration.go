@@ -17,6 +17,8 @@ import (
 	"strings"
 	"sync/atomic"
 	"time"
+
+	"model-relay/internal/relay"
 )
 
 const migrationBaseline = "85f6d17c07c5fddeb2d6a39a5a067769a11bb4cc"
@@ -349,8 +351,8 @@ func migrationJourney() error {
 		if err != nil {
 			return err
 		}
-		if json.Unmarshal(upgraded, &result) != nil || result.Result != "migrated" || result.Schema != 9 {
-			return fmt.Errorf("production CLI upgrade response invalid: result=%q schema=%d expected=9", result.Result, result.Schema)
+		if json.Unmarshal(upgraded, &result) != nil || result.Result != "migrated" || result.Schema != relay.CurrentSchema {
+			return fmt.Errorf("production CLI upgrade response invalid: result=%q schema=%d expected=%d", result.Result, result.Schema, relay.CurrentSchema)
 		}
 		for index, query := range queries {
 			after, snapshotErr := snapshotRows(productionDirectory, query)

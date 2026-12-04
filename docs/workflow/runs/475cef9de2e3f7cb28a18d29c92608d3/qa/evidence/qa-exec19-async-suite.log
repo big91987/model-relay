@@ -1,0 +1,34 @@
+=== RUN   TestDestinationAndProtocol
+--- PASS: TestDestinationAndProtocol (0.00s)
+=== RUN   TestSpeechAsyncCharacterCountBoundaries
+--- PASS: TestSpeechAsyncCharacterCountBoundaries (0.01s)
+=== RUN   TestSpeechAsyncSubmissionLimitAndConfiguration
+--- PASS: TestSpeechAsyncSubmissionLimitAndConfiguration (3.42s)
+=== RUN   TestSpeechAsyncJourneyPersistsAndDownloads
+--- PASS: TestSpeechAsyncJourneyPersistsAndDownloads (3.11s)
+=== RUN   TestSpeechAsyncSubmitUnknownNeverResubmits
+--- PASS: TestSpeechAsyncSubmitUnknownNeverResubmits (3.06s)
+=== RUN   TestSpeechAsyncSubmitRejectionAndTransportFailures
+--- PASS: TestSpeechAsyncSubmitRejectionAndTransportFailures (3.09s)
+=== RUN   TestSpeechAsyncQueryRetriesBackoffAndFetchDeadline
+--- PASS: TestSpeechAsyncQueryRetriesBackoffAndFetchDeadline (3.00s)
+=== RUN   TestSpeechAsyncRetrieveRetriesThenSucceeds
+--- PASS: TestSpeechAsyncRetrieveRetriesThenSucceeds (3.19s)
+=== RUN   TestSpeechAsyncConcurrentDuplicateSubmits
+--- PASS: TestSpeechAsyncConcurrentDuplicateSubmits (3.43s)
+=== RUN   TestSpeechAsyncCrossTenantAndSchemaGates
+--- PASS: TestSpeechAsyncCrossTenantAndSchemaGates (6.42s)
+=== RUN   TestSpeechAsyncReconciliationAndRequestLogProjection
+--- PASS: TestSpeechAsyncReconciliationAndRequestLogProjection (3.30s)
+=== RUN   TestSpeechAsyncRestartRecoveryAndPersistence
+--- PASS: TestSpeechAsyncRestartRecoveryAndPersistence (3.34s)
+=== RUN   TestSpeechAsyncSupplierLinkScope
+--- PASS: TestSpeechAsyncSupplierLinkScope (0.00s)
+=== RUN   TestSpeechAsyncRetrieveRefusesCleartextOutsideTheBoundUpstream
+--- PASS: TestSpeechAsyncRetrieveRefusesCleartextOutsideTheBoundUpstream (0.00s)
+=== RUN   TestSpeechAsyncArchitectureOwnershipContract
+--- PASS: TestSpeechAsyncArchitectureOwnershipContract (0.00s)
+=== RUN   TestSpeechUnknownUsageStaysPendingUntilReconciliation
+--- PASS: TestSpeechUnknownUsageStaysPendingUntilReconciliation (3.30s)
+PASS
+ok  	model-relay/internal/relay	40.725s

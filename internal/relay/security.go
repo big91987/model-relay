@@ -160,6 +160,39 @@ func (policy Policy) URL(ctx context.Context, raw string) (string, error) {
 	}
 	return parsed.String(), nil
 }
+
+// SupplierLink admits a provider-returned download link. HTTPS is the default
+// everywhere. Cleartext HTTP is admitted only when the link points at the same
+// authority as the upstream that produced the task, that upstream is itself
+// configured over HTTP, and the policy already admits that authority for
+// cleartext traffic (isolated controlled/test upstream or configured private
+// upstream). The supplier link never widens cleartext downloads to another
+// configured private target. Dial still enforces the destination rules when the
+// download connects, and the client never follows redirects. Upstream adapters
+// supply the bound upstream as a fact; this policy owns the verdict
+// (architecture review: gateway_upstream_separation; design §7.2).
+func (policy Policy) SupplierLink(raw, upstreamBase string) (string, error) {
+	if strings.ContainsAny(raw, "\\\r\n") {
+		return "", errors.New("invalid destination")
+	}
+	parsed, err := url.Parse(raw)
+	if err != nil || parsed.Hostname() == "" || parsed.User != nil || parsed.Opaque != "" {
+		return "", errors.New("invalid destination")
+	}
+	switch parsed.Scheme {
+	case "https":
+		return parsed.String(), nil
+	case "http":
+		upstream, upstreamErr := url.Parse(upstreamBase)
+		if upstreamErr == nil && upstream.Scheme == "http" && upstream.Hostname() != "" && parsed.Host == upstream.Host {
+			if parsed.Host == policy.TestAuthority || policy.privateAllowed(parsed.Host) {
+				return parsed.String(), nil
+			}
+		}
+	}
+	return "", errors.New("HTTPS required")
+}
+
 func (policy Policy) Dial(ctx context.Context, network, authority string) (net.Conn, error) {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()

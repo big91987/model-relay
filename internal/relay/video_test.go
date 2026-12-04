@@ -501,7 +501,7 @@ func TestVideoSchemaSixMigrationConservesData(test *testing.T) {
 		test.Fatal("backup", err)
 	}
 	result, err := UpgradeConsoleAt(location, filepath.Join(root, "upgrade.tar"))
-	if err != nil || result.Result != "migrated" || result.FromSchema != 5 || result.Schema != 9 {
+	if err != nil || result.Result != "migrated" || result.FromSchema != 5 || result.Schema != currentSchema {
 		test.Fatal("upgrade 5 to 9", result, err)
 	}
 	store, err := OpenAt(location)
@@ -509,7 +509,7 @@ func TestVideoSchemaSixMigrationConservesData(test *testing.T) {
 		test.Fatal("migrated open", err)
 	}
 	defer store.Close()
-	if store.Schema != 9 {
+	if store.Schema != currentSchema {
 		test.Fatal("migrated schema", store.Schema)
 	}
 	conserved := map[string]int{
@@ -538,7 +538,7 @@ func TestVideoSchemaSixMigrationConservesData(test *testing.T) {
 	}
 	store.Close()
 	repeat, err := UpgradeConsoleAt(location, filepath.Join(root, "repeat.tar"))
-	if err != nil || repeat.Result != "already_current" || repeat.Schema != 9 {
+	if err != nil || repeat.Result != "already_current" || repeat.Schema != currentSchema {
 		test.Fatal("idempotent upgrade", repeat, err)
 	}
 	store, err = OpenAt(location)

@@ -1,0 +1,19 @@
+=== RUN   TestQASpeechAsyncLedgerConfirmedCharacters
+    qa_speech_async_extra_test.go:38: QA_LEDGER_LIST_KEYS [items page page_size total]
+    qa_speech_async_extra_test.go:46: QA_LEDGER_LIST_ROW_KEYS [completion_tokens retained_until tenant_id total_tokens id audio_path character_limit confirmed_output_tokens alias usage_unit prompt_tokens provider_state token_usage_applies confirmed_characters duration_ms fee_micro_usd legacy_pending pending confirmed_input_tokens usage_characters voice_id voice_name audio_state cost_micro_usd period speech_params state time provider_code text_characters fee_reserved error_code key_id]
+    qa_speech_async_extra_test.go:50: QA_LEDGER detail_usage=7 detail_confirmed=7 ledger_usage=7 ledger_confirmed=0 list_confirmed=0
+    qa_speech_async_extra_test.go:53: call-log list confirmed_characters=0 want 7
+    qa_speech_async_extra_test.go:59: call-log confirmed_characters=0 differs from task detail confirmed=7
+--- FAIL: TestQASpeechAsyncLedgerConfirmedCharacters (0.27s)
+=== RUN   TestQASpeechAsyncRestartQueuedContinues
+    qa_speech_async_extra_test.go:107: QA_RESTART state=succeeded provider_task_id=remote-task-1 submit=1 query=2 retrieve=1 download=1
+--- PASS: TestQASpeechAsyncRestartQueuedContinues (0.26s)
+=== RUN   TestQASpeechAsyncRejectedThenNewOperationSucceeds
+    qa_speech_async_extra_test.go:143: QA_RETRY failed=mFxCkm9JH9ZF463rd6ifqA new=eH-ycyxM3dKfy5tzdHiCkg submit_hits=2
+--- PASS: TestQASpeechAsyncRejectedThenNewOperationSucceeds (0.27s)
+FAIL
+FAIL	model-relay/internal/relay	1.219s
+FAIL
+real 2.58
+user 1.35
+sys 0.79

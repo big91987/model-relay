@@ -17,7 +17,7 @@ func (server *Server) consoleAPI(writer http.ResponseWriter, request *http.Reque
 	if parts[0] == "requests" && !workspace && request.URL.Query().Get("tenant") == "" {
 		return false
 	}
-	known := (workspace && parts[0] == "overview") || parts[0] == "catalog" || parts[0] == "usage" || parts[0] == "audit" || parts[0] == "requests" || parts[0] == "bills" || parts[0] == "operations" || (parts[0] == "model-favorites" && len(parts) <= 2) || (parts[0] == "models" && len(parts) == 3 && (parts[2] == "prices" || parts[2] == "bounds" || parts[2] == "tenant-grants")) || (parts[0] == "tenants" && len(parts) >= 3 && (parts[2] == "keys" || parts[2] == "limits" || parts[2] == "bills"))
+	known := (workspace && parts[0] == "overview") || parts[0] == "catalog" || parts[0] == "usage" || parts[0] == "audit" || parts[0] == "requests" || parts[0] == "bills" || parts[0] == "operations" || (parts[0] == "model-favorites" && len(parts) <= 2) || (parts[0] == "models" && len(parts) == 3 && (parts[2] == "prices" || parts[2] == "bounds" || parts[2] == "tenant-grants" || parts[2] == "speech-async")) || (parts[0] == "tenants" && len(parts) >= 3 && (parts[2] == "keys" || parts[2] == "limits" || parts[2] == "bills"))
 	if !known {
 		return false
 	}
@@ -186,6 +186,10 @@ func (server *Server) manageModelFinance(writer http.ResponseWriter, request *ht
 	var count int
 	if transaction.QueryRow("SELECT count(*) FROM models WHERE alias=?", alias).Scan(&count) != nil || count != 1 {
 		failure(writer, 404, "not_found", "")
+		return
+	}
+	if resource == "speech-async" {
+		server.speechAsyncModelConfig(writer, request, transaction, principal, alias)
 		return
 	}
 	if resource == "tenant-grants" {
@@ -453,7 +457,21 @@ func (server *Server) catalog(writer http.ResponseWriter, request *http.Request,
 		// The per-kind rate group is a capability rule, not a projection
 		// decision: video_policy.go's shared table owns which group applies.
 		tenantInput, tenantOutput, tenantCharacters = kindTenantRateProjection(kind, tenantInput, tenantOutput, tenantCharacters)
-		values = append(values, map[string]any{"alias": alias, "kind": kind, "provider": provider, "enabled": enabled, "revision": revision, "routing_strategy": strategy, "tenant_input_rate": tenantInput, "tenant_output_rate": tenantOutput, "tenant_character_rate": tenantCharacters, "effective_at": effective, "currency": "USD", "unit": rateUnit, "protocol": protocol, "stream": stream, "summary": summary})
+		// Background long-text speech follows the async capability's own
+		// projection: speech_async_store.go owns the read, speech_async_policy.go
+		// owns "offered only when enabled and a counted limit is stored", and the
+		// catalog only transports the result (architecture review:
+		// state_ownership).
+		asyncEnabled, asyncLimit := false, any(nil)
+		if kind == endpointSpeech && server.Store.Schema >= speechAsyncSchemaLevel {
+			var projectionErr error
+			asyncEnabled, asyncLimit, projectionErr = speechAsyncCatalogProjection(transaction, alias)
+			if projectionErr != nil {
+				failure(writer, 503, "storage_unavailable", "")
+				return
+			}
+		}
+		values = append(values, map[string]any{"alias": alias, "kind": kind, "provider": provider, "enabled": enabled, "revision": revision, "routing_strategy": strategy, "tenant_input_rate": tenantInput, "tenant_output_rate": tenantOutput, "tenant_character_rate": tenantCharacters, "effective_at": effective, "currency": "USD", "unit": rateUnit, "protocol": protocol, "stream": stream, "async_speech_enabled": asyncEnabled, "async_speech_character_limit": asyncLimit, "summary": summary})
 	}
 	replyCollection(writer, request, values)
 }

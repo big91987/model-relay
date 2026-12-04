@@ -1,0 +1,16 @@
+Pre-fix browser check (temporary revert of the confirmed-character aggregation)
+Project browser tool, scope=1280, controlled upstream, in-process production handler.
+Exit code 1 (expected; the new assertion catches QA D-1).
+
+{"suite":"console-real-go-ui","stage":"speech-async-ledger-1280","result":"failed","error_name":"AssertionError",
+ "error_kind":"assertion","error_text":"confirming characters aggregate the charge entry, not zero\n\n0 !== 4\n",
+ "speech_async_ledger":false,"active_page":"records"}
+BROWSER_CONSOLE width=1280 result=failed
+
+Screenshot captured at that point (same scenario / viewport / theme as the after image):
+speech-async-ledger-before-1280.png - call-log row shows "4 / 0".
+
+Note: one earlier attempt of this same pre-fix binary stopped at `speech-autoplay-1280`
+with "explicit play must not create a second upstream request 7 !== 6"; rerunning the
+same binary reached the intended ledger stage twice, so that was a transient timing
+artifact in the existing streamed-playback stage, not an effect of this projection change.

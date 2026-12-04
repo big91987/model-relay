@@ -6,6 +6,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"testing"
+
+	"model-relay/internal/relay"
 )
 
 func TestDeploymentContractAndIdempotentUpgradeCLI(t *testing.T) {
@@ -36,7 +38,7 @@ func TestDeploymentContractAndIdempotentUpgradeCLI(t *testing.T) {
 			Restore    []int `json:"restore_schemas"`
 		}
 	}
-	if json.Unmarshal(output, &contract) != nil || contract.Version != 1 || contract.Binary != "dev" || !contract.Storage.SQLitePath || contract.Storage.Init != 9 || len(contract.Storage.Serve) != 1 || contract.Storage.Serve[0] != 9 || !contract.Storage.Explicit || len(contract.Storage.Upgrade) != 8 || contract.Storage.Upgrade[0] != 1 || contract.Storage.Upgrade[1] != 2 || contract.Storage.Upgrade[2] != 3 || contract.Storage.Upgrade[3] != 4 || contract.Storage.Upgrade[4] != 5 || contract.Storage.Upgrade[5] != 6 || contract.Storage.Upgrade[6] != 7 || contract.Storage.Upgrade[7] != 8 || len(contract.Storage.Backup) != 9 || len(contract.Storage.Restore) != 9 {
+	if json.Unmarshal(output, &contract) != nil || contract.Version != 1 || contract.Binary != "dev" || !contract.Storage.SQLitePath || contract.Storage.Init != relay.CurrentSchema || len(contract.Storage.Serve) != 1 || contract.Storage.Serve[0] != relay.CurrentSchema || !contract.Storage.Explicit || len(contract.Storage.Upgrade) != 9 || contract.Storage.Upgrade[0] != 1 || contract.Storage.Upgrade[1] != 2 || contract.Storage.Upgrade[2] != 3 || contract.Storage.Upgrade[3] != 4 || contract.Storage.Upgrade[4] != 5 || contract.Storage.Upgrade[5] != 6 || contract.Storage.Upgrade[6] != 7 || contract.Storage.Upgrade[7] != 8 || contract.Storage.Upgrade[8] != 9 || len(contract.Storage.Backup) != 10 || len(contract.Storage.Restore) != 10 {
 		t.Fatal("contract mismatch")
 	}
 	entries, _ := os.ReadDir(workspace)
@@ -56,7 +58,7 @@ func TestDeploymentContractAndIdempotentUpgradeCLI(t *testing.T) {
 			Schema int
 			From   int `json:"from_schema"`
 		}
-		if err != nil || json.Unmarshal(output, &result) != nil || result.Result != "already_current" || result.Schema != 9 || result.From != 9 {
+		if err != nil || json.Unmarshal(output, &result) != nil || result.Result != "already_current" || result.Schema != relay.CurrentSchema || result.From != relay.CurrentSchema {
 			t.Fatal("idempotent current upgrade")
 		}
 	}
