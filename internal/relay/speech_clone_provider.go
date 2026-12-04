@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"io"
 	"mime/multipart"
 	"net/http"
@@ -57,24 +56,22 @@ func cloneUnknown(message string) speechCloneOutcome {
 // request content (design §7.2).
 func cloneHTTPVerdict(status int, body []byte) speechCloneOutcome {
 	_ = body
-	if status >= 500 {
-		return cloneUnknown("provider returned a server error")
+	verdict := speechVerdictForHTTP(status)
+	if verdict.Unknown {
+		return cloneUnknown(verdict.Message)
 	}
-	return cloneRejected(speechHTTPCode(status), "provider rejected the request", status)
+	return cloneRejected(verdict.Code, verdict.Message, status)
 }
 
 // cloneBusinessVerdict maps a 2xx answer with base_resp.status_code != 0 to a
 // definite rejection, or "" for business success. Only the numeric business
 // code is stored; status_msg never reaches storage or a projection.
 func cloneBusinessVerdict(base speechBaseResp) speechCloneOutcome {
-	if base.StatusCode == 0 {
+	verdict := speechVerdictForBusiness(base.StatusCode)
+	if verdict.Code == "" {
 		return speechCloneOutcome{}
 	}
-	code := speechProviderCode(base.StatusCode)
-	if code == "" {
-		code = "provider_error"
-	}
-	return cloneRejected(code, "provider rejected the request", 200)
+	return cloneRejected(verdict.Code, verdict.Message, 200)
 }
 
 // uploadSample sends the private sample file as multipart/form-data with
@@ -380,10 +377,7 @@ func (provider *minimaxSpeech) fetchDemo(ctx context.Context, rawURL string) ([]
 // cloneTransportVerdict classifies a transport error. A timeout or connection
 // failure is unknown for a mutation: the provider may have processed it.
 func cloneTransportVerdict(err error) speechCloneOutcome {
-	if errors.Is(err, context.DeadlineExceeded) || strings.Contains(err.Error(), "timeout") || strings.Contains(err.Error(), "deadline") {
-		return cloneUnknown("provider request timed out")
-	}
-	return cloneUnknown("provider connection failed")
+	return cloneUnknown(speechVerdictForTransport(err).Message)
 }
 
 var _ = time.Second

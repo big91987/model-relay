@@ -207,13 +207,18 @@ describe('提交本地校验与幂等', () => {
     expect(path).toBe('scoped:video-tasks');
     expect(body).toEqual({ alias: 'video-a', prompt: 'prompt one', duration: 6 });
     expect(firstOperation).toBeTruthy();
+    // 提交期间按钮禁用是用户可感知的忙锁；重放断言必须先等本次提交结束，
+    // 否则点击会被忙锁按设计吞掉（高负载下 waitFor 可能在忙锁释放前返回）。
+    const submitButton = () => screen.getByRole('button', { name: '提交视频任务' });
+    await waitFor(() => expect(submitButton()).not.toBeDisabled());
     // 同内容再次提交：同一操作标识（至多一个厂商任务）。
-    fireEvent.click(screen.getByRole('button', { name: '提交视频任务' }));
+    fireEvent.click(submitButton());
     await waitFor(() => expect(postCalls(stub).length).toBe(2));
     expect(postCalls(stub)[1][3]).toBe(firstOperation);
     // 修改内容后提交：新操作标识。
+    await waitFor(() => expect(submitButton()).not.toBeDisabled());
     fireEvent.change(screen.getByLabelText('提示词'), { target: { value: 'prompt two' } });
-    fireEvent.click(screen.getByRole('button', { name: '提交视频任务' }));
+    fireEvent.click(submitButton());
     await waitFor(() => expect(postCalls(stub).length).toBe(3));
     expect(postCalls(stub)[2][3]).not.toBe(firstOperation);
     expect((stub.value.notice as ReturnType<typeof vi.fn>).mock.calls.some(call => String(call[0]).includes('已提交视频任务 task-1'))).toBe(true);

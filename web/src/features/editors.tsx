@@ -201,6 +201,48 @@ export async function speechCloneEditor(c: ConsoleContextValue, alias: string): 
   });
 }
 
+// speechDesignEditor reads the per-model voice-design capability and candidate
+// declarations, then writes the switch, optional per-voice design price and the
+// explicitly operator-verified candidates. It is separate from the clone switch.
+export async function speechDesignEditor(c: ConsoleContextValue, alias: string): Promise<void> {
+  const current = await c.api.request(`models/${encodeURIComponent(alias)}/speech-design`);
+  if (current.kind !== 'speech') {
+    c.notice('仅语音（speech）模型支持文字设计配置');
+    return;
+  }
+  const candidates = (current.candidates ?? []).filter((row: any) => row.route_enabled);
+  c.edit({
+    title: `文字设计配置 · ${alias}`,
+    fields: [
+      { name: 'enabled', label: '开启文字设计音色', type: 'checkbox', value: current.enabled === true },
+      {
+        name: 'voice_price_micro_usd',
+        label: '每音色设计单价（微美元，留空表示未配置，0 表示显式免费）',
+        type: 'text',
+        value: current.voice_price_micro_usd ?? '',
+        help: '试听字符费按厂商回执与字符费率记录；两者都没有时显示未知/待确认，不写 0。',
+      },
+      {
+        name: 'candidates',
+        label: '已用真实账号/合同核对支持文字设计的候选',
+        multiple: true,
+        options: candidates.map((row: any) => ({ value: String(row.upstream_id), label: `${row.name || '上游'} #${row.upstream_id} · ${row.remote_model}` })),
+        value: (current.candidates ?? []).filter((row: any) => row.enabled).map((row: any) => String(row.upstream_id)),
+        help: '勾选是运营者的能力声明，不证明账号永久授权；设计只使用勾选候选，失败不切换上游。',
+      },
+    ],
+    submit: values => {
+      const raw = String(values.voice_price_micro_usd ?? '').trim();
+      return c.api.request(`models/${encodeURIComponent(alias)}/speech-design`, 'PUT', {
+        enabled: values.enabled,
+        candidates: (values.candidates ?? []).map((value: string) => Number(value)),
+        expected_revision: current.revision,
+        voice_price_micro_usd: raw === '' ? null : Number(raw),
+      });
+    },
+  });
+}
+
 export async function grantEditor(c: ConsoleContextValue, alias: string): Promise<void> {
   const existing = await c.collection(`models/${encodeURIComponent(alias)}/tenant-grants`);
   c.edit({

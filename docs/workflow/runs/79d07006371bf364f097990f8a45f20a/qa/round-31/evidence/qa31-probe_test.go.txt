@@ -1,0 +1,118 @@
+package relay
+
+import (
+	"net/http/httptest"
+	"testing"
+)
+
+// Temporary independent-QA probe (execution 31). It is not part of the
+// delivered test suite; the source copy is kept under the QA evidence folder
+// and the file is removed after the run.
+func TestQA31SameTenantDeveloperCannotReachAnotherCreatorsDesign(t *testing.T) {
+	fixture := newSpeechFixture(t)
+	fixture.enableDesign(nil)
+	status, created := fixture.createDesign("qa31-owner-design", designInput())
+	if status != 202 {
+		t.Fatalf("owner create: %d %v", status, created)
+	}
+	requestID := created["request_id"].(string)
+	fixture.processDesigns()
+	if status, detail := fixture.designDetail(requestID); status != 200 || detail["state"] != "ready" {
+		t.Fatalf("owner design: %d %v", status, detail)
+	}
+
+	status, invitation := fixture.admin.call("POST", "tenants/"+fixture.tenant+"/invitations", map[string]any{"account": "qa31-member@controlled.example", "role": "developer"}, "")
+	if status != 201 {
+		t.Fatalf("invite same-tenant developer: %d %v", status, invitation)
+	}
+	member := &consoleClient{test: t, server: fixture.server}
+	if status, body := member.call("POST", "invitations/accept", map[string]any{"token": invitation["acceptance_token"], "password": "controlled-qa31-password"}, ""); status != 200 {
+		t.Fatalf("accept: %d %v", status, body)
+	}
+	if status, body := member.call("POST", "login", map[string]any{"account": "qa31-member@controlled.example", "password": "controlled-qa31-password"}, ""); status != 200 {
+		t.Fatalf("login: %d %v", status, body)
+	}
+
+	if status, body := member.call("GET", "speech/designs/"+requestID+"?tenant="+fixture.tenant, nil, ""); status != 404 {
+		t.Fatalf("same-tenant developer read another creator's design: %d %v", status, body)
+	}
+	if status, body := fixture.designActionAs(member, fixture.keyID, "POST", "speech/designs/"+requestID+"/selection", "qa31-member-select"); status != 404 {
+		t.Fatalf("same-tenant developer selected another creator's design: %d %v", status, body)
+	}
+	if status, body := fixture.designActionAs(member, fixture.keyID, "POST", "speech/designs/"+requestID+"/deletion", "qa31-member-delete"); status != 404 {
+		t.Fatalf("same-tenant developer deleted another creator's design: %d %v", status, body)
+	}
+	trial := httptest.NewRequest("GET", "http://127.0.0.1:5544/admin/api/speech/designs/"+requestID+"/trial", nil)
+	trial.Header.Set("Origin", "http://127.0.0.1:5544")
+	trial.AddCookie(member.cookie)
+	writer := httptest.NewRecorder()
+	fixture.server.ServeHTTP(writer, trial)
+	if writer.Code == 200 {
+		t.Fatalf("same-tenant developer read another creator's trial audio")
+	}
+	status, available := member.call("GET", "speech/designs/available?tenant="+fixture.tenant+"&alias=voice&key="+fixture.keyID, nil, "")
+	voices, _ := available["voices"].([]any)
+	if status != 200 || len(voices) != 0 {
+		t.Fatalf("same-tenant developer catalogue leaked another creator's candidate: %d %v", status, available)
+	}
+
+	if fixture.upstream.designHits != 1 || fixture.upstream.designDeleteHits != 0 {
+		t.Fatalf("foreign attempts reached the provider: design=%d delete=%d", fixture.upstream.designHits, fixture.upstream.designDeleteHits)
+	}
+	if status, detail := fixture.designDetail(requestID); status != 200 || detail["state"] != "ready" {
+		t.Fatalf("owner design changed after foreign attempts: %d %v", status, detail)
+	}
+}
+
+func TestQA31DesignBrowsingNeverTriggersGeneration(t *testing.T) {
+	fixture := newSpeechFixture(t)
+	fixture.enableDesign(nil)
+	status, created := fixture.createDesign("qa31-browse-design", designInput())
+	if status != 202 {
+		t.Fatalf("create: %d %v", status, created)
+	}
+	requestID := created["request_id"].(string)
+	fixture.processDesigns()
+	designs := fixture.upstream.designHits
+	if designs != 1 {
+		t.Fatalf("design provider calls after create: %d", designs)
+	}
+
+	// Reading the record, catalogue and trial is not a generation path.
+	if status, _ := fixture.designDetail(requestID); status != 200 {
+		t.Fatalf("detail: %d", status)
+	}
+	if status, _ := fixture.designList(); status != 200 {
+		t.Fatalf("list: %d", status)
+	}
+	if status, _ := fixture.designAvailable(); status != 200 {
+		t.Fatalf("available: %d", status)
+	}
+	if recorder := fixture.designTrial(requestID, false); recorder.Code != 200 {
+		t.Fatalf("trial: %d %s", recorder.Code, recorder.Body.String())
+	}
+	if fixture.upstream.designHits != designs || fixture.upstream.synthHits != 0 {
+		t.Fatalf("browsing reached the provider: design=%d synth=%d", fixture.upstream.designHits, fixture.upstream.synthHits)
+	}
+}
+
+func TestQA31DesignVoiceRejectsUnverifiedStreamMode(t *testing.T) {
+	fixture := newSpeechFixture(t)
+	fixture.enableDesign(nil)
+	status, created := fixture.createDesign("qa31-stream-design", designInput())
+	if status != 202 {
+		t.Fatalf("create: %d %v", status, created)
+	}
+	requestID := created["request_id"].(string)
+	fixture.processDesigns()
+	if status, selected := fixture.designAction("POST", "speech/designs/"+requestID+"/selection", ""); status != 200 || selected["selected"] != true {
+		t.Fatalf("select: %d %v", status, selected)
+	}
+	status, refused := fixture.synthesize("qa31-stream-synthesis", map[string]any{"alias": "voice", "voice_id": "design-voice-1", "text": "流式朗读设计音色", "stream": true})
+	if status != 409 || speechErrorCode(refused) != "voice_mode_unsupported" {
+		t.Fatalf("streamed designed voice: %d %v", status, refused)
+	}
+	if fixture.upstream.synthHits != 0 {
+		t.Fatalf("streamed designed voice reached the provider: %d", fixture.upstream.synthHits)
+	}
+}

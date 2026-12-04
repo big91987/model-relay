@@ -1,0 +1,48 @@
+QA candidate identity and same-version gate reconciliation (2026-12-04)
+
+# Working tree vs fixed regression receipt (tests node execution 12)
+go run ./tests/evidence:
+{"files":310,"go":"go1.27.4","head":"f4a9f8cc2646fb91a7349b071ce1d4f8cabeede2","working_tree_sha256":"975b5d11565951c45af733ed6bb445f0495a73fe2940f21391be0ee71fe3342b"}
+tests receipt state.json source_before/source_after: working_tree_sha256=975b5d11565951c45af733ed6bb445f0495a73fe2940f21391be0ee71fe3342b
+=> current worktree equals the source the fixed regression ran on.
+
+# Review candidate
+code_review execution 13 (harness-output/review.json):
+{"candidate":"cb5c52bbc629ac11189dd4d4c02be30a3348425e","base":"f4a9f8cc2646fb91a7349b071ce1d4f8cabeede2",
+ "source_unchanged":true,"architecture_model_status":"no_findings","review_mode":"incremental",
+ "changed_paths":26,"baseline_findings":0,"regressions":0,"advisories":0,"unresolved":0,
+ "model_called":true,"tool_exit_codes":{"archcheck":0},"exit_code":0}
+cb5c52b parent = f4a9f8c. Working tree differs from cb5c52b only by the 19 files that are untracked
+in this branch; each untracked file's git hash-object equals its cb5c52b blob (checked individually).
+=> reviewed candidate == current worktree.
+
+# Prior architecture findings disposition
+code_review execution 10 (candidate fb194e3d) reported 2 regressions: saas_responsibilities and testability.
+Fix evidence development/review-evidence-11.md: clone seam restored in speech_clone_store.go; design owns its
+own seam; routing owned by speech_store.go resolveSpeechPrivateVoice.
+git diff --stat f4a9f8c -- internal/relay/speech_clone_store.go  -> empty (no code difference)
+harness-output/architecture-disposition.json -> static_regressions=0, findings=[]
+=> previous findings closed; current review has no baseline or new findings.
+
+# Fixed regression receipt (tests execution 12) — actual executions
+verification_receipt=test-results/verification/20261204T104504Z-2768944009; exit_code=0; gate_exit=0
+gate 2026-12-04T10:45:16Z -> 11:07:35Z
+full-quick (make verify-quick-gates): exit 0, 445126 ms
+go-tests-browser (go test -race ./tests/browser): exit 0, 28495 ms
+go-tests-realprovider (go test -race ./tests/realprovider): exit 0, 6570 ms
+go-relay (go test -race -v -timeout=0 ./internal/relay -parallel=4): exit 0, 850761 ms
+GATE_END exit=0 cancelled=false failed_commands=0
+source_unchanged=true candidate_unchanged=true clean_start_measured=true
+post groups: real-seedance-private, real-speech-async-private, real-speech-clone-private,
+real-speech-design-private, real-speech-private, real-speech-stream-private -> not_run/private_config_absent
+verify.log (1,148,540 bytes, sha256 eda4aa4c...): no "--- FAIL"; one designed skip
+  --- SKIP: TestConsoleClockRecoveryWorker (console_clock_recovery_test.go:156 "isolated recovery subprocess only")
+  the case runs through its isolated subprocess sibling, not an unexecuted assertion.
+Test-speech-design results in the receipt (all PASS):
+  TestSpeechDesignJourneySelectSynthesizeDelete, TestSpeechDesignInputValidationNeverCallsProvider,
+  TestSpeechDesignIdempotencyAndInFlightConvergence, TestSpeechDesignUnknownCheckAndRecovery,
+  TestSpeechDesignTrialUnavailableKeepsCandidate, TestSpeechDesignDeleteThreeStates,
+  TestSpeechDesignIsolationAndRoles, TestSpeechDesignFeeMatrixAndQuota (4 subtests),
+  TestSpeechDesignSchemaInstalledAtCurrentLevel, TestSpeechDesignTrialExpiryAndRestartRecovery,
+  TestSpeechPrivateVoiceSeamsStayPerCapability
+ok model-relay/internal/relay 849.219s ; ok tests/browser ; ok tests/realprovider ; ok tests/verify

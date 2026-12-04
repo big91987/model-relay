@@ -62,6 +62,26 @@ type speechUpstream struct {
 	lastClone       map[string]any
 	lastFileDelete  map[string]any
 	lastVoiceDelete map[string]any
+	// Voice-design fixture (issue #184): an explicit controlled test upstream.
+	designHits          int
+	designCheckHits     int
+	designDeleteHits    int
+	designCode          int
+	designBody          string
+	designUnknown       bool
+	designErr           error
+	designNoTrial       bool
+	designTrial         string
+	designVoiceID       string
+	designNoUsage       bool
+	designCheckHide     bool
+	designCheckCode     int
+	designDeleteUnknown bool
+	designDeleteCode    int
+	designCheckIDs      []string
+	designLastPrompt    string
+	designLastPreview   string
+	designLastDelete    map[string]any
 }
 
 func newSpeechUpstream() *speechUpstream {
@@ -85,6 +105,25 @@ func (upstream *speechUpstream) RoundTrip(request *http.Request) (*http.Response
 	_ = json.Unmarshal(data, &payload)
 	switch request.URL.Path {
 	case "/v1/get_voice":
+		if payload["voice_type"] == "voice_generation" {
+			upstream.designCheckHits++
+			if upstream.designCheckCode != 0 {
+				return speechResponse(upstream.designCheckCode, `{"base_resp":{"status_code":1004,"status_msg":"invalid api key"}}`), nil
+			}
+			if upstream.designCheckHide {
+				return speechResponse(200, `{"base_resp":{"status_code":0,"status_msg":"success"},"voice_generation":[]}`), nil
+			}
+			ids := upstream.designCheckIDs
+			if len(ids) == 0 {
+				ids = []string{"design-voice-1"}
+			}
+			voices := make([]map[string]any, 0, len(ids))
+			for _, id := range ids {
+				voices = append(voices, map[string]any{"voice_id": id})
+			}
+			body, _ := json.Marshal(map[string]any{"base_resp": map[string]any{"status_code": 0, "status_msg": "success"}, "voice_generation": voices})
+			return speechResponse(200, string(body)), nil
+		}
 		if payload["voice_type"] == "voice_cloning" {
 			upstream.cloneListHits++
 			if upstream.cloneListHide {
@@ -140,6 +179,17 @@ func (upstream *speechUpstream) RoundTrip(request *http.Request) (*http.Response
 		})
 		return speechResponse(200, string(body)), nil
 	case "/v1/delete_voice":
+		if payload["voice_type"] == "voice_generation" {
+			upstream.designDeleteHits++
+			upstream.designLastDelete = payload
+			if upstream.designDeleteUnknown {
+				return nil, errors.New("controlled design delete transport interrupted")
+			}
+			if upstream.designDeleteCode != 0 {
+				return speechResponse(upstream.designDeleteCode, `{"base_resp":{"status_code":1004,"status_msg":"invalid api key"}}`), nil
+			}
+			return speechResponse(200, `{"base_resp":{"status_code":0,"status_msg":"success"}}`), nil
+		}
 		upstream.cloneDeleteHits++
 		upstream.lastVoiceDelete = payload
 		if upstream.deleteVoiceUnknown {
@@ -173,6 +223,46 @@ func (upstream *speechUpstream) RoundTrip(request *http.Request) (*http.Response
 			response.ContentLength = upstream.demoLength
 		}
 		return response, nil
+	case "/v1/voice_design":
+		upstream.designHits++
+		upstream.designLastPrompt, _ = payload["prompt"].(string)
+		upstream.designLastPreview, _ = payload["preview_text"].(string)
+		if upstream.designErr != nil {
+			return nil, upstream.designErr
+		}
+		if upstream.designUnknown {
+			return nil, errors.New("controlled design transport interrupted")
+		}
+		if upstream.designBody != "" {
+			status := upstream.designCode
+			if status == 0 {
+				status = 200
+			}
+			return speechResponse(status, upstream.designBody), nil
+		}
+		if upstream.designCode != 0 {
+			return speechResponse(upstream.designCode, `{"base_resp":{"status_code":1004,"status_msg":"invalid api key"}}`), nil
+		}
+		voiceID := upstream.designVoiceID
+		if voiceID == "" {
+			voiceID = "design-voice-1"
+		}
+		trial := upstream.designTrial
+		if trial == "" && !upstream.designNoTrial {
+			trial = hex.EncodeToString(wavSample(1000))
+		}
+		extra := map[string]any{}
+		if !upstream.designNoUsage {
+			extra["usage_characters"] = upstream.usageChars
+		}
+		body, _ := json.Marshal(map[string]any{
+			"base_resp":   map[string]any{"status_code": 0, "status_msg": "success"},
+			"voice_id":    voiceID,
+			"trial_audio": trial,
+			"trace_id":    "design-trace",
+			"extra_info":  extra,
+		})
+		return speechResponse(200, string(body)), nil
 	case "/v1/t2a_v2":
 		upstream.synthHits++
 		upstream.lastSynth = payload

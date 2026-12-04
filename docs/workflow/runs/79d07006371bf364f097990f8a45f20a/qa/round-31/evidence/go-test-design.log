@@ -1,0 +1,104 @@
+=== RUN   TestSpeechDesignJourneySelectSynthesizeDelete
+--- PASS: TestSpeechDesignJourneySelectSynthesizeDelete (0.33s)
+=== RUN   TestSpeechDesignInputValidationNeverCallsProvider
+--- PASS: TestSpeechDesignInputValidationNeverCallsProvider (0.29s)
+=== RUN   TestSpeechDesignIdempotencyAndInFlightConvergence
+--- PASS: TestSpeechDesignIdempotencyAndInFlightConvergence (0.30s)
+=== RUN   TestSpeechDesignUnknownCheckAndRecovery
+--- PASS: TestSpeechDesignUnknownCheckAndRecovery (0.29s)
+=== RUN   TestSpeechDesignTrialUnavailableKeepsCandidate
+=== RUN   TestSpeechDesignTrialUnavailableKeepsCandidate/corrupt
+=== RUN   TestSpeechDesignTrialUnavailableKeepsCandidate/missing
+=== RUN   TestSpeechDesignTrialUnavailableKeepsCandidate/oversized
+--- PASS: TestSpeechDesignTrialUnavailableKeepsCandidate (1.03s)
+    --- PASS: TestSpeechDesignTrialUnavailableKeepsCandidate/corrupt (0.29s)
+    --- PASS: TestSpeechDesignTrialUnavailableKeepsCandidate/missing (0.30s)
+    --- PASS: TestSpeechDesignTrialUnavailableKeepsCandidate/oversized (0.44s)
+=== RUN   TestSpeechDesignDeleteThreeStates
+--- PASS: TestSpeechDesignDeleteThreeStates (0.31s)
+=== RUN   TestSpeechDesignIsolationAndRoles
+--- PASS: TestSpeechDesignIsolationAndRoles (0.83s)
+=== RUN   TestSpeechDesignFeeMatrixAndQuota
+=== RUN   TestSpeechDesignFeeMatrixAndQuota/explicit_free_voice_price
+=== RUN   TestSpeechDesignFeeMatrixAndQuota/configured_price_without_receipt
+=== RUN   TestSpeechDesignFeeMatrixAndQuota/unknown_without_receipt_or_price
+=== RUN   TestSpeechDesignFeeMatrixAndQuota/hard_budget_rejects_before_the_provider
+--- PASS: TestSpeechDesignFeeMatrixAndQuota (1.17s)
+    --- PASS: TestSpeechDesignFeeMatrixAndQuota/explicit_free_voice_price (0.29s)
+    --- PASS: TestSpeechDesignFeeMatrixAndQuota/configured_price_without_receipt (0.29s)
+    --- PASS: TestSpeechDesignFeeMatrixAndQuota/unknown_without_receipt_or_price (0.29s)
+    --- PASS: TestSpeechDesignFeeMatrixAndQuota/hard_budget_rejects_before_the_provider (0.30s)
+=== RUN   TestSpeechDesignProviderFailureMatrix
+=== RUN   TestSpeechDesignProviderFailureMatrix/http_rejection
+=== RUN   TestSpeechDesignProviderFailureMatrix/business_rejection
+=== RUN   TestSpeechDesignProviderFailureMatrix/provider_server_error
+=== RUN   TestSpeechDesignProviderFailureMatrix/transport_timeout
+=== RUN   TestSpeechDesignProviderFailureMatrix/transport_disconnect
+=== RUN   TestSpeechDesignProviderFailureMatrix/missing_voice_id
+=== RUN   TestSpeechDesignProviderFailureMatrix/unreadable_success
+--- PASS: TestSpeechDesignProviderFailureMatrix (2.02s)
+    --- PASS: TestSpeechDesignProviderFailureMatrix/http_rejection (0.28s)
+    --- PASS: TestSpeechDesignProviderFailureMatrix/business_rejection (0.28s)
+    --- PASS: TestSpeechDesignProviderFailureMatrix/provider_server_error (0.30s)
+    --- PASS: TestSpeechDesignProviderFailureMatrix/transport_timeout (0.29s)
+    --- PASS: TestSpeechDesignProviderFailureMatrix/transport_disconnect (0.28s)
+    --- PASS: TestSpeechDesignProviderFailureMatrix/missing_voice_id (0.29s)
+    --- PASS: TestSpeechDesignProviderFailureMatrix/unreadable_success (0.30s)
+=== RUN   TestSpeechDesignFailureReleasesFeeAndQuota
+--- PASS: TestSpeechDesignFailureReleasesFeeAndQuota (0.29s)
+=== RUN   TestSpeechDesignPermissionDenialMatrix
+=== RUN   TestSpeechDesignPermissionDenialMatrix/no_session
+=== RUN   TestSpeechDesignPermissionDenialMatrix/unknown_key
+=== RUN   TestSpeechDesignPermissionDenialMatrix/cross_tenant_key
+=== RUN   TestSpeechDesignPermissionDenialMatrix/disabled_key
+=== RUN   TestSpeechDesignPermissionDenialMatrix/model_not_granted_to_key
+=== RUN   TestSpeechDesignPermissionDenialMatrix/non-speech_model
+=== RUN   TestSpeechDesignPermissionDenialMatrix/capability_not_enabled
+=== RUN   TestSpeechDesignPermissionDenialMatrix/candidate_not_registered
+=== RUN   TestSpeechDesignPermissionDenialMatrix/character_price_missing
+=== RUN   TestSpeechDesignPermissionDenialMatrix/paused_tenant
+=== RUN   TestSpeechDesignPermissionDenialMatrix/tenant_calls
+=== RUN   TestSpeechDesignPermissionDenialMatrix/tenant_rpm
+=== RUN   TestSpeechDesignPermissionDenialMatrix/tenant_concurrency
+=== RUN   TestSpeechDesignPermissionDenialMatrix/tenant_budget
+=== RUN   TestSpeechDesignPermissionDenialMatrix/key_calls
+--- PASS: TestSpeechDesignPermissionDenialMatrix (4.33s)
+    --- PASS: TestSpeechDesignPermissionDenialMatrix/no_session (0.28s)
+    --- PASS: TestSpeechDesignPermissionDenialMatrix/unknown_key (0.30s)
+    --- PASS: TestSpeechDesignPermissionDenialMatrix/cross_tenant_key (0.30s)
+    --- PASS: TestSpeechDesignPermissionDenialMatrix/disabled_key (0.28s)
+    --- PASS: TestSpeechDesignPermissionDenialMatrix/model_not_granted_to_key (0.28s)
+    --- PASS: TestSpeechDesignPermissionDenialMatrix/non-speech_model (0.29s)
+    --- PASS: TestSpeechDesignPermissionDenialMatrix/capability_not_enabled (0.29s)
+    --- PASS: TestSpeechDesignPermissionDenialMatrix/candidate_not_registered (0.29s)
+    --- PASS: TestSpeechDesignPermissionDenialMatrix/character_price_missing (0.28s)
+    --- PASS: TestSpeechDesignPermissionDenialMatrix/paused_tenant (0.29s)
+    --- PASS: TestSpeechDesignPermissionDenialMatrix/tenant_calls (0.29s)
+    --- PASS: TestSpeechDesignPermissionDenialMatrix/tenant_rpm (0.29s)
+    --- PASS: TestSpeechDesignPermissionDenialMatrix/tenant_concurrency (0.29s)
+    --- PASS: TestSpeechDesignPermissionDenialMatrix/tenant_budget (0.28s)
+    --- PASS: TestSpeechDesignPermissionDenialMatrix/key_calls (0.29s)
+=== RUN   TestSpeechDesignSelectionSwitchesBetweenCandidates
+--- PASS: TestSpeechDesignSelectionSwitchesBetweenCandidates (0.30s)
+=== RUN   TestSpeechDesignSensitiveTextNeverLeavesAccounting
+--- PASS: TestSpeechDesignSensitiveTextNeverLeavesAccounting (0.29s)
+=== RUN   TestSpeechDesignSchemaInstalledAtCurrentLevel
+--- PASS: TestSpeechDesignSchemaInstalledAtCurrentLevel (0.30s)
+=== RUN   TestSpeechDesignTrialExpiryAndRestartRecovery
+--- PASS: TestSpeechDesignTrialExpiryAndRestartRecovery (0.29s)
+=== RUN   TestSpeechPrivateVoiceSeamsStayPerCapability
+--- PASS: TestSpeechPrivateVoiceSeamsStayPerCapability (0.30s)
+=== RUN   TestSpeechDesignIdentifierCollisionWithCloneStaysUnknown
+--- PASS: TestSpeechDesignIdentifierCollisionWithCloneStaysUnknown (0.29s)
+=== RUN   TestSpeechPrivateVoiceDirectoryRoutesPerCapability
+--- PASS: TestSpeechPrivateVoiceDirectoryRoutesPerCapability (0.00s)
+=== RUN   TestSpeechPrivateVoiceDirectoryRefusesDoubleClaim
+--- PASS: TestSpeechPrivateVoiceDirectoryRefusesDoubleClaim (0.00s)
+=== RUN   TestSpeechPrivateVoiceIDCollisionStaysBehindCapabilities
+--- PASS: TestSpeechPrivateVoiceIDCollisionStaysBehindCapabilities (0.00s)
+=== RUN   TestSpeechReconciliationOwnerStaysBehindCapability
+--- PASS: TestSpeechReconciliationOwnerStaysBehindCapability (0.00s)
+=== RUN   TestSpeechPrivateVoiceRoutingStaysBehindCapabilities
+--- PASS: TestSpeechPrivateVoiceRoutingStaysBehindCapabilities (0.00s)
+PASS
+ok  	model-relay/internal/relay	13.903s

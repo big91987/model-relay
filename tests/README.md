@@ -46,7 +46,7 @@ Relay 模块组使用 `make verify-relay-module MODULE=<模块>`，在同一 Go 
 
 ## 私有真实供应商用例（语音与 Seedance 视频）
 
-`tests/change-rules.json` 中带 `post` 标记的组（`real-speech-private`、`real-speech-stream-private`、`real-speech-async-private`、`real-speech-clone-private`、`real-seedance-private`）不参与普通选测：只在所有已选受控检查成功后运行，并且只在提供私有配置时运行。每个 post 组独立判定，互不抑制。
+`tests/change-rules.json` 中带 `post` 标记的组（`real-speech-private`、`real-speech-stream-private`、`real-speech-async-private`、`real-speech-clone-private`、`real-speech-design-private`、`real-seedance-private`）不参与普通选测：只在所有已选受控检查成功后运行，并且只在提供私有配置时运行。每个 post 组独立判定，互不抑制。
 
 - 私有配置来源：组声明的环境变量（可给相对工作区的路径），或该组 `post.default_path` 指向的本工作区 Git 忽略文件——语音同步与流式都读取 `REALPROVIDER_SPEECH_ENV_FILE` / `test-results/private/minimax-tts.env`（各自独立报告），异步长文本读取 `REALPROVIDER_SPEECH_ASYNC_ENV_FILE` / `test-results/private/minimax-tts-async.env`，Seedance 为 `REALPROVIDER_ARK_VIDEO_ENV_FILE` / `test-results/private/ark-seedance.env`。文件只由测试进程读取；选择器不读取、不打印、不复制其内容，也不把它写入回执。
 - 没有私有配置（常规 CI、其他工作区）时，回执 `post_groups` 中该组为 `status=not_run`、`reason=private_config_absent`，固定回归照常通过。
@@ -57,3 +57,5 @@ Relay 模块组使用 `make verify-relay-module MODULE=<模块>`，在同一 Go 
 - 安全边界：不关闭出站策略、不指定自定义 IP、不放宽重定向或私网规则；授权、余额、网络或协议错误直接留证并停止。
 
 - 语音复刻真实用例（`real-speech-clone-private`，`REALPROVIDER_SPEECH_CLONE_ENV_FILE`，默认 `test-results/private/minimax-tts-clone.env`）需要用授权私有配置与已授权样音：先以只读方式核对账号/模型/复刻能力，再经产品入口上传真实样音、轮询创建到终态、取回试听、用同一 `voice_id` 同步朗读不同文本，授权时删除并核对；报告 `real-speech-clone.md` 只含脱敏模型、样音格式/时长/字节数、脱敏 `voice_id`、创建与合成两条请求标识/状态/字符用量/费用、删除结果。缺少配置或授权样音时记为 Blocked 并跳过，受控夹具结果不冒充真实账号能力。
+
+- 文字设计音色真实用例（`real-speech-design-private`，`REALPROVIDER_SPEECH_DESIGN_ENV_FILE`，默认 `test-results/private/minimax-tts-design.env`）需要用授权私有配置：先以只读方式核对账号/模型的 `get_voice(voice_type=voice_generation)` 能力，再经产品入口提交真实描述与 ≤500 字符试听文本、轮询到终态、从产品端点取回试听字节、显式选定并用同一 `voice_id` 同步朗读一段不同文本，授权时删除并记录结果；报告 `real-speech-design.md` 只含脱敏模型、描述/试听长度（不附原文）、脱敏 `voice_id`、设计与合成两条请求标识/状态/字符用量/费用、试听字节数与取回状态、删除结果。缺少配置或账号能力时记为 Blocked 并跳过，受控夹具结果不冒充真实账号能力；`MINIMAX_DESIGN_DELETE=1` 才执行删除。

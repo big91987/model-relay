@@ -1,0 +1,56 @@
+# QA round 24 candidate / fixed-regression / architecture reconciliation (redacted)
+# Generated 2026-12-04 from the actual receipts in this workspace; no secrets.
+
+## Candidate identity
+# command: go run ./tests/evidence  (GOCACHE under test-results/qa-24)
+{"files":312,"go":"go1.27.4","head":"f4a9f8cc2646fb91a7349b071ce1d4f8cabeede2","scope":"product + tests + build locks + project contracts + historical/current acceptance/design + Trellis specs + React sources; excludes console build output, dependencies and runtime material to avoid self-reference","working_tree_sha256":"7d7e2ba31b9e00949f8968d76d8151e823e0403ad3d3c897f46c2cb13b93b521"}
+# re-run after removing the temporary QA probe returned the same 7d7e2ba3... digest
+
+# Fixed regression receipt: test-results/verification/20261204T124828Z-588585410
+# tests node execution 22, base_commit f4a9f8cc2646fb91a7349b071ce1d4f8cabeede2, mode=executed, test_scope=incremental
+exit_code=0
+gate_exit=0
+gate_started_utc=2026-12-04T12:48:40.477549Z
+gate_finished_utc=2026-12-04T13:14:55.383858Z
+candidate_unchanged=true
+source_unchanged=true
+source_before.working_tree_sha256=7d7e2ba31b9e00949f8968d76d8151e823e0403ad3d3c897f46c2cb13b93b521
+source_after.working_tree_sha256=7d7e2ba31b9e00949f8968d76d8151e823e0403ad3d3c897f46c2cb13b93b521
+groups=4
+full-quick exit=0 execute_ms=466989
+go-tests-browser exit=0 execute_ms=22952
+go-tests-realprovider exit=0 execute_ms=4451
+go-relay exit=0 execute_ms=1074579
+GATE_END exit=0 cancelled=false failed_commands=0
+"--- FAIL" lines in verify.log=0
+"--- SKIP" lines in verify.log=1 (TestConsoleClockRecoveryWorker, existing isolated-clock case)
+REAL_SPEECH_DESIGN line: REAL_SPEECH_DESIGN status=not_run reason=private_config_absent group=real-speech-design-private
+# all six private post groups: not_run / private_config_absent
+
+## Architecture review receipt: code_review execution 23 (harness-output/review.json)
+candidate=cc64c0b769421880da477564b17a9615a40c01d8
+base=f4a9f8cc2646fb91a7349b071ce1d4f8cabeede2
+architecture_model_status=no_findings
+regressions=0
+baseline_findings=0
+advisories=0
+unresolved=0
+model_called=true
+model_batches=1/1
+source_unchanged=true
+review_mode=incremental
+changed_paths=28
+tool_exit_codes.archcheck=0
+
+# Candidate commit vs current workspace (git, run in this round)
+# tracked modified files under cmd/internal/tests/web/docs/engineering: empty diff
+# untracked product/test files compared by git hash-object: 12/12 identical
+# (speech_design_api.go, speech_design_lifecycle.go, speech_design_policy.go,
+#  speech_design_provider.go, speech_design_schema.go, speech_design_store.go,
+#  speech_design_test.go, speech_design_worker.go, speech_private_voice.go,
+#  speech_private_voice_test.go, web/src/features/speech-design.tsx,
+#  web/tests/speech-design.test.tsx)
+
+## Prior architecture findings disposition
+# execution 20 findings (2) were fixed by development execution 21 and are absent
+# from the execution 23 report: regressions=0, findings=[], unresolved=0.

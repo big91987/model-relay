@@ -1603,6 +1603,22 @@ try {
     assert.ok((cloneConfig.candidates??[]).some(candidate=>candidate.enabled),'the model dialog stored a candidate');
     diagnostics.speech_clone_config=true;
 
+    stage=`speech-design-config-${width}`;
+    // AC-1: the platform administrator enables voice design through the shipped
+    // model-hosting dialog, independently from the clone capability.
+    const designModelRow=page.getByRole('row').filter({hasText:'voice-'+width});
+    await designModelRow.getByRole('button',{name:'文字设计配置',exact:true}).click();
+    await page.getByLabel('开启文字设计音色',{exact:true}).check();
+    const designCandidateSelect=page.getByLabel('已用真实账号/合同核对支持文字设计的候选',{exact:true});
+    const designCandidateValues=await designCandidateSelect.locator('option').evaluateAll(options=>options.map(option=>option.value));
+    assert.ok(designCandidateValues.length>=1,'design dialog lists route candidates');
+    await designCandidateSelect.selectOption(designCandidateValues[0]);
+    await save(page,`/admin/api/models/voice-${width}/speech-design`,'PUT',200);
+    const designConfig=await (await page.request.get(origin+`/admin/api/models/voice-${width}/speech-design`)).json();
+    assert.equal(designConfig.enabled,true,'the model dialog stored the design capability');
+    assert.ok((designConfig.candidates??[]).some(candidate=>candidate.enabled),'the model dialog stored a design candidate');
+    diagnostics.speech_design_config=true;
+
     // A deterministic 10 s mono 8 kHz PCM WAV, generated in memory. The sample
     // bytes and filename are never written to the repository or a screenshot.
     const cloneWav=(()=>{
@@ -1744,6 +1760,74 @@ try {
     diagnostics.speech_clone_demo_unavailable=true;
 
     await page.getByRole('radio',{name:/系统音色/}).check();
+
+    // ---- 文字设计音色（受控设计夹具；显式标注测试上游，非真实供应商） ----
+    // 真实账号/模型权限与试听容器由 real-speech-design-private 私有组记录；
+    // 这里只证明产品 handler、状态推进、试听解码、显式选定、不同文本合成与删除。
+    stage=`speech-design-${width}`;
+    await pressNav('语音合成');
+    await page.locator('#speech-model option[value="voice-'+width+'"]').waitFor({state:'attached',timeout:20000});
+    await page.getByLabel('语音模型').selectOption('voice-'+width);
+    await page.locator('[data-speech-design-section]').waitFor();
+    await page.waitForFunction(()=>{const button=document.querySelector('[data-speech-design-submit]');return button&&!button.disabled;},null,{timeout:20000});
+    await page.locator('[data-speech-design-prompt]').fill('低沉温柔的成年男声，语速平缓。');
+    await page.locator('[data-speech-design-preview]').fill('这是受控设计试听文本。');
+    const designAccepted=page.waitForResponse(response=>new URL(response.url()).pathname==='/admin/api/speech/designs'&&response.request().method()==='POST');
+    await page.getByRole('button',{name:'提交设计',exact:true}).click();
+    const designResponse=await designAccepted;
+    assert.equal(designResponse.status(),202,'design is accepted before any provider call');
+    const designCreated=await designResponse.json();
+    assert.equal(designCreated.state,'accepted');
+    assert.equal(designCreated.voice_id,null,'the vendor id is not invented at admission');
+    const designRow=page.locator(`[data-speech-design-record][data-speech-design-id="${designCreated.request_id}"]`);
+    await designRow.and(page.locator('[data-speech-design-state="ready"]')).waitFor({timeout:40000});
+    assert.equal((await speechFacts()).speech_design_creates,1,'one design call per design');
+    const designedDetail=await (await page.request.get(origin+`/admin/api/speech/designs/${encodeURIComponent(designCreated.request_id)}?tenant=${encodeURIComponent(tenant)}`)).json();
+    assert.ok(designedDetail.voice_id,'the vendor generated voice id is stored');
+    assert.equal(designedDetail.demo_state,'ready','the controlled trial decoded to a playable WAV');
+    await page.screenshot({path:`test-results/speech-design-${width}.png`,fullPage:true});
+    diagnostics.speech_design_create=true;
+
+    stage=`speech-design-trial-${width}`;
+    await designRow.getByRole('button',{name:'试听',exact:true}).click();
+    await page.locator('[data-speech-design-demo-player]').waitFor();
+    assert.equal((await speechFacts()).speech_design_creates,1,'trial playback never redesigns');
+    diagnostics.speech_design_trial=true;
+
+    stage=`speech-design-select-${width}`;
+    const designAvailableRow=page.locator(`[data-speech-design-available-item][data-speech-design-id="${designCreated.request_id}"]`);
+    await designAvailableRow.waitFor({timeout:20000});
+    const synthBeforeDesign=(await speechFacts()).speech_syntheses;
+    await designAvailableRow.getByRole('button',{name:'选定',exact:true}).click();
+    await designAvailableRow.and(page.locator('[data-speech-design-selected="1"]')).waitFor({timeout:20000});
+    assert.equal((await speechFacts()).speech_syntheses,synthBeforeDesign,'selection never calls a provider');
+    diagnostics.speech_design_select=true;
+
+    stage=`speech-design-synthesize-${width}`;
+    await page.getByRole('radio',{name:/我的设计音色/}).check();
+    await page.locator('[data-speech-design-voice-select]').filter({hasText:designedDetail.voice_id}).waitFor({timeout:20000});
+    await page.getByLabel('文本',{exact:true}).fill('用设计音色朗读另一段完全不同的受控文本。');
+    const designSynthesis=page.waitForResponse(response=>new URL(response.url()).pathname==='/admin/api/speech/syntheses'&&response.request().method()==='POST');
+    await page.getByRole('button',{name:'生成并朗读',exact:true}).click();
+    const designSynthesisResponse=await designSynthesis;
+    assert.equal(designSynthesisResponse.status(),200,'synchronous design synthesis succeeds');
+    const designSynthesisProjection=await designSynthesisResponse.json();
+    assert.equal(designSynthesisProjection.voice_id,designedDetail.voice_id,'the selected design voice is used');
+    assert.notEqual(designSynthesisProjection.request_id,designCreated.request_id,'design and synthesis are separate requests');
+    assert.equal((await speechFacts()).speech_design_creates,1,'synthesis never redesigns');
+    diagnostics.speech_design_synthesis=true;
+
+    stage=`speech-design-delete-${width}`;
+    page.once('dialog',dialog=>dialog.accept());
+    await designAvailableRow.getByRole('button',{name:'删除',exact:true}).click();
+    await page.locator(`[data-speech-design-record][data-speech-design-id="${designCreated.request_id}"][data-speech-design-state="deleted"]`).waitFor({timeout:20000});
+    assert.equal((await speechFacts()).speech_design_deletes,1,'one delete call');
+    diagnostics.speech_design_delete=true;
+    if(width===390){
+      assert.equal(await page.locator('[role="region"][aria-label="文字设计记录"]').count(),1,'390px design records stay in a labelled scroll region');
+    }
+    await page.getByRole('radio',{name:/系统音色/}).check();
+
     // ---- 后台长文本配音（受控异步上游；显式标注测试夹具） ----
     // 服务端持久任务、按上游任务标识查询、产品自存音频与刷新恢复都在真实
     // Go 处理器 + SQLite 上验证；受控夹具不是真实供应商能力证据。
@@ -2197,6 +2281,6 @@ try {
     stage=`keyboard-navigation-${width}`;await pressNav('API Keys');await keyboardJourney(page,width);
     stage=`secret-free-screenshot-${width}`;assert.ok(await page.evaluate(()=>[...document.querySelectorAll('.secret,input[type=password]')].every(input=>input.value==='')));await page.screenshot({path:`test-results/console-${width}.png`,fullPage:true});await page.getByRole('button',{name:'退出',exact:true}).click();await page.locator('#login-panel').waitFor({state:'visible'});assert.equal(await page.getByRole('radiogroup',{name:'主题'}).count(),1,'login page keeps the theme group after logout');assert.ok(await page.evaluate(()=>[...document.querySelectorAll('.secret,input[type=password]')].every(input=>input.value==='')));await context.close();
     await themeJourney(width);
-    console.log(JSON.stringify({suite:'console-real-go-ui',width,result:'passed',provider:'controlled_http_not_supplier',coverage:'twelve-pages + video text/first-frame submit idempotent-success-preview-download-failure-correction-refresh + keys list search filter and clear recovery + scoped issuance/call/ledger/limit rejection + dialog keyboard + secret cleanup + playground multi-turn streaming context usage refresh-clear and recovery + markdown export order/privacy/pending-stopped-failed states and empty-failure-recovery + speech instant/streaming playback download stop and voice recovery + background long-text config limit submit refresh-success download recovery and call-log character reconciliation + records request-id exact query with empty state and invalid-time recovery'}));
+    console.log(JSON.stringify({suite:'console-real-go-ui',width,result:'passed',provider:'controlled_http_not_supplier',coverage:'twelve-pages + video text/first-frame submit idempotent-success-preview-download-failure-correction-refresh + keys list search filter and clear recovery + scoped issuance/call/ledger/limit rejection + dialog keyboard + secret cleanup + playground multi-turn streaming context usage refresh-clear and recovery + markdown export order/privacy/pending-stopped-failed states and empty-failure-recovery + speech instant/streaming playback download stop and voice recovery + background long-text config limit submit refresh-success download recovery and call-log character reconciliation + speech text-design description create trial select synthesise delete and recovery + records request-id exact query with empty state and invalid-time recovery'}));
   }
 } catch(error) {const errorKind=error.message?.includes('strict mode violation')?'ambiguous_locator':error.name==='TimeoutError'?'timeout':error.name==='AssertionError'?'assertion':'other';const errorName=['TimeoutError','AssertionError','Error'].includes(error.name)?error.name:'Other';let snapshot={snapshot_available:false};if(activePage)try{snapshot={snapshot_available:true,...await consoleSnapshot(activePage)};}catch{}console.error(JSON.stringify({suite:'console-real-go-ui',stage,result:'failed',error_name:errorName,error_kind:errorKind,error_text:String(error.message??'').slice(0,400),...diagnostics,...snapshot}));process.exitCode=1;} finally {await browser.close();}

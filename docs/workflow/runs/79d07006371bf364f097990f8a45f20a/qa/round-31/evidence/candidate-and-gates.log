@@ -1,0 +1,63 @@
+# QA round 31 candidate / fixed-regression / architecture reconciliation (redacted)
+# Generated 2026-12-04 from actual receipts in this workspace; no secrets.
+
+## Candidate identity
+# command: go run ./tests/evidence (workspace GOCACHE; after removing the temporary QA probe)
+{"files":312,"go":"go1.27.4","head":"f4a9f8cc2646fb91a7349b071ce1d4f8cabeede2","scope":"product + tests + build locks + project contracts + historical/current acceptance/design + Trellis specs + React sources; excludes console build output, dependencies and runtime material to avoid self-reference","working_tree_sha256":"7d7e2ba31b9e00949f8968d76d8151e823e0403ad3d3c897f46c2cb13b93b521"}
+
+## Fixed regression receipt: test-results/verification/20261204T124828Z-588585410
+# tests node execution 22; current tests execution 29 reports mode=reused original_seq=22
+# base_commit=f4a9f8cc2646fb91a7349b071ce1d4f8cabeede2 test_scope=incremental
+exit_code=0 gate_exit=0 gate_cancelled=False failed_commands=0
+source_before.working_tree_sha256=7d7e2ba31b9e00949f8968d76d8151e823e0403ad3d3c897f46c2cb13b93b521
+source_after.working_tree_sha256=7d7e2ba31b9e00949f8968d76d8151e823e0403ad3d3c897f46c2cb13b93b521
+candidate_unchanged=True source_unchanged=True
+full-quick: make verify-quick-gates exit=0 cancelled=False execute_ms=466989
+go-tests-browser: go test -race -count=1 ./tests/browser exit=0 cancelled=False execute_ms=22952
+go-tests-realprovider: go test -race -count=1 ./tests/realprovider exit=0 cancelled=False execute_ms=4451
+go-relay: go test -race -count=1 -v -timeout=0 ./internal/relay -parallel=4 exit=0 cancelled=False execute_ms=1074579
+real-seedance-private status=not_run reason=private_config_absent
+real-speech-async-private status=not_run reason=private_config_absent
+real-speech-clone-private status=not_run reason=private_config_absent
+real-speech-design-private status=not_run reason=private_config_absent
+real-speech-private status=not_run reason=private_config_absent
+real-speech-stream-private status=not_run reason=private_config_absent
+"--- FAIL" lines in verify.log=0
+"--- SKIP" lines in verify.log=1 (TestConsoleClockRecoveryWorker, existing isolated-clock case)
+
+## Architecture review receipt: code_review execution 30 (reused model) and execution 23
+exec30 candidate=c1bf205c11fa7df9cbe4f37db9bf0974ca4a736c base=f4a9f8cc2646fb91a7349b071ce1d4f8cabeede2
+exec30 architecture_model_status=no_findings regressions=0 baseline_findings=0 advisories=0 unresolved=0
+exec30 model_called=False model_reused_from=23 source_unchanged=True review_mode=incremental changed_paths=28
+exec30 model_scope_sha256=462b4cb52bcb3fa34af4eaf5186afa5495b7eee01209dea81609c4b2c8b40750 source_inventory_sha256=01889ce6f7c72ea2e505151ff37f980871b0bbc532e7524c6295f28c2220ea81
+exec30 tool_exit_codes={'archcheck': 0} exit_code=0
+exec23 model report (preserved at harness-output/previous-1ab4335fb5ba4f88bbdb191a262e8a87-architecture/latest-report.json):
+exec23 model_called=True candidate_snapshot=816a974ccbde13243ad7f16810d1e0adc38fb57c077c6f145c212b91122dae70 findings=0 model_scope_sha256=462b4cb52bcb3fa34af4eaf5186afa5495b7eee01209dea81609c4b2c8b40750
+exec30 reused receipt (harness-output/review.json + node receipt): candidate=c1bf205c base=f4a9f8c source_unchanged=true model_called=false model_reused_from=23
+local make architecture-check (this QA round, after all probes removed):
+status=conformant snapshot=816a974ccbde13243ad7f16810d1e0adc38fb57c077c6f145c212b91122dae70
+snapshot_identical_to_model_reviewed=True (the current working tree content hash equals the snapshot the execution-23 model reviewed and execution 30 reused; see evidence/architecture-check.log)
+
+## Candidate commit vs current workspace (git, run in this QA round)
+# tracked product/test/docs paths:
+# (only the 12 knowingly-untracked new files are absent from the synthetic commit;
+#  the review snapshot 816a974c is a content hash and is identical to exec 23.)
+# 12 untracked product/test files git hash-object:
+3309477f9f6a7d72e42b524bb2a02ebac9f5e869  internal/relay/speech_design_api.go
+072af500dc3388412add4b92c940b81fcc0cc31e  internal/relay/speech_design_lifecycle.go
+015a1a65e420904a2498f3e9ea0d741d2a7abc31  internal/relay/speech_design_policy.go
+b70e5dce11ade7039b5072bda64ec32a44d31dcd  internal/relay/speech_design_provider.go
+d2c3015bd79a72d0187a4f96ed75189039bdb181  internal/relay/speech_design_schema.go
+4a960c652785241699c6ecfa42e24d1bd5a05231  internal/relay/speech_design_store.go
+b068a81a7a35c00db74de41e23d397dbf7528d9b  internal/relay/speech_design_test.go
+55db311101862a20df624a12e8d916c0e96fde28  internal/relay/speech_design_worker.go
+b053582e78f3e633a81e26685759181f4d1546eb  internal/relay/speech_private_voice.go
+91748a9f8d399c4abfba151b387be33e72308914  internal/relay/speech_private_voice_test.go
+3e001ff906c0800546813e44d8eeeeb93dfb59a9  web/src/features/speech-design.tsx
+4f22b101cca0c506e7c4bb1c0a2114ea7a4a559b  web/tests/speech-design.test.tsx
+# no source file under cmd internal web/src web/tests tests docs/engineering changed after the review at 2026-12-04 21:42:
+(empty above = none)
+
+## Prior architecture findings disposition
+# execution 20 findings (2) fixed in execution 21; execution 23 reports findings=[], regressions=0;
+# execution 30 reuses execution 23 for the identical snapshot and reports no_findings.

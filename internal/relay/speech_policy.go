@@ -2,6 +2,7 @@ package relay
 
 import (
 	"bytes"
+	"context"
 	"database/sql"
 	"encoding/hex"
 	"encoding/json"
@@ -412,6 +413,58 @@ func speechHTTPCode(status int) string {
 	default:
 		return "provider_error"
 	}
+}
+
+// speechProviderVerdict is the shared classification of one speech provider
+// answer for the capability adapters. It carries no capability-specific state:
+// the clone and voice-design adapters both map the same HTTP, transport and
+// business-code rules to definite success, definite rejection or unknown
+// (design §7.1). Unknown means the provider may have acted; no caller may retry
+// automatically or claim success.
+type speechProviderVerdict struct {
+	OK      bool
+	Unknown bool
+	Code    string
+	Message string
+	Status  int
+	Auth    bool
+}
+
+// speechVerdictForHTTP classifies a non-2xx HTTP status: server errors are
+// unknown for a mutation because the provider may have processed it, while a
+// 4xx is a definite rejection.
+func speechVerdictForHTTP(status int) speechProviderVerdict {
+	if status >= 500 {
+		return speechProviderVerdict{Unknown: true, Code: "provider_unavailable", Message: "provider returned a server error", Status: status}
+	}
+	code := speechHTTPCode(status)
+	return speechProviderVerdict{Code: code, Message: "provider rejected the request", Status: status, Auth: code == "provider_auth_failed"}
+}
+
+// speechVerdictForTransport classifies a transport error. A timeout or
+// connection failure is unknown for a mutation: the provider may have acted.
+func speechVerdictForTransport(err error) speechProviderVerdict {
+	if err == nil {
+		return speechProviderVerdict{Unknown: true, Code: "provider_unavailable", Message: "provider call failed"}
+	}
+	if errors.Is(err, context.DeadlineExceeded) || strings.Contains(err.Error(), "timeout") || strings.Contains(err.Error(), "deadline") {
+		return speechProviderVerdict{Unknown: true, Code: "provider_unavailable", Message: "provider request timed out"}
+	}
+	return speechProviderVerdict{Unknown: true, Code: "provider_unavailable", Message: "provider connection failed"}
+}
+
+// speechVerdictForBusiness maps a provider business status code: zero is
+// success (an empty OK verdict for the caller to accept), any non-zero is a
+// definite rejection. Provider free text is never carried.
+func speechVerdictForBusiness(raw int) speechProviderVerdict {
+	if raw == 0 {
+		return speechProviderVerdict{}
+	}
+	code := speechProviderCode(raw)
+	if code == "" {
+		code = "provider_error"
+	}
+	return speechProviderVerdict{Code: code, Message: "provider rejected the request", Status: 200}
 }
 
 // sanitizeProviderMessage limits stored provider diagnostics and strips

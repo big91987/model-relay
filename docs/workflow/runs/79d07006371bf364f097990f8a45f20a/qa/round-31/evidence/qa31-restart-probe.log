@@ -1,0 +1,10 @@
+=== RUN   TestQA31DesignRestartBranches
+=== RUN   TestQA31DesignRestartBranches/generating_becomes_creation_unknown_without_resend
+=== RUN   TestQA31DesignRestartBranches/previewing_becomes_ready_with_trial_unavailable_and_receipt_charged
+=== RUN   TestQA31DesignRestartBranches/deleting_becomes_delete_unknown_and_invalidates_selection
+--- PASS: TestQA31DesignRestartBranches (0.75s)
+    --- PASS: TestQA31DesignRestartBranches/generating_becomes_creation_unknown_without_resend (0.26s)
+    --- PASS: TestQA31DesignRestartBranches/previewing_becomes_ready_with_trial_unavailable_and_receipt_charged (0.24s)
+    --- PASS: TestQA31DesignRestartBranches/deleting_becomes_delete_unknown_and_invalidates_selection (0.25s)
+PASS
+ok  	model-relay/internal/relay	1.676s

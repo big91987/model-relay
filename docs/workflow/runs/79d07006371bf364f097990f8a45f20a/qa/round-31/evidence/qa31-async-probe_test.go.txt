@@ -1,0 +1,37 @@
+package relay
+
+import (
+	"testing"
+	"time"
+)
+
+// Temporary independent-QA probe (execution 31): the background long-text
+// entry must refuse a designed voice before any provider submission. The
+// controlled async fixture has no design endpoint, so the ready row is set up
+// directly; this probe is not part of the delivered suite and is removed after
+// the run.
+func TestQA31DesignVoiceRefusedOnBackgroundEntry(t *testing.T) {
+	fixture := newSpeechAsyncFixture(t)
+	fixture.enableDesign(nil)
+	status, created := fixture.createDesign("qa31-bg-design", designInput())
+	if status != 202 {
+		t.Fatalf("create design: %d %v", status, created)
+	}
+	requestID := created["request_id"].(string)
+	nowText := time.Now().UTC().Format(time.RFC3339Nano)
+	if _, err := fixture.server.Store.DB.Exec("UPDATE speech_designs SET state='ready',voice_id='design-voice-bg',demo_state='unavailable',state_changed_at=?,updated_at=? WHERE request_id=?", nowText, nowText, requestID); err != nil {
+		t.Fatalf("ready row: %v", err)
+	}
+	if status, selected := fixture.designAction("POST", "speech/designs/"+requestID+"/selection", ""); status != 200 || selected["selected"] != true {
+		t.Fatalf("select design: %d %v", status, selected)
+	}
+	submitBefore, _, _, _ := fixture.upstream.counts()
+	input := map[string]any{"alias": "voice", "voice_id": "design-voice-bg", "input_mode": "text", "text": "后台不应使用设计音色"}
+	status, refused := fixture.postAsyncAs(fixture.admin, fixture.tenant, fixture.keyID, "qa31-bg-1", input)
+	if status != 409 || speechErrorCode(refused) != "voice_mode_unsupported" {
+		t.Fatalf("background designed voice: %d %v", status, refused)
+	}
+	if submit, _, _, _ := fixture.upstream.counts(); submit != submitBefore {
+		t.Fatalf("background designed voice reached the provider: %d -> %d", submitBefore, submit)
+	}
+}

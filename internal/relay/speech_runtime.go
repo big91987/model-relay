@@ -19,6 +19,7 @@ type speechRuntime struct {
 	voices     speechVoiceCache
 	asyncPolls speechAsyncPollWorker
 	clone      speechCloneWorker
+	design     speechDesignWorker
 }
 
 // speechStreamInput is one accepted-but-not-yet-fetched generation. The text

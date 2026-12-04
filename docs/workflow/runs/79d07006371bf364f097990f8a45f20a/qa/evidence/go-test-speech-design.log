@@ -1,0 +1,36 @@
+=== RUN   TestSpeechDesignJourneySelectSynthesizeDelete
+--- PASS: TestSpeechDesignJourneySelectSynthesizeDelete (0.26s)
+=== RUN   TestSpeechDesignInputValidationNeverCallsProvider
+--- PASS: TestSpeechDesignInputValidationNeverCallsProvider (0.23s)
+=== RUN   TestSpeechDesignIdempotencyAndInFlightConvergence
+--- PASS: TestSpeechDesignIdempotencyAndInFlightConvergence (0.23s)
+=== RUN   TestSpeechDesignUnknownCheckAndRecovery
+--- PASS: TestSpeechDesignUnknownCheckAndRecovery (0.23s)
+=== RUN   TestSpeechDesignTrialUnavailableKeepsCandidate
+=== RUN   TestSpeechDesignTrialUnavailableKeepsCandidate/corrupt
+=== RUN   TestSpeechDesignTrialUnavailableKeepsCandidate/missing
+--- PASS: TestSpeechDesignTrialUnavailableKeepsCandidate (0.48s)
+    --- PASS: TestSpeechDesignTrialUnavailableKeepsCandidate/corrupt (0.24s)
+    --- PASS: TestSpeechDesignTrialUnavailableKeepsCandidate/missing (0.24s)
+=== RUN   TestSpeechDesignDeleteThreeStates
+--- PASS: TestSpeechDesignDeleteThreeStates (0.23s)
+=== RUN   TestSpeechDesignIsolationAndRoles
+--- PASS: TestSpeechDesignIsolationAndRoles (0.66s)
+=== RUN   TestSpeechDesignFeeMatrixAndQuota
+=== RUN   TestSpeechDesignFeeMatrixAndQuota/explicit_free_voice_price
+=== RUN   TestSpeechDesignFeeMatrixAndQuota/configured_price_without_receipt
+=== RUN   TestSpeechDesignFeeMatrixAndQuota/unknown_without_receipt_or_price
+=== RUN   TestSpeechDesignFeeMatrixAndQuota/hard_budget_rejects_before_the_provider
+--- PASS: TestSpeechDesignFeeMatrixAndQuota (0.94s)
+    --- PASS: TestSpeechDesignFeeMatrixAndQuota/explicit_free_voice_price (0.23s)
+    --- PASS: TestSpeechDesignFeeMatrixAndQuota/configured_price_without_receipt (0.23s)
+    --- PASS: TestSpeechDesignFeeMatrixAndQuota/unknown_without_receipt_or_price (0.23s)
+    --- PASS: TestSpeechDesignFeeMatrixAndQuota/hard_budget_rejects_before_the_provider (0.24s)
+=== RUN   TestSpeechDesignSchemaInstalledAtCurrentLevel
+--- PASS: TestSpeechDesignSchemaInstalledAtCurrentLevel (0.23s)
+=== RUN   TestSpeechDesignTrialExpiryAndRestartRecovery
+--- PASS: TestSpeechDesignTrialExpiryAndRestartRecovery (0.23s)
+=== RUN   TestSpeechPrivateVoiceSeamsStayPerCapability
+--- PASS: TestSpeechPrivateVoiceSeamsStayPerCapability (0.24s)
+PASS
+ok  	model-relay/internal/relay	4.409s

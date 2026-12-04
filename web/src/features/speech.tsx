@@ -4,6 +4,7 @@ import { ConsoleError, errorMessage } from '../shared/errors';
 import { characterCount, list, money, speechCountedCharacters } from '../shared/format';
 import { SpeechAsyncDetail, SpeechAsyncTaskList, asyncStateText } from './speech-async';
 import { SpeechCloneSection } from './speech-clone';
+import { SpeechDesignSection, type DesignSelection } from './speech-design';
 
 // 语音合成页（issue #174、#178）：选择可用 Key 与已授权语音模型，由服务端用
 // 上游凭据查询系统音色，输入文本并调整语速/音量/音调后提交流式朗读。页面
@@ -101,7 +102,9 @@ export function SpeechPage() {
   const [fetchedAt, setFetchedAt] = useState('');
   const [voicesCached, setVoicesCached] = useState(false);
   const [voiceID, setVoiceID] = useState('');
-  const [voiceSource, setVoiceSource] = useState<'system' | 'cloned'>('system');
+  const [voiceSource, setVoiceSource] = useState<'system' | 'cloned' | 'designed'>('system');
+  const [designSelection, setDesignSelection] = useState<DesignSelection | null>(null);
+  const [designRefresh, setDesignRefresh] = useState(0);
   const [clonedVoices, setClonedVoices] = useState<any[] | null>(null);
   const [clonedVoiceID, setClonedVoiceID] = useState('');
   const [clonedVoiceError, setClonedVoiceError] = useState('');
@@ -229,6 +232,7 @@ export function SpeechPage() {
     setClonedVoices(null);
     setClonedVoiceID('');
     setClonedVoiceError('');
+    setDesignSelection(null);
     setResult(null);
     setFormError('');
     setPhaseSafe('idle');
@@ -335,9 +339,9 @@ export function SpeechPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [voiceSource, alias, keyID, c.tenant, cloneRefresh]);
 
-  // 后台长文本不允许专属音色；切换时自动回到系统音色，不自动提交。
+  // 后台长文本暂不支持专属/设计音色；切换时自动回到系统音色，不自动提交。
   useEffect(() => {
-    if (asyncMode && voiceSource === 'cloned') setVoiceSource('system');
+    if (asyncMode && voiceSource !== 'system') setVoiceSource('system');
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [asyncMode, voiceSource]);
 
@@ -419,9 +423,12 @@ export function SpeechPage() {
     if (!alias) return setFormError('请先选择语音模型');
     if (!keyID) return setFormError('没有可用 Key：请先创建并授权语音模型的 Key');
     if (!priced) return setFormError('该语音模型未定价：请联系管理员发布字符单价');
-    if (voiceSource === 'cloned' && asyncMode) return setFormError('后台长文本暂不支持专属音色；请改用即时朗读');
-    const activeVoiceID = voiceSource === 'cloned' ? clonedVoiceID : voiceID;
-    if (!activeVoiceID) return setFormError(voiceSource === 'cloned' ? '请选择我的专属音色' : '请选择系统音色');
+    if (voiceSource !== 'system' && asyncMode) return setFormError('后台长文本暂不支持专属/设计音色；请改用即时朗读');
+    const activeVoiceID = voiceSource === 'cloned' ? clonedVoiceID : voiceSource === 'designed' ? (designSelection?.voice_id ?? '') : voiceID;
+    if (!activeVoiceID) return setFormError(voiceSource === 'cloned' ? '请选择我的专属音色' : voiceSource === 'designed' ? '请先在设计候选中显式选定一个音色' : '请选择系统音色');
+    if (voiceSource === 'designed' && designSelection?.valid === false) {
+      return setFormError(correctionFor(designSelection.reason ?? 'voice_unavailable'));
+    }
     if (text.trim() === '') return setFormError('请输入要合成的文本');
     if (asyncMode) {
       if (asyncLimit === null) return setFormError('该语音模型尚未开启后台长文本配音，请选择其他已开启模型');
@@ -483,7 +490,7 @@ export function SpeechPage() {
       const value = await c.api.request(
         `speech/syntheses?tenant=${encodeURIComponent(c.tenant)}`,
         'POST',
-        { alias, voice_id: activeVoiceID, text, speed: speedValue, vol: volValue, pitch: pitchValue, stream: voiceSource !== 'cloned' },
+        { alias, voice_id: activeVoiceID, text, speed: speedValue, vol: volValue, pitch: pitchValue, stream: voiceSource === 'system' },
         operation,
         { keyID },
       );
@@ -491,8 +498,8 @@ export function SpeechPage() {
       // 明确的受理响应结束本次操作标识；下一次用户生成使用新标识。
       submitted.current = null;
       setResult(value);
-      if (voiceSource === 'cloned') {
-        // 专属音色走同步生成：响应即终态，音频经产品端点播放/下载。
+      if (voiceSource !== 'system') {
+        // 专属/设计音色走同步生成：响应即终态，音频经产品端点播放/下载。
         const terminal = terminalPhase(value?.state ?? 'failed');
         setPhaseSafe(terminal);
         if (terminal === 'completed' && value?.audio_state === 'ready' && value?.request_id) {
@@ -642,6 +649,22 @@ export function SpeechPage() {
   return (
     <section>
       {schemaRequired ? <div className="error">当前存储版本较低：语音合成需要先按部署契约显式升级存储（升级后本页可用）。</div> : null}
+      <SpeechDesignSection
+        key={`design:${c.tenant}:${alias}:${keyID}`}
+        tenant={c.tenant}
+        alias={alias}
+        keyID={keyID}
+        models={models}
+        keys={keys}
+        refreshToken={designRefresh}
+        onSelectionChanged={selection => setDesignSelection(selection)}
+        onUseVoice={() => {
+          // 选定已在设计卡内完成；这里只切换来源，不自动提交。
+          setMode('instant');
+          setVoiceSource('designed');
+          setFormError('');
+        }}
+      />
       <SpeechCloneSection
         key={`${c.tenant}:${alias}:${keyID}`}
         tenant={c.tenant}
@@ -719,7 +742,24 @@ export function SpeechPage() {
             <input type="radio" name="speech-source" value="cloned" checked={voiceSource === 'cloned'} onChange={() => setVoiceSource('cloned')} disabled={asyncMode} />
             我的专属音色{asyncMode ? '（后台长文本暂不支持）' : ''}
           </label>
+          <label>
+            <input type="radio" name="speech-source" value="designed" checked={voiceSource === 'designed'} onChange={() => setVoiceSource('designed')} disabled={asyncMode} />
+            我的设计音色{asyncMode ? '（后台长文本暂不支持）' : ''}
+          </label>
         </fieldset>
+        {voiceSource === 'designed' ? (
+          <>
+            <label htmlFor="speech-design-voice">我的设计音色（仅使用当前显式选定）</label>
+            <div data-speech-design-voice-select data-speech-design-selected={designSelection?.valid ? '1' : '0'}>
+              {designSelection?.voice_id ? (
+                <small>{`${designSelection.display_name}（${designSelection.voice_id}）${designSelection.valid ? '' : `：${correctionFor(designSelection.reason ?? 'voice_unavailable')}`}`}</small>
+              ) : (
+                <small>尚未选定：请在上方「文字设计音色」的可用候选中显式选定一个，选定不会触发设计或计费。</small>
+              )}
+            </div>
+            <button type="button" onClick={() => setDesignRefresh(value => value + 1)} disabled={!alias || !keyID || !c.tenant}>刷新设计候选与选定</button>
+          </>
+        ) : null}
         {voiceSource === 'cloned' ? (
           <>
             <label htmlFor="speech-clone-voice">我的专属音色</label>
@@ -794,7 +834,7 @@ export function SpeechPage() {
             data-speech-submit={asyncMode ? undefined : '1'}
             data-speech-async-submit={asyncMode ? '1' : undefined}
             data-speech-busy={busy ? '1' : '0'}
-            disabled={busy || !priced || !availableKeys.length || (voiceSource === 'cloned' ? !clonedVoices?.length : !voices?.length) || (asyncMode ? phase === 'preparing' : phase === 'preparing' || streaming || phase === 'stopping')}
+            disabled={busy || !priced || !availableKeys.length || (voiceSource === 'cloned' ? !clonedVoices?.length : voiceSource === 'designed' ? !designSelection?.voice_id || designSelection.valid === false : !voices?.length) || (asyncMode ? phase === 'preparing' : phase === 'preparing' || streaming || phase === 'stopping')}
           >
             {asyncMode ? '提交后台长文本配音' : '生成并朗读'}
           </button>

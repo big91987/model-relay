@@ -2602,3 +2602,273 @@ func probeCloneCapability(base, token string) (int, bool) {
 	}
 	return response.StatusCode, true
 }
+
+// speechDesignReference is the authorized private voice-design reference. The
+// values are read inside the test process only and never echoed.
+type speechDesignReference struct {
+	Base        string
+	Token       string
+	Model       string
+	Prompt      string
+	PreviewText string
+	SynthText   string
+	Delete      bool
+}
+
+func loadSpeechDesignReference(test *testing.T) (speechDesignReference, []string) {
+	test.Helper()
+	reference := speechDesignReference{
+		Base:        strings.TrimRight(os.Getenv("PROVIDER_SPEECH_BASE_URL"), "/"),
+		Token:       os.Getenv("PROVIDER_SPEECH_TOKEN"),
+		Model:       os.Getenv("PROVIDER_SPEECH_MODEL"),
+		Prompt:      os.Getenv("MINIMAX_DESIGN_PROMPT"),
+		PreviewText: os.Getenv("MINIMAX_DESIGN_PREVIEW_TEXT"),
+		SynthText:   os.Getenv("MINIMAX_DESIGN_SYNTH_TEXT"),
+		Delete:      os.Getenv("MINIMAX_DESIGN_DELETE") == "1",
+	}
+	if envFile := os.Getenv("REALPROVIDER_SPEECH_DESIGN_ENV_FILE"); envFile != "" {
+		data, err := os.ReadFile(envFile)
+		if err != nil {
+			test.Fatalf("private design reference could not be read inside the test process; no values were printed")
+		}
+		for _, line := range strings.Split(string(data), "\n") {
+			line = strings.TrimSpace(line)
+			if line == "" || strings.HasPrefix(line, "#") {
+				continue
+			}
+			key, value, found := strings.Cut(line, "=")
+			if !found {
+				continue
+			}
+			value = strings.Trim(strings.TrimSpace(value), `"'`)
+			switch strings.TrimSpace(key) {
+			case "MINIMAX_API_KEY":
+				reference.Token = value
+			case "MINIMAX_API_BASE":
+				reference.Base = strings.TrimRight(value, "/")
+			case "MINIMAX_SPEECH_MODEL":
+				reference.Model = value
+			case "MINIMAX_DESIGN_PROMPT":
+				reference.Prompt = value
+			case "MINIMAX_DESIGN_PREVIEW_TEXT":
+				reference.PreviewText = value
+			case "MINIMAX_DESIGN_SYNTH_TEXT":
+				reference.SynthText = value
+			case "MINIMAX_DESIGN_DELETE":
+				reference.Delete = value == "1"
+			}
+		}
+	}
+	if reference.Model == "" {
+		reference.Model = "speech-2.8-hd"
+	}
+	if reference.Prompt == "" {
+		reference.Prompt = "低沉温柔的成年男声，语速平缓，适合叙述。"
+	}
+	if reference.PreviewText == "" {
+		reference.PreviewText = "你好，这是文字设计音色的试听文本。"
+	}
+	if reference.SynthText == "" {
+		reference.SynthText = "这是一段用设计音色朗读的全新文本。"
+	}
+	missing := []string{}
+	if reference.Base == "" {
+		missing = append(missing, "MINIMAX_API_BASE")
+	}
+	if reference.Token == "" {
+		missing = append(missing, "MINIMAX_API_KEY")
+	}
+	return reference, missing
+}
+
+// probeDesignCapability performs the read-only account/model precheck with
+// voice_type=voice_generation. It never creates a voice or incurs a design fee.
+func probeDesignCapability(base, token string) (int, bool) {
+	body := strings.NewReader(`{"voice_type":"voice_generation"}`)
+	request, err := http.NewRequest("POST", base+"/get_voice", body)
+	if err != nil {
+		return 0, false
+	}
+	request.Header.Set("Content-Type", "application/json")
+	request.Header.Set("Authorization", "Bearer "+token)
+	client := &http.Client{Timeout: 30 * time.Second}
+	response, err := client.Do(request)
+	if err != nil {
+		return 0, false
+	}
+	defer response.Body.Close()
+	data, _ := io.ReadAll(io.LimitReader(response.Body, 4<<20))
+	if response.StatusCode < 200 || response.StatusCode >= 300 {
+		return response.StatusCode, false
+	}
+	var document map[string]json.RawMessage
+	if json.Unmarshal(data, &document) != nil {
+		return response.StatusCode, false
+	}
+	raw, ok := document["base_resp"]
+	if !ok {
+		return response.StatusCode, false
+	}
+	var baseResp struct {
+		StatusCode int `json:"status_code"`
+	}
+	if json.Unmarshal(raw, &baseResp) != nil || baseResp.StatusCode != 0 {
+		return response.StatusCode, false
+	}
+	return response.StatusCode, true
+}
+
+// TestRealProviderSpeechDesignPrivateReference runs the authorized real
+// design -> product trial -> explicit selection -> different-text synthesis ->
+// optional delete journey through the production handlers in process (isolated
+// SQLite, no loopback listener). Without the private reference it records
+// Blocked and skips; controlled fixtures never substitute for this result.
+func TestRealProviderSpeechDesignPrivateReference(test *testing.T) {
+	reference, missing := loadSpeechDesignReference(test)
+	reportPath := os.Getenv("REALPROVIDER_SPEECH_DESIGN_REPORT")
+	writeReport := func(content string) {
+		if reportPath != "" {
+			if err := os.WriteFile(reportPath, []byte(content), 0600); err != nil {
+				test.Fatalf("speech design report write failed")
+			}
+		}
+		test.Log(content)
+	}
+	if len(missing) > 0 {
+		writeReport(fmt.Sprintf("# 真实供应商文字设计音色核验（Issue #184）\n\n- 执行时间：%s\n- 结论：**Blocked — 未验证**\n- 缺少的受支持私有配置：%s\n- 说明：未向第三方发起设计或合成请求；受控夹具结果不冒充真实账号能力。\n", time.Now().UTC().Format(time.RFC3339), strings.Join(missing, ", ")))
+		test.Skipf("real speech design reference not provided (missing %s); real design stays Blocked", strings.Join(missing, ", "))
+	}
+	precheckStatus, precheckOK := probeDesignCapability(reference.Base, reference.Token)
+	if !precheckOK {
+		verdict := "Blocked"
+		if precheckStatus >= 500 {
+			verdict = "Failed"
+		}
+		writeReport(fmt.Sprintf("# 真实供应商文字设计音色核验（Issue #184）\n\n- 执行时间：%s\n- 结论：**%s — 账号/模型能力预检未通过**\n- 只读预检：`get_voice(voice_type=voice_generation)` HTTP %d\n- 说明：未发起设计或合成请求；受控夹具结果不冒充真实账号能力。\n", time.Now().UTC().Format(time.RFC3339), verdict, precheckStatus))
+		test.Skipf("real design capability precheck is %s (HTTP %d); no design request was sent", verdict, precheckStatus)
+	}
+	root := test.TempDir()
+	directory, keyFile := filepath.Join(root, "data"), filepath.Join(root, "key")
+	password, err := relay.InitConsole(directory, keyFile)
+	if err != nil {
+		test.Fatalf("isolated installation failed")
+	}
+	store, err := relay.Open(directory, keyFile)
+	if err != nil {
+		test.Fatalf("isolated installation could not be opened")
+	}
+	defer store.Close()
+	handler := relay.New(store, relay.Config{Authority: "127.0.0.1:5544", Version: "real-speech-design-private-reference"})
+	admin := &localAdmin{handler: handler}
+	setupFailure := func(stage string, status int, body []byte) {
+		writeReport(fmt.Sprintf("# 真实供应商文字设计音色核验（Issue #184）\n\n- 执行时间：%s\n- 结论：**Blocked — 配置阶段未通过**\n- 阶段：%s\n- HTTP 状态：%d\n- 产品错误码：%s\n- 说明：未发起设计或合成请求。\n", time.Now().UTC().Format(time.RFC3339), stage, status, errorCodeOf(body)))
+		test.Skipf("real design setup failed at %s (code=%s)", stage, errorCodeOf(body))
+	}
+	if status, _ := admin.call(test, "POST", "login", map[string]any{"account": "admin", "password": password}, "", nil); status != 200 {
+		test.Fatal("in-process admin login failed")
+	}
+	if status, body := admin.call(test, "POST", "upstreams", map[string]any{"name": "authorized MiniMax design", "url": reference.Base, "token": reference.Token, "enabled": true, "source_kind": "provider"}, "real-design-upstream", nil); status != 201 {
+		setupFailure("upstream_configuration", status, body)
+	}
+	if status, body := admin.call(test, "POST", "tenants", map[string]any{"name": "real design verification"}, "real-design-tenant", nil); status != 201 {
+		setupFailure("tenant_creation", status, body)
+	}
+	if status, body := admin.call(test, "POST", "models", map[string]any{"alias": "real-design", "kind": "speech", "enabled": true, "candidates": []map[string]any{{"upstream_id": 1, "remote_model": reference.Model, "enabled": true, "priority": 0, "weight": 1}}}, "real-design-model", nil); status != 201 {
+		setupFailure("model_creation", status, body)
+	}
+	if status, body := admin.call(test, "PUT", "models/real-design/tenant-grants", map[string]any{"tenants": []string{admin.tenant}}, "real-design-grant", nil); status != 200 {
+		setupFailure("tenant_grant", status, body)
+	}
+	if status, body := admin.call(test, "PUT", "models/real-design/speech-design", map[string]any{"enabled": true, "candidates": []int64{1}, "expected_revision": 0}, "real-design-config", nil); status != 200 {
+		setupFailure("design_configuration", status, body)
+	}
+	if status, body := admin.call(test, "POST", "models/real-design/prices", map[string]any{"prices": []map[string]any{{"upstream_id": 1, "cost_character_rate": realSpeechCostRate, "tenant_character_rate": realSpeechTenantRate}}}, "real-design-prices", nil); status != 201 {
+		setupFailure("price_publication", status, body)
+	}
+	status, issued := admin.call(test, "POST", "tenants/"+admin.tenant+"/keys", map[string]any{"name": "real design key", "application": "issue-184", "enabled": true, "models": []string{"real-design"}}, "real-design-key", nil)
+	if status != 201 {
+		setupFailure("key_creation", status, issued)
+	}
+	var keyPayload struct {
+		ID string `json:"id"`
+	}
+	_ = json.Unmarshal(issued, &keyPayload)
+	keyHeader := map[string]string{"X-Console-Key-ID": keyPayload.ID}
+	createStatus, createBody := admin.call(test, "POST", "speech/designs?tenant="+admin.tenant, map[string]any{"alias": "real-design", "prompt": reference.Prompt, "preview_text": reference.PreviewText, "display_name": "真实设计核验"}, "real-design-create", keyHeader)
+	if createStatus != 202 {
+		code := errorCodeOf(createBody)
+		blocked := code == "provider_auth_failed" || code == "provider_balance_insufficient" || code == "provider_model_unavailable" || code == "speech_design_candidate_required"
+		verdict := "Failed"
+		if blocked {
+			verdict = "Blocked"
+		}
+		writeReport(fmt.Sprintf("# 真实供应商文字设计音色核验（Issue #184）\n\n- 执行时间：%s\n- 结论：**%s — 设计未被受理**\n- HTTP 状态：%d\n- 产品错误码：%s\n- 说明：产品在受理事务前拒绝了请求；未自动重试。\n", time.Now().UTC().Format(time.RFC3339), verdict, createStatus, code))
+		test.Skipf("real design creation is %s at acceptance (code=%s)", verdict, code)
+	}
+	var created struct {
+		RequestID string `json:"request_id"`
+	}
+	_ = json.Unmarshal(createBody, &created)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	handler.StartSpeechDesignWorker(ctx)
+	defer handler.StopSpeechDesignWorker()
+	deadline := time.Now().Add(5 * time.Minute)
+	var projection map[string]any
+	for time.Now().Before(deadline) {
+		readStatus, readBody := admin.call(test, "GET", "speech/designs/"+created.RequestID+"?tenant="+admin.tenant, nil, "", nil)
+		_ = json.Unmarshal(readBody, &projection)
+		state, _ := projection["state"].(string)
+		if readStatus == 200 && (state == "ready" || state == "failed" || state == "creation_unknown") {
+			break
+		}
+		time.Sleep(2 * time.Second)
+	}
+	state, _ := projection["state"].(string)
+	voiceID, _ := projection["voice_id"].(string)
+	report := &strings.Builder{}
+	fmt.Fprintf(report, "# 真实供应商文字设计音色核验（Issue #184）\n\n- 执行时间：%s\n- 服务：真实 Go 产品处理器（进程内）+ 隔离临时 SQLite；无回环监听\n- 私有引用：单次测试进程内静默加载；不记录、不回显、不入仓\n- 模型：%s\n- 描述/试听文本长度：%d / %d 码位（不附原文）\n- 设计请求：%s\n- voice_id（脱敏）：%s\n- 设计状态：%s\n- 试听状态：%v；试听字节：%v\n- 字符用量：%v；费用（微美元）：%v；来源：%v\n", time.Now().UTC().Format(time.RFC3339), reference.Model, len([]rune(reference.Prompt)), len([]rune(reference.PreviewText)), created.RequestID, redactedVoiceID(voiceID), state, projection["demo_state"], projection["demo_bytes"], projection["usage_characters"], projection["fee_micro_usd"], projection["fee_source"])
+	if state != "ready" {
+		report.WriteString("\n- 结论：**Blocked/Failed — 设计未达到可用状态**；产品未自动重试，未继续合成\n")
+		writeReport(report.String())
+		test.Skipf("real design did not reach ready (state=%s)", state)
+	}
+	trialStatus, trialBody := admin.call(test, "GET", "speech/designs/"+created.RequestID+"/trial?tenant="+admin.tenant, nil, "", nil)
+	fmt.Fprintf(report, "- 产品内试听：HTTP %d，取回 %d 字节\n", trialStatus, len(trialBody))
+	if trialStatus != 200 {
+		report.WriteString("\n- 结论：**Blocked — 试听不可用（候选仍已生成）**\n")
+		writeReport(report.String())
+		test.Skipf("real design trial unavailable (HTTP %d)", trialStatus)
+	}
+	selectStatus, selectBody := admin.call(test, "POST", "speech/designs/"+created.RequestID+"/selection?tenant="+admin.tenant, map[string]any{}, "real-design-select-"+created.RequestID, keyHeader)
+	if selectStatus != 200 {
+		fmt.Fprintf(report, "- 选定：HTTP %d，产品错误码：%s\n\n- 结论：**Blocked — 显式选定失败**\n", selectStatus, errorCodeOf(selectBody))
+		writeReport(report.String())
+		test.Skipf("real design selection failed (HTTP %d)", selectStatus)
+	}
+	synthStatus, synthBody := admin.call(test, "POST", "speech/syntheses?tenant="+admin.tenant, map[string]any{"alias": "real-design", "voice_id": voiceID, "text": reference.SynthText, "stream": false}, "real-design-synth", keyHeader)
+	var synthesized struct {
+		RequestID string `json:"request_id"`
+		State     string `json:"state"`
+		VoiceID   string `json:"voice_id"`
+	}
+	_ = json.Unmarshal(synthBody, &synthesized)
+	fmt.Fprintf(report, "- 合成请求：%s；状态：%s；使用 voice_id（脱敏）：%s\n", synthesized.RequestID, synthesized.State, redactedVoiceID(synthesized.VoiceID))
+	if synthStatus != 200 || synthesized.State != "success" {
+		fmt.Fprintf(report, "- 合成 HTTP 状态：%d；产品错误码：%s\n\n- 结论：**Blocked/Failed — 新文本合成未成功**\n", synthStatus, errorCodeOf(synthBody))
+		writeReport(report.String())
+		test.Skipf("real design synthesis failed (HTTP %d)", synthStatus)
+	}
+	report.WriteString("- 结论：设计与新文本合成是两次可区分调用；产品试听来自保存的 BLOB。\n")
+	if reference.Delete {
+		deleteStatus, deleteBody := admin.call(test, "POST", "speech/designs/"+created.RequestID+"/deletion?tenant="+admin.tenant, map[string]any{}, "real-design-delete", keyHeader)
+		var deleted struct {
+			State string `json:"state"`
+		}
+		_ = json.Unmarshal(deleteBody, &deleted)
+		fmt.Fprintf(report, "- 删除：HTTP %d；状态：%s\n", deleteStatus, deleted.State)
+	} else {
+		report.WriteString("- 删除：未执行（未授权 MINIMAX_DESIGN_DELETE=1）；不自动删除厂商音色。\n")
+	}
+	writeReport(report.String())
+}

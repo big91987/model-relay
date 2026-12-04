@@ -61,7 +61,7 @@ func run(args []string) error {
 		if len(args) != 1 {
 			return errors.New("deployment-contract accepts no flags")
 		}
-		return json.NewEncoder(os.Stdout).Encode(map[string]any{"contract_version": 1, "binary_version": buildVersion, "storage": map[string]any{"sqlite_path": true, "init_schema": relay.CurrentSchema, "serve_schemas": []int{relay.CurrentSchema}, "upgrade_from": []int{1, 2, 3, 4, 5, 6, 7, 8, 9, 10}, "explicit_upgrade": true, "backup_schemas": []int{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11}, "restore_schemas": []int{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11}}})
+		return json.NewEncoder(os.Stdout).Encode(map[string]any{"contract_version": 1, "binary_version": buildVersion, "storage": map[string]any{"sqlite_path": true, "init_schema": relay.CurrentSchema, "serve_schemas": []int{relay.CurrentSchema}, "upgrade_from": []int{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11}, "explicit_upgrade": true, "backup_schemas": []int{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12}, "restore_schemas": []int{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12}}})
 	case "upgrade":
 		location, err := resolve()
 		if err != nil {
@@ -195,6 +195,11 @@ func run(args []string) error {
 		// worker resumes uploaded rows and never re-sends an unknown attempt.
 		relayServer.StartSpeechCloneWorker(root)
 		defer relayServer.StopSpeechCloneWorker()
+		// Voice-design creation persists an attempt and its single-use texts before
+		// any provider call; the worker consumes them once and never re-sends an
+		// unknown attempt.
+		relayServer.StartSpeechDesignWorker(root)
+		defer relayServer.StopSpeechDesignWorker()
 		signals, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 		defer stop()
 		done := make(chan struct{})
