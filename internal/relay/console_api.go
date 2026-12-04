@@ -17,7 +17,7 @@ func (server *Server) consoleAPI(writer http.ResponseWriter, request *http.Reque
 	if parts[0] == "requests" && !workspace && request.URL.Query().Get("tenant") == "" {
 		return false
 	}
-	known := (workspace && parts[0] == "overview") || parts[0] == "catalog" || parts[0] == "usage" || parts[0] == "audit" || parts[0] == "requests" || parts[0] == "bills" || parts[0] == "operations" || (parts[0] == "model-favorites" && len(parts) <= 2) || (parts[0] == "models" && len(parts) == 3 && (parts[2] == "prices" || parts[2] == "bounds" || parts[2] == "tenant-grants" || parts[2] == "speech-async")) || (parts[0] == "tenants" && len(parts) >= 3 && (parts[2] == "keys" || parts[2] == "limits" || parts[2] == "bills"))
+	known := (workspace && parts[0] == "overview") || parts[0] == "catalog" || parts[0] == "usage" || parts[0] == "audit" || parts[0] == "requests" || parts[0] == "bills" || parts[0] == "operations" || (parts[0] == "model-favorites" && len(parts) <= 2) || (parts[0] == "models" && len(parts) == 3 && (parts[2] == "prices" || parts[2] == "bounds" || parts[2] == "tenant-grants" || parts[2] == "speech-async" || parts[2] == "speech-clone")) || (parts[0] == "tenants" && len(parts) >= 3 && (parts[2] == "keys" || parts[2] == "limits" || parts[2] == "bills"))
 	if !known {
 		return false
 	}
@@ -190,6 +190,10 @@ func (server *Server) manageModelFinance(writer http.ResponseWriter, request *ht
 	}
 	if resource == "speech-async" {
 		server.speechAsyncModelConfig(writer, request, transaction, principal, alias)
+		return
+	}
+	if resource == "speech-clone" {
+		server.speechCloneModelConfig(writer, request, transaction, principal, alias)
 		return
 	}
 	if resource == "tenant-grants" {
@@ -471,7 +475,16 @@ func (server *Server) catalog(writer http.ResponseWriter, request *http.Request,
 				return
 			}
 		}
-		values = append(values, map[string]any{"alias": alias, "kind": kind, "provider": provider, "enabled": enabled, "revision": revision, "routing_strategy": strategy, "tenant_input_rate": tenantInput, "tenant_output_rate": tenantOutput, "tenant_character_rate": tenantCharacters, "effective_at": effective, "currency": "USD", "unit": rateUnit, "protocol": protocol, "stream": stream, "async_speech_enabled": asyncEnabled, "async_speech_character_limit": asyncLimit, "summary": summary})
+		cloneEnabled := false
+		if kind == endpointSpeech && server.Store.Schema >= speechCloneSchemaLevel {
+			var projectionErr error
+			cloneEnabled, projectionErr = speechCloneCatalogOffer(transaction, alias)
+			if projectionErr != nil {
+				failure(writer, 503, "storage_unavailable", "")
+				return
+			}
+		}
+		values = append(values, map[string]any{"alias": alias, "kind": kind, "provider": provider, "enabled": enabled, "revision": revision, "routing_strategy": strategy, "tenant_input_rate": tenantInput, "tenant_output_rate": tenantOutput, "tenant_character_rate": tenantCharacters, "effective_at": effective, "currency": "USD", "unit": rateUnit, "protocol": protocol, "stream": stream, "async_speech_enabled": asyncEnabled, "async_speech_character_limit": asyncLimit, "speech_clone_enabled": cloneEnabled, "summary": summary})
 	}
 	replyCollection(writer, request, values)
 }

@@ -146,7 +146,7 @@ func speechAsyncStatusForCode(code string) int {
 	case "speech_async_disabled", "idempotency_conflict", "revision_conflict",
 		"speech_reconciliation_not_pending", "closed_bill_requires_correction",
 		"amount_overflow", "speech_audio_unavailable", "speech_price_required",
-		"route_candidate_required", "configuration_conflict":
+		"route_candidate_required", "configuration_conflict", "voice_mode_unsupported":
 		return 409
 	case "speech_audio_expired":
 		return 410

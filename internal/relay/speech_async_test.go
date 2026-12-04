@@ -149,19 +149,26 @@ func (fixture *speechAsyncFixture) submitAs(tenant, keyID string, cookie *http.C
 
 func (fixture *speechAsyncFixture) postAsync(cookie *http.Cookie, tenant, keyID, operation string, input map[string]any) (int, map[string]any) {
 	fixture.test.Helper()
+	return fixture.postAsyncAs(&consoleClient{test: fixture.test, server: fixture.server, cookie: cookie, csrf: fixture.admin.csrf}, tenant, keyID, operation, input)
+}
+
+// postAsyncAs submits with an explicit console session, so permission cases can
+// act as a second member whose CSRF token is bound to that session.
+func (fixture *speechAsyncFixture) postAsyncAs(client *consoleClient, tenant, keyID, operation string, input map[string]any) (int, map[string]any) {
+	fixture.test.Helper()
 	data, _ := json.Marshal(input)
 	request := httptest.NewRequest("POST", "http://127.0.0.1:5544/admin/api/speech/async-syntheses?tenant="+tenant, bytes.NewReader(data))
 	request.Header.Set("Content-Type", "application/json")
 	request.Header.Set("Origin", "http://127.0.0.1:5544")
-	request.Header.Set("X-CSRF-Token", fixture.admin.csrf)
+	request.Header.Set("X-CSRF-Token", client.csrf)
 	if keyID != "" {
 		request.Header.Set("X-Console-Key-ID", keyID)
 	}
 	if operation != "" {
 		request.Header.Set("Idempotency-Key", operation)
 	}
-	if cookie != nil {
-		request.AddCookie(cookie)
+	if client.cookie != nil {
+		request.AddCookie(client.cookie)
 	}
 	writer := httptest.NewRecorder()
 	fixture.server.ServeHTTP(writer, request)

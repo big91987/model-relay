@@ -123,6 +123,21 @@ var (
 	// product handler: 0 success, 1 empty catalogue, 2 business rejection,
 	// 3 HTTP failure.
 	speechVoiceMode atomic.Int64
+	// Voice-clone fixture (explicitly a controlled test upstream): uploads,
+	// clone calls, preview downloads, voice deletion and sample-file cleanup are
+	// counted so the journey can prove the product called the provider once per
+	// stage and never retried an unknown outcome.
+	speechCloneUploads atomic.Int64
+	speechCloneCreates atomic.Int64
+	speechCloneDeletes atomic.Int64
+	speechCloneFiles   atomic.Int64
+	speechCloneDemos   atomic.Int64
+	// speechCloneDemoMode selects the controlled preview-download answer:
+	// 0 = playable MP3, 1 = an HTTP failure. It is a fixture switch, never a
+	// real supplier capability.
+	speechCloneDemoMode atomic.Int64
+	speechCloneMu       sync.Mutex
+	speechCloneVoiceIDs []string
 )
 
 const maxLoggedTurns = 20
@@ -148,6 +163,15 @@ func resetVideoFixture() {
 	speechAsyncRetrieves.Store(0)
 	speechAsyncSuccess.Store(0)
 	speechVoiceMode.Store(0)
+	speechCloneUploads.Store(0)
+	speechCloneCreates.Store(0)
+	speechCloneDeletes.Store(0)
+	speechCloneFiles.Store(0)
+	speechCloneDemos.Store(0)
+	speechCloneDemoMode.Store(0)
+	speechCloneMu.Lock()
+	speechCloneVoiceIDs = nil
+	speechCloneMu.Unlock()
 	speechStreamMode.Store(0)
 	speechStreamFirstChunk.Store(0)
 	speechStreamFirstBytes.Store(0)
@@ -540,6 +564,23 @@ func consoleJourneyAtWidth(width int) error {
 			fmt.Fprint(writer, videoArtifactPayload)
 			return
 		}
+		if request.Method == "GET" && path == "/v1/clone-demo" {
+			// The provider preview URL is pre-signed: no credential is sent.
+			if request.Header.Get("Authorization") != "" {
+				writer.WriteHeader(401)
+				return
+			}
+			speechCloneDemos.Add(1)
+			if speechCloneDemoMode.Load() == 1 {
+				writer.Header().Set("Content-Type", "application/json")
+				writer.WriteHeader(503)
+				fmt.Fprint(writer, `{"base_resp":{"status_code":1000,"status_msg":"controlled preview unavailable"}}`)
+				return
+			}
+			writer.Header().Set("Content-Type", "audio/mpeg")
+			fmt.Fprint(writer, speechAudioPayload)
+			return
+		}
 		if request.Method == "GET" && path == "/v1/async-artifact" {
 			// A supplier download link is pre-signed: the product sends no
 			// provider credential for it.
@@ -577,7 +618,7 @@ func consoleJourneyAtWidth(width int) error {
 			last := seedanceLast
 			turnMutex.Unlock()
 			writer.Header().Set("Content-Type", "application/json")
-			json.NewEncoder(writer).Encode(map[string]any{"dispatches": dispatched.Load(), "turns": loggedTurns(), "video_creates": videoCreates.Load(), "speech_voices": speechVoices.Load(), "speech_syntheses": speechSyntheses.Load(), "speech_stream_first_chunk_ms": speechStreamFirstChunk.Load(), "speech_stream_first_chunk_bytes": speechStreamFirstBytes.Load(), "speech_stream_release_ms": speechStreamReleaseAt.Load(), "speech_stream_terminal_ms": speechStreamTerminal.Load(), "speech_stream_cancels": speechStreamCancels.Load(), "speech_async_submits": speechAsyncSubmits.Load(), "speech_async_queries": speechAsyncQueries.Load(), "speech_async_retrieves": speechAsyncRetrieves.Load(), "seedance_creates": seedanceCreates.Load(), "seedance_last": last})
+			json.NewEncoder(writer).Encode(map[string]any{"dispatches": dispatched.Load(), "turns": loggedTurns(), "video_creates": videoCreates.Load(), "speech_voices": speechVoices.Load(), "speech_syntheses": speechSyntheses.Load(), "speech_stream_first_chunk_ms": speechStreamFirstChunk.Load(), "speech_stream_first_chunk_bytes": speechStreamFirstBytes.Load(), "speech_stream_release_ms": speechStreamReleaseAt.Load(), "speech_stream_terminal_ms": speechStreamTerminal.Load(), "speech_stream_cancels": speechStreamCancels.Load(), "speech_async_submits": speechAsyncSubmits.Load(), "speech_async_queries": speechAsyncQueries.Load(), "speech_async_retrieves": speechAsyncRetrieves.Load(), "speech_clone_uploads": speechCloneUploads.Load(), "speech_clone_creates": speechCloneCreates.Load(), "speech_clone_deletes": speechCloneDeletes.Load(), "speech_clone_files": speechCloneFiles.Load(), "speech_clone_demos": speechCloneDemos.Load(), "seedance_creates": seedanceCreates.Load(), "seedance_last": last})
 			return
 		}
 		if request.Method == "POST" && request.URL.Path == "/test/speech-stream-mode" {
@@ -629,6 +670,20 @@ func consoleJourneyAtWidth(width int) error {
 			json.NewEncoder(writer).Encode(map[string]any{"mode": body.Mode})
 			return
 		}
+		if request.Method == "POST" && request.URL.Path == "/test/speech-clone-demo-mode" {
+			var body struct {
+				Mode string `json:"mode"`
+			}
+			_ = json.NewDecoder(request.Body).Decode(&body)
+			if body.Mode == "fail" {
+				speechCloneDemoMode.Store(1)
+			} else {
+				speechCloneDemoMode.Store(0)
+			}
+			writer.Header().Set("Content-Type", "application/json")
+			json.NewEncoder(writer).Encode(map[string]any{"mode": body.Mode})
+			return
+		}
 		if request.Method == "POST" && request.URL.Path == "/test/speech-async-mode" {
 			var body struct {
 				Mode string `json:"mode"`
@@ -670,6 +725,20 @@ func consoleJourneyAtWidth(width int) error {
 		if request.Method == "POST" && request.URL.Path == "/v1/get_voice" {
 			speechVoices.Add(1)
 			writer.Header().Set("Content-Type", "application/json")
+			var query struct {
+				VoiceType string `json:"voice_type"`
+			}
+			_ = json.NewDecoder(request.Body).Decode(&query)
+			if query.VoiceType == "voice_cloning" {
+				speechCloneMu.Lock()
+				voices := make([]map[string]any, 0, len(speechCloneVoiceIDs))
+				for _, id := range speechCloneVoiceIDs {
+					voices = append(voices, map[string]any{"voice_id": id, "voice_name": "专属音色"})
+				}
+				speechCloneMu.Unlock()
+				json.NewEncoder(writer).Encode(map[string]any{"base_resp": map[string]any{"status_code": 0, "status_msg": "success"}, "voice_cloning": voices})
+				return
+			}
 			switch speechVoiceMode.Load() {
 			case 1:
 				fmt.Fprint(writer, `{"base_resp":{"status_code":0,"status_msg":"success"},"system_voice":[]}`)
@@ -681,6 +750,43 @@ func consoleJourneyAtWidth(width int) error {
 			default:
 				fmt.Fprint(writer, `{"base_resp":{"status_code":0,"status_msg":"success"},"system_voice":[{"voice_id":"male-qn-qingse","voice_name":"青涩青年音色"},{"voice_id":"female-shaonv","voice_name":"少女音色"}]}`)
 			}
+			return
+		}
+		// Controlled voice-clone surface (explicitly a test upstream, not a real
+		// supplier). Only the documented fields are read; the sample body is
+		// discarded and never logged.
+		if request.Method == "POST" && request.URL.Path == "/v1/files/upload" {
+			speechCloneUploads.Add(1)
+			_ = request.ParseMultipartForm(1 << 20)
+			writer.Header().Set("Content-Type", "application/json")
+			fmt.Fprint(writer, `{"base_resp":{"status_code":0,"status_msg":"success"},"file":{"file_id":7001,"bytes":80044,"purpose":"voice_clone"}}`)
+			return
+		}
+		if request.Method == "POST" && request.URL.Path == "/v1/voice_clone" {
+			speechCloneCreates.Add(1)
+			var input struct {
+				FileID  int    `json:"file_id"`
+				VoiceID string `json:"voice_id"`
+				Text    string `json:"text"`
+			}
+			_ = json.NewDecoder(request.Body).Decode(&input)
+			speechCloneMu.Lock()
+			speechCloneVoiceIDs = append(speechCloneVoiceIDs, input.VoiceID)
+			speechCloneMu.Unlock()
+			writer.Header().Set("Content-Type", "application/json")
+			fmt.Fprintf(writer, `{"base_resp":{"status_code":0,"status_msg":"success"},"demo_audio":%q,"trace_id":"controlled-clone-trace","extra_info":{"usage_characters":%d}}`, "http://"+request.Host+"/v1/clone-demo", len([]rune(input.Text)))
+			return
+		}
+		if request.Method == "POST" && request.URL.Path == "/v1/delete_voice" {
+			speechCloneDeletes.Add(1)
+			writer.Header().Set("Content-Type", "application/json")
+			fmt.Fprint(writer, `{"base_resp":{"status_code":0,"status_msg":"success"}}`)
+			return
+		}
+		if request.Method == "POST" && request.URL.Path == "/v1/files/delete" {
+			speechCloneFiles.Add(1)
+			writer.Header().Set("Content-Type", "application/json")
+			fmt.Fprint(writer, `{"base_resp":{"status_code":0,"status_msg":"success"},"file_id":7001}`)
 			return
 		}
 		if request.Method == "POST" && request.URL.Path == "/v1/t2a_v2" {
@@ -1090,6 +1196,13 @@ func openConsoleHandlerWithSeed(location relay.Location, authority, testAuthorit
 		store.Close()
 		return nil, nil, fmt.Errorf("installation schema %d is not %d", store.Schema, relay.CurrentSchema)
 	}
+	// The startup component owns the private sample directory; this harness
+	// prepares it the same way serve does.
+	cloneTemp := filepath.Join(location.DataDir, "speech-clone-tmp")
+	if err := os.MkdirAll(cloneTemp, 0700); err != nil {
+		store.Close()
+		return nil, nil, err
+	}
 	server := relay.New(store, relay.Config{
 		Authority: authority,
 		Version:   "console-controlled-verification",
@@ -1099,6 +1212,8 @@ func openConsoleHandlerWithSeed(location relay.Location, authority, testAuthorit
 		// seconds instead of the production 10-second ticks.
 		VideoPollInterval:       time.Second,
 		SpeechAsyncPollInterval: time.Second,
+		SpeechCloneInterval:     500 * time.Millisecond,
+		SpeechCloneTempDir:      cloneTemp,
 	})
 	var handler http.Handler = server
 	if seedToken != "" {
@@ -1129,10 +1244,12 @@ func openConsoleHandlerWithSeed(location relay.Location, authority, testAuthorit
 	workerContext, cancelWorker := context.WithCancel(context.Background())
 	server.StartVideoWorker(workerContext)
 	server.StartSpeechAsyncWorker(workerContext)
+	server.StartSpeechCloneWorker(workerContext)
 	return handler, func() error {
 		cancelWorker()
 		server.StopVideoWorker()
 		server.StopSpeechAsyncWorker()
+		server.StopSpeechCloneWorker()
 		return store.Close()
 	}, nil
 }

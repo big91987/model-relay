@@ -34,3 +34,8 @@ harness-output/
 internal/relay/web/dist/
 web/dist/
 .console-deps.stamp
+
+# The platform browser tool may compile its Go harness next to the source tree.
+# Keep that transient binary out of the repository and publication preflight;
+# put real artifacts under test-results/ (already ignored).
+/browser

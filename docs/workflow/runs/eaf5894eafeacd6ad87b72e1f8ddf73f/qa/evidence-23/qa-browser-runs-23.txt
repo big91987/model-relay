@@ -1,0 +1,41 @@
+# Independent QA browser runs (execution 23)
+
+Project browser tool, real Go production handler + in-process SQLite schema 11 +
+controlled loopback upstream (explicitly a test fixture, not a supplier).
+Model Relay worktree; run timestamps UTC.
+
+## scope=1280
+BROWSER_PHASE name=console state=start utc=2026-12-04T08:13:38.544896Z
+BROWSER_CONSOLE_SETUP width=1280 schema=11 sqlite=custom serve=in-process-production-handler policy=controlled-loopback video_poll=1s
+{"suite":"console-editor-interruption","width":1280,"result":"passed"}
+{"suite":"console-faults","width":1280,"result":"passed","cases":["issuance-lost-response","rotation-lost-response","double-normal","double-sse"]}
+{"suite":"speech-stream-timeline","width":1280,"result":"passed","first_play_before_terminal":true}
+{"suite":"console-theme","width":1280,"result":"passed"}
+{"suite":"console-real-go-ui","width":1280,"result":"passed","provider":"controlled_http_not_supplier","coverage":"twelve-pages + video text/first-frame submit idempotent-success-preview-download-failure-correction-refresh + keys list search filter and clear recovery + scoped issuance/call/ledger/limit rejection + dialog keyboard + secret cleanup + playground multi-turn streaming context usage refresh-clear and recovery + markdown export order/privacy/pending-stopped-failed states and empty-failure-recovery + speech instant/streaming playback download stop and voice recovery + background long-text config limit submit refresh-success download recovery and call-log character reconciliation + records request-id exact query with empty state and invalid-time recovery"}
+BROWSER_CONSOLE width=1280 result=passed provider=controlled_http_not_supplier
+BROWSER_PHASE name=console state=end utc=2026-12-04T08:15:23.963388Z elapsed_ms=105417 ok=true
+exit_code=0
+
+The `console-real-go-ui` journey includes the private-voice segment on this
+candidate: model-page "音色复刻配置" dialog save, create (202, real progress),
+preview play (no second clone), synthesis with the same voice_id and a
+different text, system-voice failure recovery with the private voice, delete,
+and the preview-download-failure creation with the "音色已创建，试听暂不可用 /
+用此音色同步朗读" recovery entry.
+
+## scope=390
+BROWSER_PHASE name=console state=start utc=2026-12-04T08:15:28.157105Z
+BROWSER_CONSOLE_SETUP width=390 schema=11 sqlite=custom serve=in-process-production-handler policy=controlled-loopback video_poll=1s
+{"suite":"console-editor-interruption","width":390,"result":"passed"}
+{"suite":"console-faults","width":390,"result":"passed","cases":["issuance-lost-response","rotation-lost-response","double-normal","double-sse"]}
+{"suite":"speech-stream-timeline","width":390,"result":"passed","first_play_before_terminal":true}
+{"suite":"console-theme","width":390,"result":"passed"}
+{"suite":"console-real-go-ui","width":390,"result":"passed","provider":"controlled_http_not_supplier","coverage":"twelve-pages + video text/first-frame submit idempotent-success-preview-download-failure-correction-refresh + keys list search filter and clear recovery + scoped issuance/call/ledger/limit rejection + dialog keyboard + secret cleanup + playground multi-turn streaming context usage refresh-clear and recovery + markdown export order/privacy/pending-stopped-failed states and empty-failure-recovery + speech instant/streaming playback download stop and voice recovery + background long-text config limit submit refresh-success download recovery and call-log character reconciliation + records request-id exact query with empty state and invalid-time recovery"}
+BROWSER_CONSOLE width=390 result=passed provider=controlled_http_not_supplier
+BROWSER_PHASE name=console state=end utc=2026-12-04T08:17:10.568458Z elapsed_ms=102409 ok=true
+exit_code=0
+
+Screenshots retained from this run:
+- test-results/speech-clone-1280.png / speech-clone-390.png (ready record + preview)
+- test-results/speech-clone-demo-unavailable-1280.png / -390.png (created voice with unavailable preview and the recovery button)
+Copies of the four screenshots are in this QA evidence directory.

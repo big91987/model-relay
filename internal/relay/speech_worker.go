@@ -86,6 +86,11 @@ func (server *Server) cleanupSpeechAudio(ctx context.Context) {
 			log.Print("speech_async_retention_cleanup_failed")
 		}
 	}
+	if server.Store.Schema >= speechCloneSchemaLevel {
+		if _, err := expireSpeechCloneDemos(server.Store.DB, server.Store.now()); err != nil && ctx.Err() == nil {
+			log.Print("speech_clone_retention_cleanup_failed")
+		}
+	}
 }
 
 // speechStreamCleanupWorker releases accepted streamed inputs that were never

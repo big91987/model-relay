@@ -1,0 +1,10 @@
+=== RUN   TestQADemoTextValidationNeverCallsProvider
+=== RUN   TestQADemoTextValidationNeverCallsProvider/empty
+=== RUN   TestQADemoTextValidationNeverCallsProvider/too_long
+=== RUN   TestQADemoTextValidationNeverCallsProvider/display_name_blank
+--- PASS: TestQADemoTextValidationNeverCallsProvider (2.58s)
+    --- PASS: TestQADemoTextValidationNeverCallsProvider/empty (0.00s)
+    --- PASS: TestQADemoTextValidationNeverCallsProvider/too_long (0.00s)
+    --- PASS: TestQADemoTextValidationNeverCallsProvider/display_name_blank (0.00s)
+PASS
+ok  	model-relay/internal/relay	4.626s

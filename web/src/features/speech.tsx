@@ -3,6 +3,7 @@ import { useConsole } from '../shared/context';
 import { ConsoleError, errorMessage } from '../shared/errors';
 import { characterCount, list, money, speechCountedCharacters } from '../shared/format';
 import { SpeechAsyncDetail, SpeechAsyncTaskList, asyncStateText } from './speech-async';
+import { SpeechCloneSection } from './speech-clone';
 
 // 语音合成页（issue #174、#178）：选择可用 Key 与已授权语音模型，由服务端用
 // 上游凭据查询系统音色，输入文本并调整语速/音量/音调后提交流式朗读。页面
@@ -100,6 +101,12 @@ export function SpeechPage() {
   const [fetchedAt, setFetchedAt] = useState('');
   const [voicesCached, setVoicesCached] = useState(false);
   const [voiceID, setVoiceID] = useState('');
+  const [voiceSource, setVoiceSource] = useState<'system' | 'cloned'>('system');
+  const [clonedVoices, setClonedVoices] = useState<any[] | null>(null);
+  const [clonedVoiceID, setClonedVoiceID] = useState('');
+  const [clonedVoiceError, setClonedVoiceError] = useState('');
+  const [cloneRefresh, setCloneRefresh] = useState(0);
+  const cloneEpoch = useRef(0);
   const [text, setText] = useState('');
   const [speed, setSpeed] = useState('');
   const [vol, setVol] = useState('');
@@ -218,6 +225,10 @@ export function SpeechPage() {
     setFetchedAt('');
     setVoicesCached(false);
     setVoiceID('');
+    cloneEpoch.current += 1;
+    setClonedVoices(null);
+    setClonedVoiceID('');
+    setClonedVoiceError('');
     setResult(null);
     setFormError('');
     setPhaseSafe('idle');
@@ -297,6 +308,39 @@ export function SpeechPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [alias, keyID, c.tenant, schemaRequired, mode]);
 
+  // 专属音色目录与系统音色查询互不阻塞；失败只影响专属音色区。
+  const loadClonedVoices = useCallback(async () => {
+    if (!c.tenant || !alias || !keyID) return;
+    const current = ++cloneEpoch.current;
+    setClonedVoiceError('');
+    try {
+      const query = new URLSearchParams({ alias, key: keyID });
+      const value = await c.api.request(`speech/clones/voices?tenant=${encodeURIComponent(c.tenant)}&${query.toString()}`);
+      if (current !== cloneEpoch.current) return;
+      const voices = list(value.voices);
+      setClonedVoices(voices);
+      setClonedVoiceID(currentID => voices.some((voice: any) => voice.voice_id === currentID) ? currentID : (voices[0]?.voice_id ?? ''));
+    } catch (error) {
+      if (current !== cloneEpoch.current) return;
+      const code = error instanceof ConsoleError ? error.code : 'invalid_request';
+      setClonedVoices([]);
+      setClonedVoiceError(errorMessage(code));
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [alias, keyID, c.tenant]);
+
+  useEffect(() => {
+    if (voiceSource !== 'cloned') return;
+    void loadClonedVoices();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [voiceSource, alias, keyID, c.tenant, cloneRefresh]);
+
+  // 后台长文本不允许专属音色；切换时自动回到系统音色，不自动提交。
+  useEffect(() => {
+    if (asyncMode && voiceSource === 'cloned') setVoiceSource('system');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [asyncMode, voiceSource]);
+
   // 受理后把 <audio> 指向一次性流并尝试自动播放。被浏览器策略拒绝时显示
   // 显式「开始播放」，保留同一 src 与已缓冲数据，不新建请求。
   useEffect(() => {
@@ -375,7 +419,9 @@ export function SpeechPage() {
     if (!alias) return setFormError('请先选择语音模型');
     if (!keyID) return setFormError('没有可用 Key：请先创建并授权语音模型的 Key');
     if (!priced) return setFormError('该语音模型未定价：请联系管理员发布字符单价');
-    if (!voiceID) return setFormError('请选择系统音色');
+    if (voiceSource === 'cloned' && asyncMode) return setFormError('后台长文本暂不支持专属音色；请改用即时朗读');
+    const activeVoiceID = voiceSource === 'cloned' ? clonedVoiceID : voiceID;
+    if (!activeVoiceID) return setFormError(voiceSource === 'cloned' ? '请选择我的专属音色' : '请选择系统音色');
     if (text.trim() === '') return setFormError('请输入要合成的文本');
     if (asyncMode) {
       if (asyncLimit === null) return setFormError('该语音模型尚未开启后台长文本配音，请选择其他已开启模型');
@@ -410,7 +456,7 @@ export function SpeechPage() {
         const value = await c.api.request(
           `speech/async-syntheses?tenant=${encodeURIComponent(c.tenant)}`,
           'POST',
-          { alias, voice_id: voiceID, input_mode: 'text', text, speed: speedValue, vol: volValue, pitch: pitchValue },
+          { alias, voice_id: activeVoiceID, input_mode: 'text', text, speed: speedValue, vol: volValue, pitch: pitchValue },
           operation,
           { keyID },
         );
@@ -437,7 +483,7 @@ export function SpeechPage() {
       const value = await c.api.request(
         `speech/syntheses?tenant=${encodeURIComponent(c.tenant)}`,
         'POST',
-        { alias, voice_id: voiceID, text, speed: speedValue, vol: volValue, pitch: pitchValue, stream: true },
+        { alias, voice_id: activeVoiceID, text, speed: speedValue, vol: volValue, pitch: pitchValue, stream: voiceSource !== 'cloned' },
         operation,
         { keyID },
       );
@@ -445,7 +491,15 @@ export function SpeechPage() {
       // 明确的受理响应结束本次操作标识；下一次用户生成使用新标识。
       submitted.current = null;
       setResult(value);
-      if (value?.stream_url && value?.request_id) {
+      if (voiceSource === 'cloned') {
+        // 专属音色走同步生成：响应即终态，音频经产品端点播放/下载。
+        const terminal = terminalPhase(value?.state ?? 'failed');
+        setPhaseSafe(terminal);
+        if (terminal === 'completed' && value?.audio_state === 'ready' && value?.request_id) {
+          setAudioSrc(c.api.url(c.scoped(`speech/syntheses/${encodeURIComponent(value.request_id)}/audio`)));
+        }
+        if (terminal === 'failed') setFormError(correctionFor(value?.error_code ?? 'provider_error'));
+      } else if (value?.stream_url && value?.request_id) {
         setPhaseSafe('connecting');
         setAudioSrc(c.api.url(c.scoped(value.stream_url)));
       } else if (value?.state === 'started') {
@@ -588,6 +642,24 @@ export function SpeechPage() {
   return (
     <section>
       {schemaRequired ? <div className="error">当前存储版本较低：语音合成需要先按部署契约显式升级存储（升级后本页可用）。</div> : null}
+      <SpeechCloneSection
+        key={`${c.tenant}:${alias}:${keyID}`}
+        tenant={c.tenant}
+        alias={alias}
+        keyID={keyID}
+        models={models}
+        keys={keys}
+        refreshToken={cloneRefresh}
+        onChanged={() => setCloneRefresh(value => value + 1)}
+        onUseVoice={voiceID => {
+          // 试听不可用时仍可用已创建音色朗读：切到即时同步模式并选中该音色，
+          // 不自动提交，也不重新发起复刻或试听取回。
+          setMode('instant');
+          setVoiceSource('cloned');
+          setClonedVoiceID(voiceID);
+          setFormError('');
+        }}
+      />
       <form
         id="speech-form"
         className="card"
@@ -637,19 +709,56 @@ export function SpeechPage() {
         </select>
         <small>{keyError ? `读取 Key 失败：${keyError}` : availableKeys.length === 0 ? '无可用 Key：请创建启用且用于语音模型的 Key，并由管理员授权。' : `仅携带 Key 标识，不展示或传输 Key 密钥。${selectedKey ? `当前 Key：${selectedKey.name}` : ''}`}</small>
 
-        <label htmlFor="speech-voice">系统音色</label>
-        <select id="speech-voice" required value={voiceID} onChange={event => setVoiceID(event.target.value)} disabled={!voices?.length}>
-          {voices === null ? (
-            voiceError ? <option value="">音色查询失败</option> : alias && keyID ? <option value="">正在查询上游系统音色…</option> : <option value="">请先选择模型与 Key</option>
-          ) : voices.length === 0 ? (
-            <option value="">上游未返回系统音色</option>
-          ) : (
-            voices.map(voice => <option key={voice.voice_id} value={voice.voice_id}>{voice.voice_name ? `${voice.voice_name}（${voice.voice_id}）` : voice.voice_id}</option>)
-          )}
-        </select>
-        <small>{fetchedAt ? `音色获取时间：${fetchedAt}${voicesCached ? '（缓存）' : ''}` : '音色由服务端使用该上游凭据实时查询；查询结果不代表账号权限长期有效。'}</small>
-        {voiceError ? <div className="error" data-speech-voice-error>{voiceError} {voiceCorrection}</div> : null}
-        <button type="button" onClick={() => void loadVoices(true)} disabled={!alias || !keyID || !c.tenant}>重新查询音色</button>
+        <fieldset className="speech-mode" data-speech-source={voiceSource}>
+          <legend>音色来源</legend>
+          <label>
+            <input type="radio" name="speech-source" value="system" checked={voiceSource === 'system'} onChange={() => setVoiceSource('system')} />
+            系统音色（上游目录）
+          </label>
+          <label>
+            <input type="radio" name="speech-source" value="cloned" checked={voiceSource === 'cloned'} onChange={() => setVoiceSource('cloned')} disabled={asyncMode} />
+            我的专属音色{asyncMode ? '（后台长文本暂不支持）' : ''}
+          </label>
+        </fieldset>
+        {voiceSource === 'cloned' ? (
+          <>
+            <label htmlFor="speech-clone-voice">我的专属音色</label>
+            <select
+              id="speech-clone-voice"
+              data-speech-clone-voice-select
+              value={clonedVoiceID}
+              onChange={event => setClonedVoiceID(event.target.value)}
+              disabled={!clonedVoices?.length}
+            >
+              {clonedVoices === null ? (
+                <option value="">正在读取专属音色…</option>
+              ) : clonedVoices.length === 0 ? (
+                <option value="">暂无可用专属音色</option>
+              ) : (
+                clonedVoices.map(voice => <option key={voice.voice_id} value={voice.voice_id}>{`${voice.display_name ?? '专属音色'}（${voice.voice_id}）`}</option>)
+              )}
+            </select>
+            <small>专属音色仅支持即时同步生成；完成后通过产品音频端点播放，不提供流式停止语义。系统音色查询失败不影响这里。</small>
+            {clonedVoiceError ? <div className="error" data-speech-clone-voice-error>{clonedVoiceError}</div> : null}
+            <button type="button" onClick={() => setCloneRefresh(value => value + 1)} disabled={!alias || !keyID || !c.tenant}>刷新专属音色</button>
+          </>
+        ) : (
+          <>
+            <label htmlFor="speech-voice">系统音色</label>
+            <select id="speech-voice" required value={voiceID} onChange={event => setVoiceID(event.target.value)} disabled={!voices?.length}>
+              {voices === null ? (
+                voiceError ? <option value="">音色查询失败</option> : alias && keyID ? <option value="">正在查询上游系统音色…</option> : <option value="">请先选择模型与 Key</option>
+              ) : voices.length === 0 ? (
+                <option value="">上游未返回系统音色</option>
+              ) : (
+                voices.map(voice => <option key={voice.voice_id} value={voice.voice_id}>{voice.voice_name ? `${voice.voice_name}（${voice.voice_id}）` : voice.voice_id}</option>)
+              )}
+            </select>
+            <small>{fetchedAt ? `音色获取时间：${fetchedAt}${voicesCached ? '（缓存）' : ''}` : '音色由服务端使用该上游凭据实时查询；查询结果不代表账号权限长期有效。'}</small>
+            {voiceError ? <div className="error" data-speech-voice-error>{voiceError} {voiceCorrection}</div> : null}
+            <button type="button" onClick={() => void loadVoices(true)} disabled={!alias || !keyID || !c.tenant}>重新查询音色</button>
+          </>
+        )}
 
         <label htmlFor="speech-text">文本</label>
         <textarea id="speech-text" data-sensitive="true" required value={text} onChange={event => setText(event.target.value)} />
@@ -685,7 +794,7 @@ export function SpeechPage() {
             data-speech-submit={asyncMode ? undefined : '1'}
             data-speech-async-submit={asyncMode ? '1' : undefined}
             data-speech-busy={busy ? '1' : '0'}
-            disabled={busy || !priced || !availableKeys.length || !voices?.length || (asyncMode ? phase === 'preparing' : phase === 'preparing' || streaming || phase === 'stopping')}
+            disabled={busy || !priced || !availableKeys.length || (voiceSource === 'cloned' ? !clonedVoices?.length : !voices?.length) || (asyncMode ? phase === 'preparing' : phase === 'preparing' || streaming || phase === 'stopping')}
           >
             {asyncMode ? '提交后台长文本配音' : '生成并朗读'}
           </button>

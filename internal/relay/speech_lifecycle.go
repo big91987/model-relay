@@ -33,7 +33,7 @@ func speechStatusForCode(code string) int {
 		return 401
 	case "model_forbidden", "tenant_paused":
 		return 403
-	case "route_candidate_required", "speech_price_required", "idempotency_conflict", "revision_conflict", "speech_reconciliation_not_pending", "closed_bill_requires_correction", "amount_overflow", "stream_unavailable", "stream_stopped", "stream_not_opened":
+	case "route_candidate_required", "speech_price_required", "idempotency_conflict", "revision_conflict", "speech_reconciliation_not_pending", "closed_bill_requires_correction", "amount_overflow", "stream_unavailable", "stream_stopped", "stream_not_opened", "voice_mode_unsupported", "voice_unavailable", "voice_model_mismatch", "voice_upstream_unavailable", "speech_clone_disabled":
 		return 409
 	case "storage_unavailable":
 		return 503
