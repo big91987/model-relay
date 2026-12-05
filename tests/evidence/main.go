@@ -19,7 +19,7 @@ import (
 // runtime material are deliberately excluded so a clean gate can both build
 // the console and still prove the candidate did not change.
 func inventory(root string) ([]string, error) {
-	explicit := []string{".gitignore", "Makefile", "README.md", "go.mod", "go.sum", "package.json", "package-lock.json", "architecture.json", "docs/workflow/task.md", "docs/workflow/requirements.md", "docs/workflow/design.md", "docs/product-brief.md", "docs/roadmap.md", "docs/releases/v0.1.0.md", "docs/local-deployment.md", "web/index.html", "web/tsconfig.json", "web/vite.config.ts"}
+	explicit := []string{".gitignore", "Makefile", "README.md", "go.mod", "go.sum", "package.json", "package-lock.json", "eslint.config.mjs", "architecture.json", "docs/workflow/task.md", "docs/workflow/requirements.md", "docs/workflow/design.md", "docs/product-brief.md", "docs/roadmap.md", "docs/releases/v0.1.0.md", "docs/local-deployment.md", "web/index.html", "web/tsconfig.json", "web/vite.config.ts"}
 	paths := []string{}
 	for _, name := range explicit {
 		if _, err := os.Stat(filepath.Join(root, name)); err == nil {

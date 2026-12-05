@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SpeechDesignSection } from '../src/features/speech-design';
 import { SpeechPage } from '../src/features/speech';
 import { ConsoleContext, type ConsoleContextValue } from '../src/shared/context';
+import { ConsoleError } from '../src/shared/errors';
 
 // 文字设计音色区域的离线验收：输入边界与计数、空态原因、提交幂等标识、
 // 选定只发选定请求、试听只读产品音频端点、费用三态，以及朗读页在“我的设计
@@ -146,6 +147,32 @@ describe('speech design section', () => {
       const calls = (c.api.request as any).mock.calls.slice(before);
       expect(calls.some((call: any[]) => String(call[0]).includes('/selection'))).toBe(true);
     });
+  });
+
+  it('renders a failed design-record read instead of silently showing an empty table', async () => {
+    const c = context();
+    (c.api.request as any).mockImplementation(async (path: string) => {
+      if (path.startsWith('speech/designs/available')) return { can_design: true, reason: '', voices: [], selection: {} };
+      if (path.startsWith('speech/designs?')) throw new ConsoleError('invalid_request', 400);
+      return {};
+    });
+    renderSection(c);
+    const error = await screen.findByText('请求格式或参数无效');
+    expect(error).toHaveAttribute('data-speech-design-list-error');
+  });
+
+  it('rejects a display name with a control character or over the limit without submitting', async () => {
+    const c = context();
+    renderSection(c);
+    await screen.findByLabelText(/音色描述/);
+    fireEvent.change(screen.getByLabelText(/音色描述/), { target: { value: '低沉温柔的成年男声' } });
+    fireEvent.change(screen.getByLabelText(/试听文本/), { target: { value: '这是一段试听文本' } });
+    for (const value of ['bad\u0001name', '\u007f', '名'.repeat(65)]) {
+      fireEvent.change(screen.getByLabelText(/显示名/), { target: { value } });
+      fireEvent.click(screen.getByRole('button', { name: '提交设计' }));
+      expect(await screen.findByText(/显示名需为 1–64 个字符且不含控制字符/)).toBeInTheDocument();
+    }
+    expect((c.api.request as any).mock.calls.some((call: any[]) => call[1] === 'POST' && String(call[0]).startsWith('speech/designs?'))).toBe(false);
   });
 
   it('plays the trial through the product audio endpoint and never exposes the hex payload', async () => {

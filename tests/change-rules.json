@@ -196,6 +196,16 @@
       "needs_node_deps": true,
       "budget_ms": 600000
     },
+    "node-lint": {
+      "commands": [
+        [
+          "make",
+          "lint"
+        ]
+      ],
+      "needs_node_deps": true,
+      "budget_ms": 180000
+    },
     "browser-console-one-width": {
       "commands": [
         [
@@ -299,10 +309,11 @@
         "web/src/features/**"
       ],
       "groups": [
+        "node-lint",
         "node-react-components",
         "browser-console-one-width"
       ],
-      "note": "React 功能页运行组件测试和一轮真实控制台旅程。"
+      "note": "React 功能页运行固定 lint 入口、组件测试和一轮真实控制台旅程。"
     },
     {
       "id": "react-shared",
@@ -499,6 +510,7 @@
         "go.sum",
         "package.json",
         "package-lock.json",
+        "eslint.config.mjs",
         "architecture.json",
         "tests/change-rules.json",
         "web/scripts/**",

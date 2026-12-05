@@ -23,12 +23,14 @@ flowchart TD
 | 改动示例 | 执行范围 |
 | --- | --- |
 | `web/src/styles/app.css` | 跑 390px 的真实控制台浏览器旅程。 |
-| `web/src/features/models.tsx` | 跑 React 组件测试和 390px 的真实控制台旅程。 |
+| `web/src/features/models.tsx` | 跑项目固定 lint 入口、React 组件测试和 390px 的真实控制台旅程。 |
 | `web/src/shared/ui.tsx` | 跑 React 组件测试和三视口控制台旅程。 |
 | `internal/relay/backup.go` | 跑备份、恢复、归档和相关迁移用例。 |
 | `internal/relay/console_reports.go` | 跑请求列表、详情、权限、导出和关联账本用例，并复验控制台。 |
 | `internal/relay/model_import_test.go` | 跑上游模型读取和导入用例。 |
 | `internal/relay/server.go` | 跑 Relay 包测试和三视口控制台旅程。 |
+
+固定 lint 入口是 `make lint`：配置在根 `eslint.config.mjs`，依赖版本锁定在 `package.json`/`package-lock.json`，当前范围是 `web/src/features/speech-design.tsx`，`--max-warnings 0`。它用于替代 G112 复评包未随材料交付的原始 ESLint 入口，覆盖音色设计页的两类真实问题（未使用状态与含控制字符的正则），不关闭规则、不缩小范围内联禁用；警告同样失败。新增依赖命中 `toolchain` 规则，因此改动 lint 配置或依赖时 `make verify-change` 会拓宽到整套快测，其中已包含该入口。
 
 各组去重，格式检查、`go vet` 和构建保留。规则之外的改动会触发整套快测，仍保留快测未覆盖的已命中检查，例如 Relay 包回归和浏览器工具的 Go 测试。整套快测先构建控制台，后续 Go 测试引用本次构建生成的前端产物。回执会列出规则之外的文件和实际执行的测试组。Git 无法比较起点或没有检测到改动时，程序给出失败原因。纯文档改动只跑基础检查，回执注明产品用例数为 0。
 

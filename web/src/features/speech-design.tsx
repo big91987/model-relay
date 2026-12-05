@@ -74,6 +74,16 @@ function feeText(value: any): string {
   return value === null || value === undefined ? '未知 / 待确认' : money(value);
 }
 
+// Equivalent to the server-side display-name rule: C0 control characters and
+// DEL are rejected. Scanning code points keeps the check readable without a
+// regular expression that contains control characters.
+function hasControlCharacter(value: string): boolean {
+  return [...value].some(character => {
+    const code = character.codePointAt(0) ?? 0;
+    return code <= 0x1f || code === 0x7f;
+  });
+}
+
 export interface DesignModel {
   alias: string;
   speech_design_enabled?: boolean;
@@ -159,7 +169,6 @@ export function SpeechDesignSection({ tenant, alias, keyID, models, keys, refres
 
   const reload = useCallback(async () => {
     await Promise.all([loadAvailable(), loadRecords()]);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loadAvailable, loadRecords]);
 
   useEffect(() => {
@@ -194,7 +203,7 @@ export function SpeechDesignSection({ tenant, alias, keyID, models, keys, refres
     if (promptCount > promptLimit) return setFormError(correctionFor('speech_design_prompt_too_long'));
     if (!previewText.trim()) return setFormError(correctionFor('speech_design_preview_required'));
     if (previewCount > previewLimit) return setFormError(correctionFor('speech_design_preview_too_long'));
-    if (displayName.trim() && ([...displayName.trim()].length > displayLimit || /[\u0000-\u001f\u007f]/.test(displayName))) {
+    if (displayName.trim() && ([...displayName.trim()].length > displayLimit || hasControlCharacter(displayName))) {
       return setFormError(correctionFor('speech_design_display_name_invalid'));
     }
     const current = JSON.stringify({ alias, keyID, prompt: prompt.trim(), preview: previewText.trim(), displayName: displayName.trim() });
@@ -370,6 +379,7 @@ export function SpeechDesignSection({ tenant, alias, keyID, models, keys, refres
       </div>
 
       <h3>设计记录</h3>
+      {listError ? <div className="error" data-speech-design-list-error>{listError}</div> : null}
       <div role="region" aria-label="文字设计记录" className="table-scroll">
         <table data-speech-design-records>
           <thead>
