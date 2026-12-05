@@ -1,0 +1,85 @@
+{
+  "suite": "console-video-playback",
+  "width": 1440,
+  "result": "passed",
+  "provider": "controlled_http_not_supplier",
+  "csp_header": "default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'self'",
+  "sample": {
+    "bytes": 6607,
+    "sha256": "2ad9c8ad86299e39c035bc2b5fbca268d4c286e5b2c4a93bad6695b2170d3ecb",
+    "origin": "controlled_test_upstream"
+  },
+  "samples": [
+    {
+      "provider": "minimax",
+      "task_id": "huqemhsVV3H61sJNiPsI1g",
+      "artifact_path": "/admin/api/video-tasks/huqemhsVV3H61sJNiPsI1g/artifact",
+      "artifact_status": 200,
+      "src_path": "/admin/api/video-tasks/huqemhsVV3H61sJNiPsI1g/artifact",
+      "loaded": {
+        "readyState": 4,
+        "width": 160,
+        "height": 120,
+        "duration": 4,
+        "error": null
+      },
+      "playback": {
+        "t0": {
+          "currentTime": 0.008182,
+          "paused": false,
+          "readyState": 4
+        },
+        "t1": {
+          "currentTime": 1.610756,
+          "paused": false,
+          "readyState": 4,
+          "error": null
+        },
+        "delta_seconds": 1.603
+      },
+      "screenshot": "test-results/videos-preview-minimax-1440.png",
+      "csp_violations": []
+    },
+    {
+      "provider": "seedance",
+      "task_id": "QYJXL339XHPFL4NeSecxoQ",
+      "artifact_path": "/admin/api/video-tasks/QYJXL339XHPFL4NeSecxoQ/artifact",
+      "artifact_status": 200,
+      "src_path": "/admin/api/video-tasks/QYJXL339XHPFL4NeSecxoQ/artifact",
+      "loaded": {
+        "readyState": 4,
+        "width": 160,
+        "height": 120,
+        "duration": 4,
+        "error": null
+      },
+      "playback": {
+        "t0": {
+          "currentTime": 0.008911,
+          "paused": false,
+          "readyState": 4
+        },
+        "t1": {
+          "currentTime": 1.616816,
+          "paused": false,
+          "readyState": 4,
+          "error": null
+        },
+        "delta_seconds": 1.608
+      },
+      "screenshot": "test-results/videos-preview-seedance-1440.png",
+      "csp_violations": []
+    }
+  ],
+  "screenshots": [
+    "test-results/videos-preview-minimax-1440.png",
+    "test-results/videos-preview-seedance-1440.png"
+  ],
+  "csp_violations": [],
+  "authorization": {
+    "anonymous_status": 401,
+    "anonymous_bytes": 128,
+    "unknown_status": 404,
+    "unknown_bytes": 144
+  }
+}

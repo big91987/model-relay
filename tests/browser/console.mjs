@@ -373,12 +373,83 @@ async function interruptedEditorJourney(page,pressNav,write,width) {
   console.log(JSON.stringify(evidence));
   return response;
 }
+// Real playback sampling for the shared video preview. It starts playback with
+// a pointer gesture on the player and then requires the media clock to move;
+// element presence, a non-empty src or HTTP 200 never count as success.
+async function expectVideoPlayback(page,{provider,taskId,width}){
+  const artifactPath=`/admin/api/video-tasks/${taskId}/artifact`;
+  const player=page.locator('#video-artifact-player');
+  const artifactResponse=page.waitForResponse(response=>{
+    const url=new URL(response.url());
+    return url.origin===origin&&url.pathname===artifactPath&&response.request().method()==='GET';
+  });
+  await page.getByRole('button',{name:'预览',exact:true}).click();
+  const response=await artifactResponse;
+  assert.equal(response.status(),200,`${provider} artifact request succeeds`);
+  await player.waitFor({state:'visible'});
+  const source=await player.getAttribute('src');
+  assert.ok(source,`${provider} preview assigns a media source`);
+  const sourceURL=new URL(source,origin);
+  assert.equal(sourceURL.origin,origin,`${provider} preview stays same-origin`);
+  assert.equal(sourceURL.pathname,artifactPath,`${provider} preview uses only the authorized artifact endpoint`);
+  await page.waitForFunction(()=>{
+    const video=document.getElementById('video-artifact-player');
+    return !!video&&video.readyState>=2&&video.videoWidth>0&&video.videoHeight>0&&Number.isFinite(video.duration)&&video.duration>0;
+  },{timeout:20000});
+  const loaded=await page.evaluate(()=>{
+    const video=document.getElementById('video-artifact-player');
+    return {readyState:video.readyState,width:video.videoWidth,height:video.videoHeight,duration:video.duration,error:video.error?{code:video.error.code,message:video.error.message}:null};
+  });
+  assert.equal(loaded.error,null,`${provider} media decodes without an element error`);
+  assert.equal(loaded.width,160,`${provider} decodes the controlled width`);
+  assert.equal(loaded.height,120,`${provider} decodes the controlled height`);
+  assert.ok(loaded.duration>=3.5&&loaded.duration<=4.5,`${provider} reports the controlled duration`);
+  // Click inside the picture, away from the native control bar, as a real user
+  // gesture. No scripted play() fallback: a broken control path must surface.
+  await player.click({position:{x:20,y:20}});
+  await page.waitForFunction(()=>{
+    const video=document.getElementById('video-artifact-player');
+    return !!video&&!video.paused&&video.currentTime>0;
+  },{timeout:10000});
+  const t0=await page.evaluate(()=>{
+    const video=document.getElementById('video-artifact-player');
+    return {currentTime:video.currentTime,paused:video.paused,readyState:video.readyState};
+  });
+  await page.waitForTimeout(1600);
+  const t1=await page.evaluate(()=>{
+    const video=document.getElementById('video-artifact-player');
+    return {currentTime:video.currentTime,paused:video.paused,readyState:video.readyState,error:video.error?{code:video.error.code,message:video.error.message}:null};
+  });
+  const delta=Number((t1.currentTime-t0.currentTime).toFixed(3));
+  assert.ok(delta>=0.5,`${provider} playback advances at least 0.5 s (observed ${delta})`);
+  assert.ok(t1.currentTime>=t0.currentTime,`${provider} playback never resets`);
+  assert.equal(t1.paused,false,`${provider} keeps playing during sampling`);
+  assert.ok(t1.readyState>=2,`${provider} keeps playable data during sampling`);
+  assert.equal(t1.error,null,`${provider} reports no media error during playback`);
+  const screenshot=`test-results/videos-preview-${provider}-${width}.png`;
+  // Capture the playing element itself so the decoded frame (not just a
+  // visible player box) is part of the evidence.
+  await player.screenshot({path:screenshot});
+  return {provider,task_id:taskId,artifact_path:artifactPath,artifact_status:response.status(),src_path:sourceURL.pathname,loaded,playback:{t0,t1,delta_seconds:delta},screenshot};
+}
+
 try {
   await mkdir('test-results',{recursive:true});
   for(const width of selectedWidth?[selectedWidth]:consoleWidths) {
     diagnostics={};
     const context=await browser.newContext({viewport:{width,height:900},acceptDownloads:true,colorScheme:'light'}),page=await context.newPage();
     activePage=page;
+    // Collect the browser's own CSP violation reports: a preview that the
+    // production policy blocks must fail the journey rather than pass on
+    // element presence alone.
+    await page.addInitScript(()=>{
+      window.__mediaCspViolations=[];
+      document.addEventListener('securitypolicyviolation',event=>{
+        window.__mediaCspViolations.push({violated_directive:event.violatedDirective,effective_directive:event.effectiveDirective,blocked_uri:event.blockedURI,disposition:event.disposition});
+      });
+    });
+    const cspViolations=async()=>page.evaluate(()=>window.__mediaCspViolations??[]);
+    const clearCspViolations=async()=>page.evaluate(()=>{window.__mediaCspViolations=[];});
     const currentDiagnostics=diagnostics;
     currentDiagnostics.page_error_count=0;currentDiagnostics.request_failed_count=0;
     page.on('pageerror',()=>{currentDiagnostics.page_error_count++;});
@@ -393,7 +464,8 @@ try {
       if(path==='/admin/api/model-favorites'||path.startsWith('/admin/api/model-favorites/'))currentDiagnostics['favorites_'+method.toLowerCase()+'_status']=response.status();
     });
     const pressNav=async title=>{if(width===390&&await page.locator('#sidebar').evaluate(element=>!element.classList.contains('open')))await page.getByRole('button',{name:'菜单',exact:true}).click();await navigate(page,title);};
-    stage=`login-${width}`;await page.goto(origin+'/admin/');await page.locator('#login-panel').waitFor({state:'visible'});await page.screenshot({path:`test-results/login-${width}.png`,fullPage:true});await page.getByLabel('账号',{exact:true}).fill('admin');await page.getByLabel('密码',{exact:true}).fill(process.env.RELAY_CONSOLE_PASSWORD);await page.getByRole('button',{name:'登录',exact:true}).click();await page.locator('#workspace').waitFor({state:'visible'});
+    stage=`login-${width}`;const bootstrap=await page.goto(origin+'/admin/');const cspHeader=bootstrap?.headers()['content-security-policy']??'';for(const directive of ["default-src 'self'","script-src 'self'","style-src 'self'","connect-src 'self'","frame-ancestors 'none'","object-src 'none'","base-uri 'none'","form-action 'self'"])assert.ok(cspHeader.includes(directive),`console CSP keeps ${directive}`);assert.ok(!/unsafe-inline|unsafe-eval|media-src\s+\*/.test(cspHeader),'console CSP does not widen script or media sources');assert.ok(!/data:|blob:/.test(cspHeader),'console CSP does not allow data/blob sources');await page.locator('#login-panel').waitFor({state:'visible'});await page.screenshot({path:`test-results/login-${width}.png`,fullPage:true});await page.getByLabel('账号',{exact:true}).fill('admin');await page.getByLabel('密码',{exact:true}).fill(process.env.RELAY_CONSOLE_PASSWORD);await page.getByRole('button',{name:'登录',exact:true}).click();await page.locator('#workspace').waitFor({state:'visible'});
+    const videoPlaybackEvidence={suite:'console-video-playback',width,result:'pending',provider:'controlled_http_not_supplier',csp_header:cspHeader,sample:{},samples:[],screenshots:[],csp_violations:[],authorization:{}};
     stage=`overview-nav-${width}`;await page.screenshot({path:`test-results/overview-nav-${width}.png`,fullPage:true});
     stage=`logout-style-${width}`;
     const logoutButton=page.locator('#logout');
@@ -1149,7 +1221,14 @@ try {
     assert.equal(videoCreation.status(),201);
     assert.equal((await page.request.put(origin+`/admin/api/models/${videoAlias}/tenant-grants`,{headers:{'X-CSRF-Token':sessionFacts.csrf,Origin:origin},data:{tenants:[tenant]}})).status(),200);
     const videoFacts=async()=>JSON.parse(await (await page.request.get(new URL(process.env.RELAY_CONSOLE_UPSTREAM).origin+'/test/facts',{headers:{Authorization:'Bearer controlled-console-upstream'}})).text());
-    const videoHash=createHash('sha256').update('controlled-video-artifact-mp4-bytes-for-journey').digest('hex');
+    // The controlled sample is read once from the isolated fixture so the
+    // JavaScript side never duplicates the MP4 constant; downloaded artifacts
+    // must hash to exactly these bytes.
+    const videoSampleResponse=await page.request.get(new URL(process.env.RELAY_CONSOLE_UPSTREAM).origin+'/test/video-artifact',{headers:{Authorization:'Bearer controlled-console-upstream'}});
+    assert.equal(videoSampleResponse.status(),200,'controlled video sample is available');
+    const videoSampleBytes=Buffer.from(await videoSampleResponse.body());
+    const videoHash=createHash('sha256').update(videoSampleBytes).digest('hex');
+    videoPlaybackEvidence.sample={bytes:videoSampleBytes.length,sha256:videoHash,origin:'controlled_test_upstream'};
     stage=`video-page-empty-${width}`;await pressNav('视频任务');
     await page.locator('#content').getByText('当前范围暂无数据').waitFor();
     assert.equal(await page.getByLabel('视频模型').isEnabled(),true);
@@ -1187,18 +1266,33 @@ try {
     assert.ok((await page.locator('#detail-content').textContent()).includes('厂商任务 ID'));
     await page.locator('#detail-content [data-video-fee]').first().waitFor();
     assert.equal(await page.locator('#detail-content [data-video-fee]').first().textContent(),'未知');
-    await page.getByRole('button',{name:'预览',exact:true}).click();
-    await page.locator('#video-artifact-player:not([hidden])').waitFor();
-    const previewSrc=await page.locator('#video-artifact-player').getAttribute('src');
-    assert.ok(previewSrc&&previewSrc.startsWith('blob:'),'preview uses an in-memory blob source');
-    // 预览仅断言内存 blob 源与元素可见；字节一致性（AC-7.3）由下载字节
-    // 重算 sha256 断言——两者同源同一产物端点。
-    assert.equal(await page.locator('#video-artifact-player').isVisible(),true);
+    await clearCspViolations();
+    const minimaxPlayback=await expectVideoPlayback(page,{provider:'minimax',taskId:firstTaskId,width});
+    const minimaxViolations=await cspViolations();
+    assert.deepEqual(minimaxViolations,[],'minimax preview creates no CSP violation');
+    minimaxPlayback.csp_violations=minimaxViolations;
+    videoPlaybackEvidence.samples.push(minimaxPlayback);
+    videoPlaybackEvidence.screenshots.push(minimaxPlayback.screenshot);
+    videoPlaybackEvidence.csp_violations.push(...minimaxViolations);
     const [videoDownload]=await Promise.all([page.waitForEvent('download'),page.getByRole('button',{name:'下载视频',exact:true}).click()]);
     assert.equal(videoDownload.suggestedFilename(),`${videoAlias}-${firstTaskId.slice(0,8)}.mp4`);
     const downloadBytes=await (await import('node:fs/promises')).readFile(await videoDownload.path());
     assert.equal(createHash('sha256').update(downloadBytes).digest('hex'),videoHash);
     diagnostics.video_artifact_byte_identity=true;
+    // Authorization matrix inside the fixed entry: a session-less request and
+    // an unknown task are rejected without any artifact bytes.
+    const anonymousContext=await browser.newContext({viewport:{width,height:900},colorScheme:'light'});
+    const artifactQuery=`?tenant=${encodeURIComponent(tenant)}`;
+    const anonymousArtifact=await anonymousContext.request.get(origin+`/admin/api/video-tasks/${firstTaskId}/artifact`+artifactQuery);
+    assert.equal(anonymousArtifact.status(),401,'artifact endpoint rejects a session without cookies');
+    const anonymousBytes=Buffer.from(await anonymousArtifact.body());
+    assert.ok(!anonymousBytes.includes(Buffer.from('ftyp')),'anonymous rejection returns no artifact bytes');
+    await anonymousContext.close();
+    const missingArtifact=await page.request.get(origin+'/admin/api/video-tasks/no-such-video-task/artifact'+artifactQuery);
+    assert.equal(missingArtifact.status(),404,'unknown artifact is rejected');
+    const missingBytes=Buffer.from(await missingArtifact.body());
+    assert.ok(!missingBytes.includes(Buffer.from('ftyp')),'unknown artifact returns no artifact bytes');
+    videoPlaybackEvidence.authorization={anonymous_status:anonymousArtifact.status(),anonymous_bytes:anonymousBytes.length,unknown_status:missingArtifact.status(),unknown_bytes:missingBytes.length};
     await page.getByRole('button',{name:'关闭详情',exact:true}).click();
     await page.locator('#detail').waitFor({state:'hidden'});
     stage=`video-first-frame-${width}`;
@@ -2009,8 +2103,14 @@ try {
     assert.ok(seedanceDetailText.includes(seedanceModelId),'detail shows the actual remote model');
     assert.ok(seedanceDetailText.includes('4321 token'),'detail shows provider-native token usage');
     assert.equal(await page.locator('#detail-content [data-video-fee]').first().textContent(),'未知');
-    await page.getByRole('button',{name:'预览',exact:true}).click();
-    await page.locator('#video-artifact-player:not([hidden])').waitFor();
+    await clearCspViolations();
+    const seedancePlayback=await expectVideoPlayback(page,{provider:'seedance',taskId:seedanceTaskId,width});
+    const seedanceViolations=await cspViolations();
+    assert.deepEqual(seedanceViolations,[],'seedance preview creates no CSP violation');
+    seedancePlayback.csp_violations=seedanceViolations;
+    videoPlaybackEvidence.samples.push(seedancePlayback);
+    videoPlaybackEvidence.screenshots.push(seedancePlayback.screenshot);
+    videoPlaybackEvidence.csp_violations.push(...seedanceViolations);
     const [seedanceDownload]=await Promise.all([page.waitForEvent('download'),page.getByRole('button',{name:'下载视频',exact:true}).click()]);
     assert.equal(seedanceDownload.suggestedFilename(),`${seedanceAlias}-${seedanceTaskId.slice(0,8)}.mp4`);
     const seedanceBytes=await (await import('node:fs/promises')).readFile(await seedanceDownload.path());
@@ -2018,6 +2118,9 @@ try {
     await page.getByRole('button',{name:'关闭详情',exact:true}).click();
     await page.locator('#detail').waitFor({state:'hidden'});
     diagnostics.video_seedance_text=true;
+    videoPlaybackEvidence.result=videoPlaybackEvidence.samples.length===2?'passed':'failed';
+    assert.deepEqual(videoPlaybackEvidence.csp_violations,[],'neither provider preview triggers a CSP violation');
+    await writeFile(`test-results/video-playback-${width}.json`,JSON.stringify(videoPlaybackEvidence,null,2)+'\n');
     stage=`seedance-first-frame-${width}`;
     await page.locator('#video-image').setInputFiles({name:'seedance-frame.png',mimeType:'image/png',buffer:makePng(320,300)});
     await page.locator('#content').getByText('已上传首帧').waitFor();

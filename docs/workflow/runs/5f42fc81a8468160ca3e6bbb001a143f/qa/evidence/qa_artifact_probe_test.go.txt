@@ -1,0 +1,65 @@
+package relay
+
+// Temporary independent QA probe (Issue #187 acceptance). It reuses the
+// existing controlled video fixture to check the artifact endpoint's
+// not-ready 409 path and download attachment semantics, which the existing
+// relay suite does not assert directly. Removed after the QA run; not part of
+// the candidate.
+
+import (
+	"net/http/httptest"
+	"strings"
+	"testing"
+)
+
+func TestQAVideoArtifactNotReadyAndDownload(test *testing.T) {
+	value := newVideoConsole(test)
+	status, task := value.submit(test, "qa-409-op", map[string]any{})
+	if status != 200 {
+		test.Fatal("submit", status, task)
+	}
+	taskID := task["id"].(string)
+	// Artifact download from the provider fails, so the task reaches succeeded
+	// while artifact_state stays pending.
+	value.fixture.downloadBroken = true
+	detail := value.waitForState(test, taskID, "succeeded")
+	if detail["artifact_state"] != "pending" {
+		test.Fatal("expected pending artifact, got", detail["artifact_state"])
+	}
+	fetch := func(suffix string) *httptest.ResponseRecorder {
+		request := httptest.NewRequest("GET", "http://127.0.0.1:5544/admin/api/video-tasks/"+taskID+"/artifact?tenant="+value.tenant+suffix, nil)
+		request.Header.Set("Origin", "http://127.0.0.1:5544")
+		request.Header.Set("X-CSRF-Token", value.admin.csrf)
+		request.AddCookie(value.admin.cookie)
+		writer := httptest.NewRecorder()
+		value.server.ServeHTTP(writer, request)
+		return writer
+	}
+	for _, suffix := range []string{"", "&download=1"} {
+		pending := fetch(suffix)
+		if pending.Code != 409 {
+			test.Fatal("not-ready artifact must be 409", suffix, pending.Code, pending.Body.String())
+		}
+		if !strings.Contains(pending.Body.String(), "video_artifact_unavailable") {
+			test.Fatal("not-ready artifact code", suffix, pending.Body.String())
+		}
+		if strings.Contains(pending.Body.String(), "ftyp") || strings.Contains(pending.Body.String(), videoArtifactBody) {
+			test.Fatal("not-ready artifact leaked bytes", suffix, pending.Body.String())
+		}
+	}
+	// Recovery: a fresh poll fetches the artifact; inline and attachment
+	// semantics stay as before.
+	value.fixture.downloadBroken = false
+	value.advancePolls(test, 1)
+	if got := value.taskByID(test, taskID); got["artifact_state"] != "ready" {
+		test.Fatal("artifact should be ready after recovery", got["artifact_state"])
+	}
+	inline := fetch("")
+	if inline.Code != 200 || inline.Body.String() != videoArtifactBody || inline.Header().Get("Content-Disposition") != "inline" {
+		test.Fatal("inline artifact", inline.Code, inline.Header().Get("Content-Disposition"))
+	}
+	attachment := fetch("&download=1")
+	if attachment.Code != 200 || attachment.Body.String() != videoArtifactBody || !strings.HasPrefix(attachment.Header().Get("Content-Disposition"), "attachment; filename=\"video-model-") {
+		test.Fatal("download artifact", attachment.Code, attachment.Header().Get("Content-Disposition"))
+	}
+}
