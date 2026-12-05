@@ -1,0 +1,16 @@
+=== RUN   TestConsoleOperationTypeProjection
+--- PASS: TestConsoleOperationTypeProjection (2.62s)
+=== RUN   TestConsoleRequestIDQueryInProcess
+=== PAUSE TestConsoleRequestIDQueryInProcess
+=== RUN   TestConsoleSummariesInProcess
+=== PAUSE TestConsoleSummariesInProcess
+=== RUN   TestConsoleSummariesExportFeeStatus
+=== PAUSE TestConsoleSummariesExportFeeStatus
+=== CONT  TestConsoleSummariesInProcess
+=== CONT  TestConsoleSummariesExportFeeStatus
+=== CONT  TestConsoleRequestIDQueryInProcess
+--- PASS: TestConsoleSummariesExportFeeStatus (2.74s)
+--- PASS: TestConsoleSummariesInProcess (10.37s)
+--- PASS: TestConsoleRequestIDQueryInProcess (10.43s)
+PASS
+ok  	model-relay/internal/relay	14.665s

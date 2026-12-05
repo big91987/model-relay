@@ -595,6 +595,8 @@ try {
   await closeDetail(admin);
   const confirmedCSV=await download(admin,'导出筛选'),csvLines=confirmedCSV.trim().split(/\r?\n/).map(line=>line.split(','));assert.equal(csvLines.length,2);
   for(const [name,value] of [['total_tokens',''],['confirmed_input_tokens','3'],['confirmed_output_tokens','4'],['pending','0']]){const index=csvLines[0].indexOf(name);assert.ok(index>=0);assert.equal(csvLines[1][index],value);}
+  assert.equal(csvLines[0][csvLines[0].length-1],'fee_status','fee_status stays the last CSV column');
+  const operationIndex=csvLines[0].indexOf('operation_type');assert.ok(operationIndex>=0,'CSV exposes operation_type');assert.equal(csvLines[1][operationIndex],'token_request','the exported chat row is not a speech operation');
   await nav(admin,'用量分析');await admin.getByLabel('Request ID',{exact:true}).fill(unknown.id);await button(admin,'筛选').click();await ready(admin);
   await summaryCell(row(admin,models[0]),'已确认输入Tokens','3');await summaryCell(row(admin,models[0]),'已确认输出Tokens','4');
   mark('J06-close-correction');await nav(admin,'定价与账单');await row(admin,period).getByRole('button',{name:'结账',exact:true}).click();const bill=await save(admin,`/admin/api/tenants/${firstTenant}/bills`);await admin.locator('#editor').waitFor({state:'hidden'});

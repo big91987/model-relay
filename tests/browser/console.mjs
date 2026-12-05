@@ -779,6 +779,8 @@ try {
     await recordSubmit(requestID);
     const recordRow=page.locator('#content tbody tr').filter({hasText:requestID});
     await recordRow.waitFor();await recordShot('full-id');
+    // The exact chat Request ID must not be projected as a speech operation.
+    assert.equal(await recordRow.getByRole('cell',{name:'Token 请求',exact:true}).count(),1,'chat row shows the non-speech operation type');
     await recordSubmit(' '+requestID+' ');
     await recordRow.waitFor();await recordShot('padded');
     assert.equal(await page.locator('#content tbody tr').count(),1);
@@ -796,8 +798,18 @@ try {
     await recordRow.waitFor();
     assert.equal(await page.locator('#content tbody tr').count(),1);
     await recordRow.getByRole('button',{name:'详情 / 核对',exact:true}).click();
-    await page.locator('#detail-title').filter({hasText:requestID}).waitFor();await recordShot('detail');
+    await page.locator('#detail-title').filter({hasText:requestID}).waitFor();
+    // Keep the operation-type fact inside the captured drawer viewport. The
+    // fixed projection labels it 操作类型; the pre-fix tree shows the raw
+    // operation_type key, so the screenshot follows whichever exists.
+    await page.locator('#detail-content').evaluate(element=>{
+      const target=[...element.querySelectorAll('dt')].find(node=>node.textContent==='操作类型'||node.textContent==='operation_type');
+      target?.scrollIntoView({block:'center'});
+    });
+    await recordShot('detail');
     assert.ok((await page.locator('#detail-title').textContent()).includes(requestID));
+    assert.equal(await page.locator('#detail-content').getByText('操作类型',{exact:true}).first().evaluate(element=>element.nextElementSibling.textContent),'Token 请求','detail shows the non-speech operation type');
+    for(const speechField of ['voice_id','voice_source','audio_state','speech_params'])assert.equal(await page.locator('#detail-content').getByText(speechField,{exact:true}).count(),0,`chat detail must not show ${speechField}`);
     await page.getByRole('button',{name:'关闭详情',exact:true}).click();
     await recordSubmit(requestID.slice(0,8));
     await page.locator('#content .empty').first().waitFor();await recordShot('prefix-empty');
