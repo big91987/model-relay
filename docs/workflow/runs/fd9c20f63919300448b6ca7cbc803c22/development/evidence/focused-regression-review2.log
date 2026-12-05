@@ -1,0 +1,80 @@
+=== RUN   TestAdmissionUsageMatchesFullAggregates
+=== PAUSE TestAdmissionUsageMatchesFullAggregates
+=== RUN   TestUsageMinuteWindowBoundary
+=== PAUSE TestUsageMinuteWindowBoundary
+=== RUN   TestAdmissionUsageNeeds
+--- PASS: TestAdmissionUsageNeeds (0.00s)
+=== RUN   TestConsoleClockRecoveryInProcess
+=== PAUSE TestConsoleClockRecoveryInProcess
+=== RUN   TestConsoleClockRecoveryActualHTTP
+=== PAUSE TestConsoleClockRecoveryActualHTTP
+=== RUN   TestConsoleClockRecoverySubSecondInProcess
+=== PAUSE TestConsoleClockRecoverySubSecondInProcess
+=== RUN   TestConsoleGenerationExactDeadline
+--- PASS: TestConsoleGenerationExactDeadline (2.64s)
+=== RUN   TestConsoleRequestIDQueryAtScale
+=== PAUSE TestConsoleRequestIDQueryAtScale
+=== RUN   TestPerformanceIndexUpgradeConservation
+=== PAUSE TestPerformanceIndexUpgradeConservation
+=== RUN   TestPerformanceIndexMigrationFailureRetainsSource
+=== PAUSE TestPerformanceIndexMigrationFailureRetainsSource
+=== RUN   TestPerformanceQueryPlans
+=== PAUSE TestPerformanceQueryPlans
+=== RUN   TestTerminalWriteWaitRetriesAndSettles
+=== RUN   TestTerminalWriteWaitRetriesAndSettles/same_minute
+2026/12/05 21:28:55 storage_wait_retry operation=finish_attempt attempt=1 error=context deadline exceeded
+=== RUN   TestTerminalWriteWaitRetriesAndSettles/crosses_minute
+2026/12/05 21:29:00 storage_wait_retry operation=finish_attempt attempt=1 error=context deadline exceeded
+--- PASS: TestTerminalWriteWaitRetriesAndSettles (10.40s)
+    --- PASS: TestTerminalWriteWaitRetriesAndSettles/same_minute (5.17s)
+    --- PASS: TestTerminalWriteWaitRetriesAndSettles/crosses_minute (5.24s)
+=== RUN   TestStorageFailureDiagnostics
+=== RUN   TestStorageFailureDiagnostics/retry_succeeds
+=== RUN   TestStorageFailureDiagnostics/hard_failure_stops_writes
+--- PASS: TestStorageFailureDiagnostics (7.82s)
+    --- PASS: TestStorageFailureDiagnostics/retry_succeeds (5.20s)
+    --- PASS: TestStorageFailureDiagnostics/hard_failure_stops_writes (2.62s)
+=== RUN   TestRejectedStartFailureKeepsPublicContract
+--- PASS: TestRejectedStartFailureKeepsPublicContract (2.62s)
+=== RUN   TestRequestStartRetriesWhileWriterIsBusy
+2026/12/05 21:29:15 storage_wait_retry operation=start attempt=1 error=context deadline exceeded
+--- PASS: TestRequestStartRetriesWhileWriterIsBusy (3.83s)
+=== RUN   TestTransientStorageWaitClassification
+--- PASS: TestTransientStorageWaitClassification (0.00s)
+=== RUN   TestClockPersistsExactSubSecondHighWater
+--- PASS: TestClockPersistsExactSubSecondHighWater (1.33s)
+=== RUN   TestAdvanceClockLatchRequiresCommittedWrite
+2026/12/05 21:29:18 effective_clock_rollback: UTC high water retained; verify host time synchronization; do not reset database windows
+--- PASS: TestAdvanceClockLatchRequiresCommittedWrite (1.32s)
+=== RUN   TestBeginAttemptRetriesWhileWriterIsBusy
+--- PASS: TestBeginAttemptRetriesWhileWriterIsBusy (5.16s)
+=== CONT  TestUsageMinuteWindowBoundary
+=== CONT  TestConsoleClockRecoverySubSecondInProcess
+=== CONT  TestConsoleClockRecoveryInProcess
+=== CONT  TestConsoleClockRecoveryActualHTTP
+=== CONT  TestPerformanceIndexUpgradeConservation
+=== CONT  TestPerformanceIndexMigrationFailureRetainsSource
+=== CONT  TestPerformanceQueryPlans
+=== CONT  TestConsoleRequestIDQueryAtScale
+=== CONT  TestAdmissionUsageMatchesFullAggregates
+=== RUN   TestConsoleRequestIDQueryAtScale/inprocess
+=== NAME  TestConsoleClockRecoveryActualHTTP
+    console_clock_recovery_test.go:53: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+--- FAIL: TestConsoleClockRecoveryActualHTTP (2.24s)
+--- PASS: TestUsageMinuteWindowBoundary (2.27s)
+--- PASS: TestPerformanceIndexMigrationFailureRetainsSource (2.43s)
+--- PASS: TestPerformanceIndexUpgradeConservation (2.45s)
+--- PASS: TestAdmissionUsageMatchesFullAggregates (2.57s)
+--- PASS: TestPerformanceQueryPlans (3.34s)
+2026/12/05 21:29:27 effective_clock_rollback: UTC high water retained; verify host time synchronization; do not reset database windows
+2026/12/05 21:29:27 effective_clock_rollback: UTC high water retained; verify host time synchronization; do not reset database windows
+--- PASS: TestConsoleClockRecoveryInProcess (6.01s)
+--- PASS: TestConsoleClockRecoverySubSecondInProcess (6.24s)
+=== RUN   TestConsoleRequestIDQueryAtScale/actual_http
+    console_request_id_query_test.go:380: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+--- FAIL: TestConsoleRequestIDQueryAtScale (8.51s)
+    --- PASS: TestConsoleRequestIDQueryAtScale/inprocess (7.18s)
+    --- FAIL: TestConsoleRequestIDQueryAtScale/actual_http (1.32s)
+FAIL
+FAIL	model-relay/internal/relay	44.175s
+FAIL

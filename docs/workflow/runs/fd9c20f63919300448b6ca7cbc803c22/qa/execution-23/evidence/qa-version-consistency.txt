@@ -1,0 +1,13 @@
+perf snapshot (test-results/host-issue192-teobillz/snapshot.json)
+ run fd9c20f63919300448b6ca7cbc803c22 head 5705dc909500756e73bc5f637fdf055c70631ba7 seq 20 stage development files 726
+ current workspace match: ok 726 missing 0 mismatch 0
+
+code review candidate 2a7298f tree vs current workspace
+ blobs ok 6891 missing 0 mismatch 0
+
+baseline f9c1860 receipt exit 0 elapsed 423.129 file hashes ok True snapshot sha ok True
+optimized current receipt exit 0 elapsed 398.311 file hashes ok True snapshot sha ok True
+
+fixture hashes identical across baseline/optimized receipts: True
+fixed regression receipt (tests exec 21): base_commit 5705dc9, test_scope incremental, exit 0, source_before==source_after c41d48d, candidate_unchanged true
+architecture review (exec 22): base 5705dc9 candidate 2a7298f regressions 0 advisories 0 baseline_findings 0 unresolved 0 model_called true

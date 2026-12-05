@@ -1,0 +1,59 @@
+Issue #192 复评返工：定向回归与浏览器复验（研发，执行 12，2026-12-05）
+本地统一 GOCACHE=$PWD/.cache/go-build；沙箱禁止监听端口，ActualHTTP 子用例与真实进程用例由宿主固定回归覆盖。
+本轮不修改写事务集合与时钟持久化粒度；新增的是等待重试、失败日志与合同用例。
+
+1) 本轮新增/保留的持久回归（internal/relay，go-relay 组自动发现）
+   - TestClockPersistsExactSubSecondHighWater
+     同一 UTC 秒内 .100→.900 两次 advanceClock，持久行必须是精确 .900（不截断、不向未来取整）；
+     关闭重开且宿主墙钟回拨到 .100 后 now() 仍为 .900，再 advanceClock 不降低持久下界。
+     修前验证：临时加回“同秒不写”判据 → FAIL（durable clock is .1, want .9）。
+   - TestConsoleClockRecoverySubSecondInProcess
+     原时钟恢复场景 +400 ms 截止偏移，使 deadline-1ns 与 deadline 落在同一秒；重启子进程要求
+     store.now() 精确等于 deadline，过期/轮换/邀请仍被拒，期间/分钟/费用守恒。
+     修前验证：临时加回“同秒不写”判据 → FAIL（durable UTC high water lost）。
+     原 TestConsoleClockRecoveryInProcess 与 TestConsoleGenerationExactDeadline 保持不变并通过。
+   - TestRequestStartRetriesWhileWriterIsBusy
+     占用唯一连接 2.5 s：Start 首次命中 2 s 预算，重试在写者释放后提交成功。
+     修前验证：去掉重试 → FAIL（context deadline exceeded）。
+   - TestTerminalWriteWaitRetriesAndSettles（same_minute / crosses_minute）
+     在“准入已提交、上游刚返回”的 seam 占用唯一连接 2.6 s，命中 finishAttempt/Finish。
+     修前原语义：2.602 s、503 storage_unavailable、state=started、running=1、charges=0、degraded=true，
+     其后调用 503 且行数不增加；修后：200、success、running=0、1 条 charge、degraded=false、下一调用 200；
+     受控时钟跨 12:59→13:00 时 minute 归属不变。
+   - TestTransientStorageWaitClassification：deadline/canceled/busy/locked 才重试，结构/IO 不重试。
+   - 重试覆盖：Start、时钟、beginAttempt（路由决策/尝试写入）、finishAttempt、Finish；准入事务与
+     attempt_dispatches/latency 证据写本身无 ctx 超时，只会等连接，不需要重试。
+   - TestHeaderBoundaryAndFailureContract：故障注入（RAISE(FAIL)）仍记录 storage_write_failed 并粘性 degraded。
+
+2) 定向 Go 回归（INPROCESS 范围；ActualHTTP 因沙箱 EPERM 留给宿主）
+   go test ./internal/relay -run '<本文件 §2 列表>' -count=1
+   ok model-relay/internal/relay 15.407s
+   覆盖：用量分钟窗口、边界与失败契约、时钟恢复（含亚秒）、模型身份与 6→13 迁移守恒、
+   万级请求 ID 精确查询（InProcess）、#186 待核实费用范围、Metering/Budget 系列（InProcess）、
+   性能索引迁移/回滚/查询计划、升级回滚、视频/语音 schema 迁移、新增长期用例。
+   新增用例 -race 运行通过。
+   TestConsoleRequestIDQueryAtScale/actual_http 在本地仅因 listen EPERM 失败，InProcess 子用例通过。
+
+3) 写事务计数（commit hook，20 次成功请求 + 预热）
+   普通成功请求 10.00 个同步提交；其中 console_clock 63/21 = 3 个/请求；与修复前候选一致。
+   → 未删除任何写事务；时钟合同（逐次精确持久化）保持不变。
+
+4) 其它本地入口
+   make format-check vet build → 通过。
+   go test ./cmd/model-relay -run '^TestDeploymentContractAndIdempotentUpgradeCLI$' → ok。
+   go test ./cmd/model-relay（全量）→ TestCLIInstallationCommands 仅因 listen EPERM 失败，宿主覆盖。
+   go test ./tests/latency-experiment → ok。
+   node --test tests/browser/*.test.mjs → 86 通过、0 失败。
+
+5) 项目浏览器工具（真实 Go 服务，schema 13，受控 loopback 上游）
+   scope=default，宽度 1280/1440/390：console-real-go-ui、console-faults（含双发/SSE 防重复）、
+   console-editor-interruption、speech-stream-timeline、console-theme 全部 passed；322,334 ms。
+   未改前端；视觉无变化（visual_evidence=not_applicable）。
+
+6) 待宿主
+   - 本轮新增用例约 9 s（无端口），随 go-relay 固定回归在宿主执行。
+   - `make verify-change`（自动化回归节点）。
+   - `make perf-sustained` 基线与候选各三轮（用户宿主），保留六臂、逐请求 JSONL、rounds/summary/
+     phase/CPU、receipt 与指纹；QA 独立核对成功请求 P95、成功率、吞吐、行数增长与轮后账务。
+   - 新日志 `storage_wait_retry operation=… attempt=… error=…` 会报告第一次底层等待；
+     若需逐请求核对 11:37:00.932865Z，附回 `test-results/latency-sustained/<stamp>-optimized-raw/`。

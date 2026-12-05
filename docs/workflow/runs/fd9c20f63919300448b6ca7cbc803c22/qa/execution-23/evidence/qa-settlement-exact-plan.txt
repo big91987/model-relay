@@ -1,0 +1,58 @@
+
+== schema 13 candidate (performance indexes present) ==
+-- exact request detail (PK r.id)
+PLAN SEARCH r USING INDEX sqlite_autoindex_requests_1 (id=?)
+PLAN SEARCH c USING INDEX sqlite_autoindex_key_controls_1 (key_id=?)
+PLAN SEARCH a USING INDEX sqlite_autoindex_admissions_1 (request_id=?) LEFT-JOIN
+PLAN CORRELATED SCALAR SUBQUERY 1
+PLAN SEARCH l USING INDEX sqlite_autoindex_legacy_pending_1 (request_id=?)
+-- detail attempts by request_id
+PLAN SEARCH a USING INDEX sqlite_autoindex_request_attempts_1 (request_id=?)
+PLAN SEARCH d USING INDEX sqlite_autoindex_attempt_dispatches_1 (request_id=? AND ordinal=?) LEFT-JOIN
+-- detail prices by request_id
+PLAN SEARCH request_prices USING INDEX sqlite_autoindex_request_prices_1 (request_id=?)
+-- detail charge_entries by request_id
+PLAN SEARCH charge_entries USING INDEX sqlite_autoindex_charge_entries_2 (request_id=?)
+-- settle admission period read
+PLAN SEARCH admissions USING INDEX sqlite_autoindex_admissions_1 (request_id=?)
+-- settle attempt/price/dispatch join
+PLAN SEARCH a USING INDEX sqlite_autoindex_request_attempts_1 (request_id=?)
+PLAN SEARCH d USING INDEX sqlite_autoindex_attempt_dispatches_1 (request_id=? AND ordinal=?)
+PLAN SEARCH p USING INDEX sqlite_autoindex_request_prices_1 (request_id=? AND upstream_id=?)
+PLAN SEARCH h USING INDEX sqlite_autoindex_historical_price_evidence_1 (request_id=? AND upstream_id=?) LEFT-JOIN
+-- settle reconciliation read
+PLAN SEARCH usage_reconciliations USING INDEX sqlite_autoindex_usage_reconciliations_1 (request_id=? AND ordinal=?)
+-- settle charge prior sum
+PLAN SEARCH charge_entries USING INDEX sqlite_autoindex_charge_entries_2 (request_id=? AND ordinal=?)
+-- settle admission UPDATE
+PLAN SEARCH admissions USING INDEX sqlite_autoindex_admissions_1 (request_id=?)
+
+DROPPED_INDEXES admissions_clock,admissions_tenant_period,admissions_key_period,admissions_tenant_minute,admissions_key_minute,admissions_tenant_held,admissions_key_held,admissions_tenant_pending,admissions_key_pending,legacy_pending_unresolved,requests_time,bill_corrections_bill
+
+== schema 12 baseline equivalent (performance indexes dropped) ==
+-- exact request detail (PK r.id)
+PLAN SEARCH r USING INDEX sqlite_autoindex_requests_1 (id=?)
+PLAN SEARCH c USING INDEX sqlite_autoindex_key_controls_1 (key_id=?)
+PLAN SEARCH a USING INDEX sqlite_autoindex_admissions_1 (request_id=?) LEFT-JOIN
+PLAN CORRELATED SCALAR SUBQUERY 1
+PLAN SEARCH l USING INDEX sqlite_autoindex_legacy_pending_1 (request_id=?)
+-- detail attempts by request_id
+PLAN SEARCH a USING INDEX sqlite_autoindex_request_attempts_1 (request_id=?)
+PLAN SEARCH d USING INDEX sqlite_autoindex_attempt_dispatches_1 (request_id=? AND ordinal=?) LEFT-JOIN
+-- detail prices by request_id
+PLAN SEARCH request_prices USING INDEX sqlite_autoindex_request_prices_1 (request_id=?)
+-- detail charge_entries by request_id
+PLAN SEARCH charge_entries USING INDEX sqlite_autoindex_charge_entries_2 (request_id=?)
+-- settle admission period read
+PLAN SEARCH admissions USING INDEX sqlite_autoindex_admissions_1 (request_id=?)
+-- settle attempt/price/dispatch join
+PLAN SEARCH a USING INDEX sqlite_autoindex_request_attempts_1 (request_id=?)
+PLAN SEARCH d USING INDEX sqlite_autoindex_attempt_dispatches_1 (request_id=? AND ordinal=?)
+PLAN SEARCH p USING INDEX sqlite_autoindex_request_prices_1 (request_id=? AND upstream_id=?)
+PLAN SEARCH h USING INDEX sqlite_autoindex_historical_price_evidence_1 (request_id=? AND upstream_id=?) LEFT-JOIN
+-- settle reconciliation read
+PLAN SEARCH usage_reconciliations USING INDEX sqlite_autoindex_usage_reconciliations_1 (request_id=? AND ordinal=?)
+-- settle charge prior sum
+PLAN SEARCH charge_entries USING INDEX sqlite_autoindex_charge_entries_2 (request_id=? AND ordinal=?)
+-- settle admission UPDATE
+PLAN SEARCH admissions USING INDEX sqlite_autoindex_admissions_1 (request_id=?)

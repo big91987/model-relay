@@ -1,0 +1,22 @@
+QA mutation checks (execution-23), run in an isolated `git archive 2a7298f` copy under test-results/;
+the workspace candidate was not modified. Restore instructions for replay are below.
+
+1) Per-second clock coalescing (must fail AC-8.1/8.2 test)
+   File internal/relay/console_clock.go, inside advanceClock persist():
+     -      observed := store.wallTime()
+     +      observed := store.wallTime().Truncate(time.Second)
+   Result: FAIL TestClockPersistsExactSubSecondHighWater
+     storage_wait_test.go:112: durable clock is 2026-12-05 12:00:00 +0000 UTC,
+     want the exact later observation 2026-12-05 12:00:00.9 +0000 UTC
+   Log: qa-mutation-clock-truncate.log
+
+2) Bounded retry removed (must fail AC-7.2 test)
+   File internal/relay/store.go:
+     -  const storageAttempts = 3
+     +  const storageAttempts = 1
+   Result: FAIL TestRequestStartRetriesWhileWriterIsBusy
+     storage_wait_test.go:47: request start across a busy writer: context deadline exceeded
+   Log: qa-mutation-retry-removed.log
+
+To replay: extract candidate commit 2a7298f to a new directory, copy internal/relay/web/dist into it,
+apply one mutation, run `GOCACHE=... CGO_ENABLED=1 go test ./internal/relay -run <test> -v`.

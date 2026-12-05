@@ -1,0 +1,50 @@
+Issue #192：执行 20 修复版的同版宿主持续负载回执核对（研发）
+原始目录：test-results/host-issue192-teobillz/（候选）；改前基线：test-results/host-issue192-90iedc8b/（f9c1860）
+本文件只摘录核对事实；逐请求与逐轮原件保留在上述目录。
+
+1) 同版性（快照逐文件）
+   snapshot.json：run=fd9c20f63919300448b6ca7cbc803c22，stage=development，candidate_seq=20，
+   candidate_head=5705dc909500756e73bc5f637fdf055c70631ba7，created 2026-12-05T13:32:21.911Z。
+   source_files 726 项：当前工作区缺失 0、sha256 不一致 0（含本轮修复后的 server.go/store.go/
+   console_clock.go/routing.go/storage_wait_test.go/storage_terminal_test.go）。
+   夹具 5 文件哈希与基线回执 fixture_source 逐项相等（main/plans/sustained/fixture/seed）。
+
+2) 运行与门槛
+   receipt.json：exit_code 0，elapsed 398.311 s，seed 10000，start 13:32:22Z，end 13:39:00Z；
+   sha256=679787367a33942e88aff57cd295d076cfa1ab6d63d45cb2fdde9b26ca2a279d（与交接值一致）。
+   三轮固定顺序 direct,gateway ×3；50 ms 受控上游；20 并发；30 s 预热；60 s 计时。
+   臂        轮 成功/总数       RPS      成功率  P95(ms)  对直连 RPS    P95 增量(ms)
+   direct    1  23440/23440   390.67    100%    51.40      —            —
+   gateway   1  18112/18112   301.87    100%    74.33      77.27%        22.93
+   direct    2  23460/23460   391.00    100%    51.40      —            —
+   gateway   2  19302/19302   321.70    100%    71.72      82.34%        20.32
+   direct    3  23440/23440   390.67    100%    51.40      —            —
+   gateway   3  18053/18053   300.88    100%    76.19      77.02%        24.78
+   汇总：直连中位 390.67，网关中位 301.87 → 77.27%（≥70%）；P95 增量中位 22.93 ms（≤100）；
+   第 3 轮相对第 1 轮：比例 -0.25pp（≤10pp 下降）、P95 增量 +1.85 ms（≤50 ms 增长）。
+   failures=[]，degraded_observed=false，expect=pass，supplier="Not Run"。
+
+3) 账务与写等待
+   三个网关轮的 accounting_issues 均为空（JSON omitempty 未出现该键）；轮后行数随库存量增长
+   （requests/admissions 10000→28751→48692→67384），charge_entries 27322→47263→65955，
+   legacy_pending 恒为 11。
+   runner.log：storage_wait_retry 共 23 行（finish_attempt 22、finish 1），全部为 attempt=1
+   context deadline exceeded 后由有界重试吸收；storage_write_failed 0 行；无 degraded 行。
+
+4) 逐请求样本
+   6 个 JSONL 的 bytes/sha256 与 raw-samples-sha256.json 全部一致；逐行 status 全为 200、
+   error_code 全空、request_id 无重复（各轮行数与成功数一致：23440/18112/23460/19302/23440/18053）。
+
+5) 对照改前基线（同条件，引用不重跑）
+   f9c1860 → host-issue192-90iedc8b/baseline-seed-10000：exit 0，423.129 s；网关 66.22/45.90/36.97 RPS，
+   中位 45.90 vs 直连 390.67 = 11.7%；P95 增量中位 461.69 ms；随库增长逐轮变慢。
+   本轮候选：77.27%、P95 增量 22.93 ms，三网关轮 300.88–321.70 RPS，无逐轮恶化。
+
+6) 同版定向复验（本工作区，源码与快照 0 差异）
+   go test -race：TestBeginAttemptRetriesWhileWriterIsBusy、TestRejectedStartFailureKeepsPublicContract、
+   TestStorageFailureDiagnostics（含 retry_succeeds / hard_failure_stops_writes）全部 PASS（17.7 s）；
+   另含 TestAdvanceClockLatchRequiresCommittedWrite、TestTransientStorageWaitClassification、
+   TestClockPersistsExactSubSecondHighWater、start/begin_attempt 写等待重试用例 PASS（13.9 s）。
+
+结论：AC-2 的三项数值门槛、账务与样本完整性在本版同版回执上均满足；性能修复可进入固定回归。
+真实供应商未调用；受控 50 ms 上游只证明网关行为，不作为供应商集成证据。

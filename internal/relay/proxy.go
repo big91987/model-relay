@@ -164,8 +164,8 @@ func (server *Server) serveGeneration(writer http.ResponseWriter, request *http.
 		}
 		elapsed := time.Since(started).Milliseconds()
 		record.Duration = &elapsed
-		if server.Store.Finish(record) != nil {
-			server.storageFailure()
+		if err := server.Store.Finish(record); err != nil {
+			server.storageFailureCause("finish", err)
 			return false
 		}
 		server.mu.Lock()
@@ -178,8 +178,8 @@ func (server *Server) serveGeneration(writer http.ResponseWriter, request *http.
 		return true
 	}
 	rejectWith := func(status int, code string, write func()) {
-		if server.Store.Start(record) != nil {
-			server.storageFailure()
+		if err := server.Store.Start(record); err != nil {
+			server.storageFailureCause("start_rejected", err)
 			failure(writer, 503, "storage_unavailable", id)
 			return
 		}
@@ -278,8 +278,8 @@ func (server *Server) serveGeneration(writer http.ResponseWriter, request *http.
 	configEpoch = snapshot.Epoch
 	record.ConfigRevision = snapshot.ConfigRevision
 	record.ModelRevision = snapshot.Model.Revision
-	if server.Store.Start(record) != nil {
-		server.storageFailure()
+	if err := server.Store.Start(record); err != nil {
+		server.storageFailureCause("start", err)
 		failure(writer, 503, "storage_unavailable", id)
 		return
 	}

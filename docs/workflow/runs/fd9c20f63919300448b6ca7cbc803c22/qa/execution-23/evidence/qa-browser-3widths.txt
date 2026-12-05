@@ -1,0 +1,26 @@
+QA independent project browser run (execution-23), project browser tool, scope=default
+Environment: in-process production handler, custom SQLite schema=13, controlled loopback upstream (provider=controlled_http_not_supplier)
+Window: 2026-12-05T14:16:00Z .. 2026-12-05T14:21:22Z, exit_code=0, elapsed_ms=321757
+
+Per viewport (1280, 1440, 390):
+- console-editor-interruption: passed; controlled_get_hold=true; new_editor_save_enabled=true; service_posts=1; canceled_editor_posts=0
+- console-faults: passed; 4 cases each =
+  * issuance-lost-response: mutations=1, reads=3, committed_status=201, read_statuses=[503,404,200], secret_replayed=false
+  * rotation-lost-response: mutations=1, reads=3, committed_status=200, read_statuses=[503,404,200], stacked_transition_status=409
+  * double-normal: proxy_posts=1, admissions=1, attempts=1, actual_upstream_dispatches=1, tokens 3/4
+  * double-sse: proxy_posts=1, admissions=1, attempts=1, actual_upstream_dispatches=1, tokens 3/4
+- speech-stream-timeline: first_play_before_terminal=true (instant playback before terminal event) at every width
+- console-theme: passed
+- console-real-go-ui: passed; coverage = twelve pages, video text/first-frame, submit idempotent/success/preview/download/failure/correction/refresh,
+  keys list search/filter/clear recovery, scoped issuance/call/ledger/limit rejection, dialog keyboard, secret cleanup,
+  playground multi-turn streaming context usage refresh/clear/recovery, markdown export order/privacy/pending/stopped/failed/empty recovery,
+  speech instant/streaming playback/download/stop/voice recovery, background long-text config limit submit/refresh/download recovery and
+  call-log character reconciliation, speech text-design create/trial/select/synthesise/delete/recovery,
+  records request-id exact query with empty state and invalid-time recovery
+
+BROWSER_CONSOLE width=1280 result=passed
+BROWSER_CONSOLE width=1440 result=passed
+BROWSER_CONSOLE width=390 result=passed
+
+Note: this task changes no product UI. The run confirms the existing console journeys, the rotation recovery minute-boundary
+assertion and the normal/SSE double-submit adjacent behavior remain green on the candidate.

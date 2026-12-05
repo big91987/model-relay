@@ -1,0 +1,102 @@
+package main
+
+import (
+	"database/sql"
+	"fmt"
+	"os"
+	"strings"
+
+	"model-relay/tests/latencyfixture"
+)
+
+func explain(db *sql.DB, name, query string, args ...any) []string {
+	rows, err := db.Query("EXPLAIN QUERY PLAN "+query, args...)
+	if err != nil {
+		return []string{"ERROR " + err.Error()}
+	}
+	defer rows.Close()
+	out := []string{}
+	for rows.Next() {
+		var id, parent, notUsed int
+		var detail string
+		if rows.Scan(&id, &parent, &notUsed, &detail) == nil {
+			out = append(out, detail)
+		}
+	}
+	return out
+}
+
+func main() {
+	root, err := os.MkdirTemp("", "qa-plancheck-")
+	if err != nil {
+		panic(err)
+	}
+	defer os.RemoveAll(root)
+	store, _, err := latencyfixture.NewSeededStore(root, 10000)
+	if err != nil {
+		panic(err)
+	}
+	defer store.Close()
+	db := store.DB
+	var requestID, period string
+	if err := db.QueryRow("SELECT id FROM requests LIMIT 1").Scan(&requestID); err != nil {
+		panic(err)
+	}
+	_ = db.QueryRow("SELECT period FROM admissions WHERE request_id=?", requestID).Scan(&period)
+
+	detail := "SELECT r.id,r.time,r.key_id,c.tenant_id,r.alias,r.model,r.state,r.error_code,r.stream,r.upstream_status,r.duration_ms,r.prompt_tokens,r.completion_tokens,r.total_tokens,a.period,a.pending,a.tokens_reserved,a.fee_reserved,a.revision,(SELECT count(*) FROM legacy_pending l WHERE l.request_id=r.id AND l.resolved=0) AS legacy_pending FROM requests r LEFT JOIN key_controls c ON c.key_id=r.key_id LEFT JOIN admissions a ON a.request_id=r.id WHERE c.tenant_id=? AND r.id=?"
+	attempts := "SELECT a.ordinal,a.upstream_id,a.upstream_name,a.remote_model,a.started_at,a.finished_at,a.state,a.error_code,a.upstream_status,a.prompt_tokens,a.completion_tokens,a.total_tokens,d.possible AS dispatch_possible FROM request_attempts a LEFT JOIN attempt_dispatches d ON d.request_id=a.request_id AND d.ordinal=a.ordinal WHERE a.request_id=? ORDER BY a.ordinal"
+	prices := "SELECT upstream_id,price_id,cost_input,cost_output,tenant_input,tenant_output,max_input,max_output,cost_characters,tenant_characters FROM request_prices WHERE request_id=? ORDER BY upstream_id"
+	entries := "SELECT ordinal,revision,period,input_tokens,output_tokens,cost,fee,reason,evidence,characters FROM charge_entries WHERE request_id=? ORDER BY ordinal,revision"
+	settleJoin := "SELECT a.ordinal,a.prompt_tokens,a.completion_tokens,a.total_tokens,coalesce(h.price_reference,p.price_id),coalesce(h.cost_input,p.cost_input),coalesce(h.cost_output,p.cost_output),coalesce(h.tenant_input,p.tenant_input),coalesce(h.tenant_output,p.tenant_output),p.max_input,p.max_output FROM request_attempts a JOIN request_prices p ON p.request_id=a.request_id AND p.upstream_id=a.upstream_id JOIN attempt_dispatches d ON d.request_id=a.request_id AND d.ordinal=a.ordinal LEFT JOIN historical_price_evidence h ON h.request_id=p.request_id AND h.upstream_id=p.upstream_id WHERE a.request_id=? AND d.possible=1 ORDER BY a.ordinal"
+	reconcile := "SELECT revision,input_tokens,output_tokens,reason,evidence FROM usage_reconciliations WHERE request_id=? AND ordinal=? ORDER BY revision DESC LIMIT 1"
+	updateAdmission := "UPDATE admissions SET running=0,tokens_reserved=?,fee_reserved=?,pending=? WHERE request_id=?"
+
+	type check struct {
+		name  string
+		query string
+		args  []any
+	}
+	checks := []check{
+		{"exact request detail (PK r.id)", detail, []any{"controlled-plan-tenant", requestID}},
+		{"detail attempts by request_id", attempts, []any{requestID}},
+		{"detail prices by request_id", prices, []any{requestID}},
+		{"detail charge_entries by request_id", entries, []any{requestID}},
+		{"settle admission period read", "SELECT period FROM admissions WHERE request_id=?", []any{requestID}},
+		{"settle attempt/price/dispatch join", settleJoin, []any{requestID}},
+		{"settle reconciliation read", reconcile, []any{requestID, 1}},
+		{"settle charge prior sum", "SELECT coalesce(sum(cost),0),coalesce(sum(fee),0),coalesce(sum(input_tokens),0),coalesce(sum(output_tokens),0) FROM charge_entries WHERE request_id=? AND ordinal=?", []any{requestID, 1}},
+		{"settle admission UPDATE", updateAdmission, []any{int64(0), int64(0), 0, requestID}},
+	}
+	run := func(label string) {
+		fmt.Printf("\n== %s ==\n", label)
+		for _, c := range checks {
+			fmt.Printf("-- %s\n", c.name)
+			for _, line := range explain(db, c.name, c.query, c.args...) {
+				fmt.Println("PLAN " + line)
+			}
+		}
+	}
+	run("schema 13 candidate (performance indexes present)")
+	// The baseline schema 12 tree has none of the schema-13 indexes. Settlement
+	// and exact-detail reads must plan identically without them.
+	rows, err := db.Query("SELECT name FROM sqlite_master WHERE type='index' AND name IN ('admissions_clock','admissions_tenant_period','admissions_key_period','admissions_tenant_minute','admissions_key_minute','admissions_tenant_held','admissions_key_held','admissions_tenant_pending','admissions_key_pending','legacy_pending_unresolved','requests_time','bill_corrections_bill')")
+	if err != nil {
+		panic(err)
+	}
+	names := []string{}
+	for rows.Next() {
+		var name string
+		if rows.Scan(&name) == nil {
+			names = append(names, name)
+		}
+	}
+	rows.Close()
+	for _, name := range names {
+		if _, err := db.Exec("DROP INDEX " + name); err != nil {
+			panic(err)
+		}
+	}
+	fmt.Printf("\nDROPPED_INDEXES %s\n", strings.Join(names, ","))
+	run("schema 12 baseline equivalent (performance indexes dropped)")
+}

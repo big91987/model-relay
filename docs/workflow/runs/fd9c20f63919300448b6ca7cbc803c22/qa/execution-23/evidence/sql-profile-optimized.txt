@@ -1,0 +1,24 @@
+SQL_PROFILE issue192-sustained-v1
+SEED requests=10000 indexes=true
+SQL_OLD old admission clock count=100 p50_ms=0.004 p95_ms=0.008 mean_ms=0.005
+SQL_OLD old key usage aggregate count=100 p50_ms=1.139 p95_ms=1.364 mean_ms=1.167
+SQL_OLD old pending legacy count=100 p50_ms=0.009 p95_ms=0.012 mean_ms=0.010
+SQL_OLD old pending unbounded count=100 p50_ms=0.007 p95_ms=0.011 mean_ms=0.008
+SQL_OLD old request list page count=100 p50_ms=0.098 p95_ms=0.131 mean_ms=0.104
+SQL_OLD old tenant corrections count=100 p50_ms=0.006 p95_ms=0.008 mean_ms=0.006
+SQL_OLD old tenant known usage count=100 p50_ms=2.479 p95_ms=3.036 mean_ms=2.560
+SQL_OLD old tenant legacy usage count=100 p50_ms=0.013 p95_ms=0.023 mean_ms=0.016
+SQL_OLD old tenant usage aggregate count=100 p50_ms=1.134 p95_ms=1.495 mean_ms=1.177
+SQL_NEW new admission clock count=100 p50_ms=0.004 p95_ms=0.005 mean_ms=0.004
+SQL_NEW new key calls count=100 p50_ms=0.114 p95_ms=0.130 mean_ms=0.117
+SQL_NEW new key held count=100 p50_ms=0.008 p95_ms=0.011 mean_ms=0.009
+SQL_NEW new pending legacy count=100 p50_ms=0.009 p95_ms=0.011 mean_ms=0.009
+SQL_NEW new pending unbounded count=100 p50_ms=0.007 p95_ms=0.008 mean_ms=0.007
+SQL_NEW new request list page count=100 p50_ms=0.101 p95_ms=0.134 mean_ms=0.104
+SQL_NEW new tenant calls count=100 p50_ms=0.114 p95_ms=0.143 mean_ms=0.118
+SQL_NEW new tenant corrections count=100 p50_ms=0.006 p95_ms=0.009 mean_ms=0.007
+SQL_NEW new tenant held count=100 p50_ms=0.008 p95_ms=0.010 mean_ms=0.008
+SQL_NEW new tenant known usage count=100 p50_ms=0.006 p95_ms=0.008 mean_ms=0.007
+SQL_NEW new tenant legacy usage count=100 p50_ms=0.012 p95_ms=0.014 mean_ms=0.013
+SQL_NEW new tenant period fee count=100 p50_ms=2.536 p95_ms=2.848 mean_ms=2.549
+SQL_NEW new tenant rpm count=100 p50_ms=0.004 p95_ms=0.006 mean_ms=0.005

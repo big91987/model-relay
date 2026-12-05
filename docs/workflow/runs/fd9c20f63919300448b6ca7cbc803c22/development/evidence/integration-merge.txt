@@ -1,0 +1,77 @@
+Issue #192：主干 5705dc9 + 候选 stash 557e867d220 集成记录（研发，执行 17，2026-12-05）
+本文件只记录集成事实与本地定向验证，不预判性能；性能门由宿主 `make perf-sustained` 回执决定。
+
+0) 合并起点
+   base  = 5705dc9（主干，含 #189 Retry-After、#190 SSE 恢复、#197 paramFailure 与 #186 预算隔离）
+   cand  = stash@{0} "Preserve Issue 192 tested candidate before main fast-forward"（557e867d220）
+   stash apply 仅 `internal/relay/proxy.go`、`internal/relay/routing.go` 产生冲突；其余候选文件按原样落盘。
+   工作树 HEAD 仍为 5705dc9，未提交；提交/PR 由平台负责。
+
+1) 冲突解析（按设计 §11.1，按语义合并，未整文件取边）
+   proxy.go
+   - 保留主干 rejectWith(status, code, write) 包装与 paramFailure、admitWith 四返回值、retryAfter/retryFailure；
+   - 仅把 Start/Finish 失败改为候选项 storageFailureCause("start"/"start_rejected"/"finish", err)；
+     公开 503 body、状态码、Retry-After 行为不变。
+   routing.go
+   - beginAttempt 保留主干四返回值（第四值为 coolingUntil），fail() 同步返回四个零值；
+   - 时钟/authorizeModel/routeModel/upstreamByID 失败经 fail(err) 记录 `begin_attempt` 并返回 storage_unavailable；
+   - 路由决策 + 尝试插入改为候选 persist()，外包 retryStorageWait("begin_attempt", storageAttempts)；
+   - finishAttempt 保持 retryStorageWait("finish_attempt")，查询文本与幂等条件不变。
+   routed_proxy.go（stash 已干净落盘）
+   - 保留 #190 SSE 恢复、冷却删除头与 finishAttempt 失败调用 storageFailureCause；
+   - beginAttempt 已记 cause 时不再重复 storageFailure；dispatch_mark / latency 证据写保留 cause 日志。
+
+2) 本地门禁（沙箱 GOCACHE=$PWD/.cache/go-build CGO_ENABLED=1）
+   make format-check → 通过
+   make vet           → 通过
+   make build         → 通过（bin/model-relay）
+
+3) 定向回归（InProcess；ActualHTTP 因沙箱禁止监听端口留宿主）
+   go test ./internal/relay -race -run '<AC-7/AC-8 与冲突相邻用例>' → PASS
+     TestStorageFailureDiagnostics/retry_succeeds、/hard_failure_stops_writes（新增，见 §5）
+     TestTerminalWriteWaitRetriesAndSettles/same_minute、/crosses_minute
+     TestRequestStartRetriesWhileWriterIsBusy、TestTransientStorageWaitClassification
+     TestClockPersistsExactSubSecondHighWater
+     TestHeaderBoundaryAndFailureContract
+     TestRPMRetryAfterBoundary、TestRPMRetryWindowInProcess、TestRPMRetryRollbackInProcess、
+     TestRPMUpstreamRateLimitNoWaitInProcess（#189）
+     TestSSEOverlongLineNeverSwitchesOrCools、TestSSEDoneTerminalAttribution（#190）
+     TestStreamCooldownWindowAndPassiveRecovery、HealthySecondaryCandidate/ProtocolError/ClientCancel/
+     PermanentUnavailability/NormalStream（#190 冷却与 Retry-After）
+     TestRoutingPassiveCooldown
+   仅 2 个用例因 listen tcp 127.0.0.1:0: operation not permitted 失败（沙箱限制，非产品）：
+     TestStreamCooldownClientCancelDoesNotCool、TestTransparentParametersAndLocalReject —— 宿主固定回归覆盖。
+
+4) 写事务计数（AC-8.4，集成后复测；临时 commit/update hook 探针，未提交）
+   COMMIT_PROBE {"clock_per_request":3,"commits_per_request":10}
+   3 次预热 + 5 次计量（普通成功请求）：10.00 个同步提交/请求，其中 3 个 console_clock 行更新。
+   与执行 12 的基线一致：集成未删除/合并任何写事务，精确纳秒时钟合同未变。
+
+5) 新增持久用例：TestStorageFailureDiagnostics（storage_terminal_test.go，go-relay 自动发现）
+   - retry_succeeds：在准入已提交、上游刚返回的 seam 占用唯一连接 2.6 s；要求 200、日志含
+     `storage_wait_retry operation=finish_attempt attempt=1 error=<class>`、无 `storage_write_failed`，
+     且日志不含 Key、Bearer 与提示词文本。
+   - hard_failure_stops_writes：对 requests 安装 RAISE(FAIL) 触发器注入确定性硬错误；要求
+     `storage_write_failed operation=start error=injected start failure`、HTTP 503 公开结构逐项不变
+     （type=relay_error、code=storage_unavailable、message 原文、request_id=header）、degraded 粘性、
+     第二次调用 503，且 requests/admissions/charge_entries 行数在两次调用后均不增长。
+   - 修前可捕捉性（变异核验，已还原）：把 Start 失败处理改回 `storageFailure()`（旧行为，丢弃操作名/类别）
+     → FAIL：`the hard failure left no attributed diagnostic: ... storage_write_failed`。
+   - 重试日志断言依赖 retryStorageWait；其修前失败已由执行 12 的 TestRequestStartRetriesWhileWriterIsBusy /
+     TestTerminalWriteWaitRetriesAndSettles 记录（去掉重试 → FAIL context deadline exceeded）。
+
+6) 宿主性能输入（未变）
+   夹具与 seed 未改，哈希与改前基线回执逐项一致（见 host-perf-sustained-command.txt）。
+   改前基线仍引用 test-results/host-issue192-90iedc8b/baseline-seed-10000/（f9c1860，EXPECT=degraded）。
+   候选为本工作树；宿主需跑一次 `make perf-sustained`（50 ms、20 并发、三对 60 s，SEED=10000）。
+
+7) 本工作树产品文件 sha256（供宿主回执核对同版）
+   862c9786646a115a4f3c549872b84251d905d879757bfe58f83586268919105c  internal/relay/proxy.go
+   29394a84dc007a494a22ffa399d9a830fb7e353d1296875bd6157e2ba3c293e1  internal/relay/routing.go
+   6a383da5aa319133c7753f354e5be241a49496e25aeb838c7c7abf70465af4b5  internal/relay/routed_proxy.go
+   7f6203329420009be3d5fa183b7da89cefb2ff0dc8a2d6faa989763f2f25c6c4  internal/relay/server.go
+   edc86d693440b69fd2640ed84711cdc04dd463c0e880d4a4ef22e195f91e5035  internal/relay/store.go
+   53c322b7ddeb25ddb597dd92abfcb24fb4fb065413477a17c234c895974dc8d9  internal/relay/accounting.go
+   2e0fe3470b8e82877ff4999cbce0a4262989928e5ac1299628f2de668c102711  internal/relay/console_clock.go
+   227bff3ca51ac65e03635460383061456f0d2b8ad55a5bf02301a41d53822b3f  internal/relay/performance_schema.go
+   aa69820d2e33f7676f1048a90d7e7e2de1b8f6969ecbc0f94120c136ac680918  internal/relay/storage_terminal_test.go

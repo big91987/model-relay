@@ -1,0 +1,42 @@
+SOURCE test-results/host-issue192-90iedc8b/optimized-seed-10000/runner.log
+SHA256 e55e400c710e06efa74828c86fa5b80e448d1478b01d603639bcc04326d3305e
+BYTES 1781
+NOTE: runner.log was still being appended when read (round 3 in progress); this hash is a snapshot, not the final fingerprint.
+
+SUSTAINED round=1 arm=direct warmup=30s window=60s
+SUSTAINED round=1 arm=direct requests=23460 success=23460 throughput=391.00 p50=51.21 p95=51.40 upstream_median=50.99
+SUSTAINED round=1 arm=gateway warmup=30s window=60s
+2026/12/05 19:37:02 storage_write_failed
+2026/12/05 19:37:02 storage_write_failed
+2026/12/05 19:37:02 storage_write_failed
+2026/12/05 19:37:02 storage_write_failed
+2026/12/05 19:37:02 storage_write_failed
+2026/12/05 19:37:02 storage_write_failed
+2026/12/05 19:37:02 storage_write_failed
+2026/12/05 19:37:02 storage_write_failed
+2026/12/05 19:37:02 storage_write_failed
+2026/12/05 19:37:02 storage_write_failed
+2026/12/05 19:37:02 storage_write_failed
+2026/12/05 19:37:02 storage_write_failed
+2026/12/05 19:37:03 storage_write_failed
+2026/12/05 19:37:03 storage_write_failed
+2026/12/05 19:37:03 storage_write_failed
+2026/12/05 19:37:03 storage_write_failed
+2026/12/05 19:37:03 storage_write_failed
+2026/12/05 19:37:03 storage_write_failed
+SUSTAINED round=1 arm=gateway requests=434047 success=5538 throughput=92.30 p50=1.51 p95=3.25 upstream_median=50.04
+SUSTAINED round=2 arm=direct warmup=30s window=60s
+SUSTAINED round=2 arm=direct requests=23460 success=23460 throughput=391.00 p50=51.20 p95=51.39 upstream_median=50.99
+SUSTAINED round=2 arm=gateway warmup=30s window=60s
+SUSTAINED round=2 arm=gateway requests=620097 success=0 throughput=0.00 p50=1.56 p95=3.18 upstream_median=0.00
+SUSTAINED round=3 arm=direct warmup=30s window=60s
+SUSTAINED round=3 arm=direct requests=23460 success=23460 throughput=391.00 p50=51.20 p95=51.39 upstream_median=50.98
+SUSTAINED round=3 arm=gateway warmup=30s window=60s
+
+DERIVED
+round1 direct: 23460/23460 success, 391.00 RPS, p50 51.21 ms, p95 51.40 ms, upstream median 50.99 ms
+round1 gateway: 434047 attempts, 5538 success = 1.2759% (< 99%), 92.30 RPS = 23.61% of direct 391.00 (< 70%)
+round1 gateway P95 3.25 ms is dominated by fast failures: it must NOT be used for AC-2.3; a naive delta would be -48.15 ms.
+round2 gateway: 620097 attempts, 0 success, 0.00 RPS, p50 1.56 ms, p95 3.18 ms, upstream median 0.00 ms
+storage_write_failed log lines: 18, all at 19:37:02-19:37:03 (18 lines)
+Baseline arm (same host, f9c1860) had 100%% success in all three gateway rounds; the direct arm here is also 100%%, so the failure is gateway storage-path specific.

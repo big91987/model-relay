@@ -1,0 +1,13 @@
+QA independent threshold recomputation from optimized-rounds.json/summary
+direct RPS [390.67, 391, 390.67] median 390.67
+gateway RPS [301.87, 321.7, 300.88] median 301.87
+median ratio 0.772696 >= 0.70: True
+round 1: ratio=0.772696 (>=0.70 True); p95 gateway=74.330 direct=51.397 delta=22.933ms (<=100 True); success 18112/18112
+round 2: ratio=0.823464 (>=0.70 True); p95 gateway=71.720 direct=51.402 delta=20.318ms (<=100 True); success 19302/19302
+round 3: ratio=0.770179 (>=0.70 True); p95 gateway=76.187 direct=51.403 delta=24.784ms (<=100 True); success 18053/18053
+round3 vs round1 ratio drop +0.002517 (<=0.10 drop True); p95 delta growth +1.851ms (<=50 True)
+failures [] accounting fields on gateway rounds [None, None, None]
+rows gateways before/after [(10000, 28751, 27322), (28751, 48692, 47263), (48692, 67384, 65955)]
+
+BASELINE (f9c1860 same fixture) gates: direct median 390.67 gateway median 45.9 ratio 0.1175 p95 delta median 461.69 degraded True
+BASELINE gateway RPS per round [66.22, 45.9, 36.97]

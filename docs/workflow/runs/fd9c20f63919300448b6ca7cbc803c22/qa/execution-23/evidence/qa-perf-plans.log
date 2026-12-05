@@ -1,0 +1,127 @@
+go run ./tests/latency-experiment -plans -seed=${SEED:-10000} -label=${LABEL:-optimized} ${EVIDENCE:+-evidence=$EVIDENCE}
+PLAN_DATABASE schema_indexes=true seeded_requests=10000 period=2026-12
+PLAN_INDEXES admissions_clock,admissions_key_held,admissions_key_minute,admissions_key_pending,admissions_key_period,admissions_tenant_held,admissions_tenant_minute,admissions_tenant_pending,admissions_tenant_period,bill_corrections_bill,legacy_pending_unresolved,requests_time
+
+== pre-fix SQL shapes ==
+
+-- old admission clock
+SELECT accepted FROM admissions ORDER BY julianday(accepted) DESC LIMIT 1
+PLAN SCAN admissions USING INDEX admissions_clock
+
+-- old tenant usage aggregate
+SELECT coalesce(sum(CASE WHEN period=? THEN 1 ELSE 0 END),0),coalesce(sum(CASE WHEN minute=? THEN 1 ELSE 0 END),0),coalesce(sum(CASE WHEN running=1 THEN 1 ELSE 0 END),0),coalesce(sum(tokens_reserved),0),coalesce(sum(fee_reserved),0),coalesce(sum(pending),0) FROM admissions WHERE tenant_id=?
+PLAN SEARCH admissions USING INDEX admissions_tenant_minute (tenant_id=?)
+
+-- old tenant known usage
+SELECT coalesce(sum(CASE WHEN a.minute=? THEN c.input_tokens+c.output_tokens ELSE 0 END),0),coalesce(sum(CASE WHEN c.period=? THEN c.fee ELSE 0 END),0) FROM charge_entries c JOIN admissions a ON a.request_id=c.request_id WHERE a.tenant_id=?
+PLAN SEARCH a USING INDEX admissions_tenant_minute (tenant_id=?)
+PLAN SEARCH c USING INDEX sqlite_autoindex_charge_entries_2 (request_id=?)
+
+-- old tenant legacy usage
+SELECT coalesce(sum(CASE WHEN l.period=? THEN 1 ELSE 0 END),0),coalesce(sum(CASE WHEN substr(r.time,1,16)=? THEN 1 ELSE 0 END),0) FROM legacy_pending l JOIN requests r ON r.id=l.request_id JOIN key_controls c ON c.key_id=r.key_id WHERE l.resolved=0 AND c.tenant_id=?
+PLAN SCAN c
+PLAN SCAN l USING COVERING INDEX legacy_pending_unresolved
+PLAN SEARCH r USING INDEX sqlite_autoindex_requests_1 (id=?)
+
+-- old tenant corrections
+SELECT coalesce(sum(c.amount),0) FROM bill_corrections c JOIN bills b ON b.id=c.bill_id WHERE b.tenant_id=? AND c.period=?
+PLAN SEARCH b USING INDEX sqlite_autoindex_bills_2 (tenant_id=?)
+PLAN SEARCH c USING INDEX bill_corrections_bill (bill_id=? AND period=?)
+
+-- old key usage aggregate
+SELECT coalesce(sum(CASE WHEN period=? THEN 1 ELSE 0 END),0),coalesce(sum(CASE WHEN minute=? THEN 1 ELSE 0 END),0),coalesce(sum(CASE WHEN running=1 THEN 1 ELSE 0 END),0),coalesce(sum(tokens_reserved),0),coalesce(sum(fee_reserved),0),coalesce(sum(pending),0) FROM admissions WHERE key_id=?
+PLAN SEARCH admissions USING INDEX admissions_key_minute (key_id=?)
+
+-- old pending legacy
+SELECT count(*) FROM legacy_pending l JOIN requests r ON r.id=l.request_id JOIN key_controls c ON c.key_id=r.key_id WHERE l.resolved=0 AND c.tenant_id=?
+PLAN SCAN c
+PLAN SCAN l USING COVERING INDEX legacy_pending_unresolved
+PLAN SEARCH r USING INDEX sqlite_autoindex_requests_1 (id=?)
+
+-- old pending unbounded
+SELECT count(*) FROM admissions a JOIN request_prices p ON p.request_id=a.request_id WHERE a.tenant_id=? AND a.pending>0 AND (p.max_input=0 OR p.max_output=0)
+PLAN SEARCH a USING INDEX admissions_tenant_pending (tenant_id=?)
+PLAN SEARCH p USING INDEX sqlite_autoindex_request_prices_1 (request_id=?)
+
+-- old request list page
+SELECT r.id,r.time,c.tenant_id,r.key_id,r.alias,r.state,r.error_code,r.duration_ms,r.prompt_tokens,r.completion_tokens,r.total_tokens,a.period,a.pending,a.fee_reserved,(SELECT coalesce(sum(e.cost),0) FROM charge_entries e WHERE e.request_id=r.id) AS cost_micro_usd,(SELECT coalesce(sum(e.fee),0) FROM charge_entries e WHERE e.request_id=r.id) AS fee_micro_usd,(SELECT count(*) FROM legacy_pending l WHERE l.request_id=r.id AND l.resolved=0) AS legacy_pending FROM requests r LEFT JOIN key_controls c ON c.key_id=r.key_id LEFT JOIN admissions a ON a.request_id=r.id WHERE c.tenant_id=? ORDER BY r.time DESC,r.id DESC LIMIT ? OFFSET ?
+PLAN SCAN r USING INDEX requests_time
+PLAN SCAN c
+PLAN SEARCH a USING INDEX sqlite_autoindex_admissions_1 (request_id=?) LEFT-JOIN
+PLAN CORRELATED SCALAR SUBQUERY 1
+PLAN SEARCH e USING INDEX sqlite_autoindex_charge_entries_2 (request_id=?)
+PLAN CORRELATED SCALAR SUBQUERY 2
+PLAN SEARCH e USING INDEX sqlite_autoindex_charge_entries_2 (request_id=?)
+PLAN CORRELATED SCALAR SUBQUERY 3
+PLAN SEARCH l USING INDEX sqlite_autoindex_legacy_pending_1 (request_id=?)
+
+== post-fix SQL shapes ==
+
+-- new admission clock
+SELECT accepted FROM admissions INDEXED BY admissions_clock ORDER BY julianday(accepted) DESC LIMIT 1
+PLAN SCAN admissions USING INDEX admissions_clock
+
+-- new tenant calls
+SELECT count(*) FROM admissions INDEXED BY admissions_tenant_period WHERE tenant_id=? AND period=?
+PLAN SEARCH admissions USING COVERING INDEX admissions_tenant_period (tenant_id=? AND period=?)
+
+-- new tenant rpm
+SELECT count(*) FROM admissions INDEXED BY admissions_tenant_minute WHERE tenant_id=? AND minute=?
+PLAN SEARCH admissions USING COVERING INDEX admissions_tenant_minute (tenant_id=? AND minute=?)
+
+-- new tenant held
+SELECT coalesce(sum(CASE WHEN running=1 THEN 1 ELSE 0 END),0),coalesce(sum(tokens_reserved),0),coalesce(sum(fee_reserved),0),coalesce(sum(pending),0) FROM admissions INDEXED BY admissions_tenant_held WHERE tenant_id=? AND (running=1 OR pending>0 OR tokens_reserved>0 OR fee_reserved>0)
+PLAN SEARCH admissions USING INDEX admissions_tenant_held (tenant_id=?)
+
+-- new tenant known usage
+SELECT coalesce(sum(c.input_tokens+c.output_tokens),0) FROM admissions a INDEXED BY admissions_tenant_minute CROSS JOIN charge_entries c ON c.request_id=a.request_id WHERE a.tenant_id=? AND a.minute=?
+PLAN SEARCH a USING INDEX admissions_tenant_minute (tenant_id=? AND minute=?)
+PLAN SEARCH c USING INDEX sqlite_autoindex_charge_entries_2 (request_id=?)
+
+-- new tenant period fee
+SELECT coalesce(sum(c.fee),0) FROM admissions a INDEXED BY admissions_tenant_period CROSS JOIN charge_entries c ON c.request_id=a.request_id WHERE a.tenant_id=? AND c.period=?
+PLAN SEARCH a USING INDEX admissions_tenant_period (tenant_id=?)
+PLAN SEARCH c USING INDEX sqlite_autoindex_charge_entries_2 (request_id=?)
+
+-- new tenant corrections
+SELECT coalesce(sum(c.amount),0) FROM bills b CROSS JOIN bill_corrections c INDEXED BY bill_corrections_bill ON c.bill_id=b.id WHERE b.tenant_id=? AND c.period=?
+PLAN SEARCH b USING INDEX sqlite_autoindex_bills_2 (tenant_id=?)
+PLAN SEARCH c USING INDEX bill_corrections_bill (bill_id=? AND period=?)
+
+-- new tenant legacy usage
+SELECT coalesce(sum(CASE WHEN l.period=? THEN 1 ELSE 0 END),0),coalesce(sum(CASE WHEN substr(r.time,1,16)=? THEN 1 ELSE 0 END),0) FROM legacy_pending l INDEXED BY legacy_pending_unresolved JOIN requests r ON r.id=l.request_id JOIN key_controls c ON c.key_id=r.key_id WHERE l.resolved=0 AND c.tenant_id=?
+PLAN SCAN c
+PLAN SCAN l USING COVERING INDEX legacy_pending_unresolved
+PLAN SEARCH r USING INDEX sqlite_autoindex_requests_1 (id=?)
+
+-- new key calls
+SELECT count(*) FROM admissions INDEXED BY admissions_key_period WHERE key_id=? AND period=?
+PLAN SEARCH admissions USING COVERING INDEX admissions_key_period (key_id=? AND period=?)
+
+-- new key held
+SELECT coalesce(sum(CASE WHEN running=1 THEN 1 ELSE 0 END),0),coalesce(sum(tokens_reserved),0),coalesce(sum(fee_reserved),0),coalesce(sum(pending),0) FROM admissions INDEXED BY admissions_key_held WHERE key_id=? AND (running=1 OR pending>0 OR tokens_reserved>0 OR fee_reserved>0)
+PLAN SEARCH admissions USING INDEX admissions_key_held (key_id=?)
+
+-- new pending legacy
+SELECT count(*) FROM legacy_pending l JOIN requests r ON r.id=l.request_id JOIN key_controls c ON c.key_id=r.key_id WHERE l.resolved=0 AND c.tenant_id=?
+PLAN SCAN c
+PLAN SCAN l USING COVERING INDEX legacy_pending_unresolved
+PLAN SEARCH r USING INDEX sqlite_autoindex_requests_1 (id=?)
+
+-- new pending unbounded
+SELECT count(*) FROM admissions a JOIN request_prices p ON p.request_id=a.request_id WHERE a.tenant_id=? AND a.pending>0 AND (p.max_input=0 OR p.max_output=0)
+PLAN SEARCH a USING INDEX admissions_tenant_pending (tenant_id=?)
+PLAN SEARCH p USING INDEX sqlite_autoindex_request_prices_1 (request_id=?)
+
+-- new request list page
+SELECT r.id,r.time,c.tenant_id,r.key_id,r.alias,r.state,r.error_code,r.duration_ms,r.prompt_tokens,r.completion_tokens,r.total_tokens,a.period,a.pending,a.fee_reserved,(SELECT coalesce(sum(e.cost),0) FROM charge_entries e WHERE e.request_id=r.id) AS cost_micro_usd,(SELECT coalesce(sum(e.fee),0) FROM charge_entries e WHERE e.request_id=r.id) AS fee_micro_usd,(SELECT count(*) FROM legacy_pending l WHERE l.request_id=r.id AND l.resolved=0) AS legacy_pending FROM requests r LEFT JOIN key_controls c ON c.key_id=r.key_id LEFT JOIN admissions a ON a.request_id=r.id WHERE c.tenant_id=? ORDER BY r.time DESC,r.id DESC LIMIT ? OFFSET ?
+PLAN SCAN r USING INDEX requests_time
+PLAN SCAN c
+PLAN SEARCH a USING INDEX sqlite_autoindex_admissions_1 (request_id=?) LEFT-JOIN
+PLAN CORRELATED SCALAR SUBQUERY 1
+PLAN SEARCH e USING INDEX sqlite_autoindex_charge_entries_2 (request_id=?)
+PLAN CORRELATED SCALAR SUBQUERY 2
+PLAN SEARCH e USING INDEX sqlite_autoindex_charge_entries_2 (request_id=?)
+PLAN CORRELATED SCALAR SUBQUERY 3
+PLAN SEARCH l USING INDEX sqlite_autoindex_legacy_pending_1 (request_id=?)
+PLANS_END evidence=docs/workflow/runs/fd9c20f63919300448b6ca7cbc803c22/qa/execution-23/evidence/plans-optimized.txt

@@ -136,6 +136,11 @@ func validateStorage(db *sql.DB, version int) error {
 			return err
 		}
 	}
+	if version >= performanceSchemaLevel {
+		if err := validatePerformanceIndexes(transaction); err != nil {
+			return err
+		}
+	}
 	if version >= 2 {
 		if err := routingExtension(transaction, false); err != nil {
 			return err
@@ -381,6 +386,20 @@ func upgradeToAt(location Location, output string, target int) (UpgradeResult, e
 			return UpgradeResult{}, fmt.Errorf("speech design schema migration failed; source retained: %w", err)
 		}
 		if _, err := transaction.Exec("UPDATE meta SET version=?", speechDesignSchemaLevel); err != nil {
+			return UpgradeResult{}, err
+		}
+	}
+	if target >= performanceSchemaLevel && from < performanceSchemaLevel {
+		// Schema 13 adds indexes only; the migration transaction already sits
+		// behind the pre-upgrade backup, so a failed CREATE INDEX rolls back and
+		// leaves the source and its backup intact (AC-5.1).
+		if err := applyPerformanceIndexes(transaction); err != nil {
+			return UpgradeResult{}, fmt.Errorf("performance index migration failed; source retained: %w", err)
+		}
+		if _, err := transaction.Exec("UPDATE meta SET version=?", performanceSchemaLevel); err != nil {
+			return UpgradeResult{}, err
+		}
+		if err := validatePerformanceIndexes(transaction); err != nil {
 			return UpgradeResult{}, err
 		}
 	}

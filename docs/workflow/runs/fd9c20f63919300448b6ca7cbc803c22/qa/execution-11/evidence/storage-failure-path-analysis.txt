@@ -1,0 +1,62 @@
+Candidate sustained-load storage failure: observed facts and code-path analysis
+Run fd9c20f63919300448b6ca7cbc803c22, QA execution 11. Source: host optimized runner.log (partial)
+plus static reading of the candidate worktree. This is a diagnosis aid, not a proven root cause.
+
+OBSERVED (runner.log, partial)
+- Round 1 direct: 23460/23460 success, 391.00 RPS, p95 51.40 ms (fixture healthy).
+- Round 1 gateway: 434047 attempts, 5538 success = 1.2759%, 92.30 RPS (23.61% of direct),
+  p50 1.51 ms, p95 3.25 ms, upstream median 50.04 ms for successful requests.
+- 18 `storage_write_failed` lines at 19:37:02-19:37:03, then no more storage log lines.
+- Round 2 gateway: 620097 attempts, 0 success, 0.00 RPS, p50 1.56 ms, p95 3.18 ms.
+- The CPU profile starts at 19:36:40 for gateway round 1. The harness warms up until 600 successes
+  or 30 s. So the 18 failures fall roughly in the early-to-middle part of the 60 s window; the
+  exact window bounds will be confirmed from the final optimized receipt.
+- Baseline arm on the same host (schema 12, f9c1860) had 100% success in all three gateway rounds.
+  Therefore the direct arm, fixture, upstream and client are not the failing layer.
+
+CODE PATH (candidate worktree; line numbers as reviewed)
+1. Every non-health request enters ServeHTTP -> server.advanceClock(writer)
+   (internal/relay/server.go:191, internal/relay/console_clock.go:13). That performs a
+   SELECT + UPDATE + COMMIT on console_clock for each request. On error it calls
+   server.storageFailure() and returns HTTP 503 `storage_unavailable` with an empty request id.
+2. server.storageFailure() (internal/relay/server.go:136-139) does two things:
+   `degraded.Store(true)` (sticky; nothing in the request path resets it) and `log.Print("storage_write_failed")`.
+   It does NOT receive or log the underlying SQLite error, so the current evidence cannot say whether
+   the first failure was SQLITE_BUSY, a context deadline, an I/O error or a closed connection.
+3. Once degraded is true, serveGeneration (internal/relay/proxy.go:150) returns
+   HTTP 503 `storage_unavailable` immediately, before Start/admission/upstream.
+   Public body shape (failure(), internal/relay/server.go:133-134):
+     {"error":{"message":"Request could not be completed: storage_unavailable",
+               "type":"relay_error","code":"storage_unavailable"},"request_id":"..."}
+   advanceClock failures use an empty request_id; serveGeneration failures use the generated id.
+   This is consistent with the reported raw samples: sustained 503 at ~1.5 ms, not a slow request.
+4. The sticky flag explains the shape of the round: a short burst of write failures at ~19:37:02
+   permanently disables the gateway, after which ~428k fast 503s dominate the 60 s window.
+   It also explains why only 18 storage lines exist: after the burst, advanceClock's write succeeds,
+   then serveGeneration short-circuits before any further write.
+5. Start/Finish use a 2 s context deadline (internal/relay/store.go:788-821 BeginTx with
+   context.WithTimeout(context.Background(), 2*time.Second)); advanceClock and admitWith Begin()
+   without a context. A queue longer than 2 s on the single SQLite connection would surface first as
+   `context deadline exceeded` in Start/Finish and then set the sticky degraded flag. This is a
+   hypothesis, not established by the current log.
+6. Write amplification changed in this candidate: schema 13 adds nine indexes on the hot `admissions`
+   table (admissions_clock expression index, tenant/key period+minute, tenant/key held and pending
+   partial indexes) plus requests_time, legacy_pending_unresolved and bill_corrections_bill
+   (internal/relay/performance_schema.go). The DB is one connection with
+   `_busy_timeout=2000&_synchronous=FULL` and WAL (internal/relay/store.go:155-160). The candidate
+   removes read scans but increases writes per admission/Start/Finish; the baseline schema 12 has none
+   of these indexes. The CPU top for the candidate's first 30 s gateway window shows heavy
+   runtime.cgocall (38.5%), database/sql Row.Scan (17.8%), Tx.Commit (13.6%) and sqlite3 exec paths.
+   Whether index maintenance pushed the single-writer queue past the 2 s deadline must be measured,
+   not assumed.
+
+WHAT IS STILL MISSING FOR ROOT CAUSE
+- The SQLite error code/extended code and message for the first failure (BUSY, CONTEXT, IOERR, etc.).
+- The operation that failed first: advanceClock (entry), Start (INSERT), admitWith transaction,
+  Finish (UPDATE + settleAdmission) or another write.
+- Queue/hold time and whether a 2 s context deadline fired.
+- The per-request public status/code/request_id at the failure boundary (raw JSONL on the host).
+- Whether a single transient failure is intended to permanently degrade the process (sticky flag).
+
+This note must not be read as proof that indexes are the root cause. It records the only write path
+that can produce the observed 503, the missing error capture, and the measurements development needs.

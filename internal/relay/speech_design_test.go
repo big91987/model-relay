@@ -1029,7 +1029,7 @@ func assertSpeechDesignSensitiveAbsent(t *testing.T, surface, body, prompt, prev
 func TestSpeechDesignSchemaInstalledAtCurrentLevel(t *testing.T) {
 	fixture := newSpeechFixture(t)
 	var version int
-	if err := fixture.server.Store.DB.QueryRow("SELECT version FROM meta").Scan(&version); err != nil || version != speechDesignSchemaLevel {
+	if err := fixture.server.Store.DB.QueryRow("SELECT version FROM meta").Scan(&version); err != nil || version != currentSchema {
 		t.Fatalf("schema version: %d %v", version, err)
 	}
 	for _, table := range []string{"speech_design_profiles", "speech_design_candidates", "speech_designs", "speech_design_selections"} {

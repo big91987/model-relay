@@ -1,0 +1,40 @@
+QA execution-25 referenced originals (read-only; NOT copied into task documents)
+format: sha256  bytes  path
+
+candidate host six-arm receipt (test-results/host-issue192-teobillz):
+  0d8a7292533431f998137c7b7acb59f3660540eeb628bf47224b19183ee99953  91629  test-results/host-issue192-teobillz/snapshot.json
+  92f6b7e51123e3ad7aea4410d27aa135bdfbd1680996d03e062cdf3f35809059  822  test-results/host-issue192-teobillz/raw-samples-sha256.json
+  679787367a33942e88aff57cd295d076cfa1ab6d63d45cb2fdde9b26ca2a279d  1733  test-results/host-issue192-teobillz/optimized-seed-10000/receipt.json
+  a253aca8b18fccde81eef2105af3114d4a934d963d7d4cef428c89edb1353c56  4665  test-results/host-issue192-teobillz/optimized-seed-10000/optimized-rounds.json
+  b9f7f0c7adb66ec3d79d529350e15d07709c7caac732cee7185bb25925d076f1  6202  test-results/host-issue192-teobillz/optimized-seed-10000/optimized-sustained-summary.json
+  8e5635be4cedbeaea91cce65c0a9015e3890acb3f542616867b8cd1da9825637  1542  test-results/host-issue192-teobillz/optimized-seed-10000/optimized-phase-profile.txt
+  e6b1b16334919b85d2633fa9f51d4285bc7e8e568f6c4db4cea1ebbab06e5213  6909  test-results/host-issue192-teobillz/optimized-seed-10000/optimized-gateway-cpu-top.txt
+  5dd4fdf96d4c2581c38e9fa5bd1d4b4885f2e43d7d34af707638786c3207bd26  8710  test-results/host-issue192-teobillz/optimized-seed-10000/plans-optimized-sustained.txt
+  d13899b853df337084750e98b236c295dc3bf0ed6313dc99066acd48042a44d5  3876  test-results/host-issue192-teobillz/optimized-seed-10000/runner.log
+
+pre-change baseline receipt (test-results/host-issue192-90iedc8b):
+  2123637cb07114d1e27652fe7877e2d1a34054db149809b0e4b8b2688a0e1d43  90831  test-results/host-issue192-90iedc8b/snapshot.json
+  c6eea3e87363883d146b5f6bb6537261ede62d5126f96acdf5ed38a389be668c  1727  test-results/host-issue192-90iedc8b/baseline-seed-10000/receipt.json
+  c89bef921fdbe1f09944e2a88ee1952615d0ed7bea43cf046a0d1614d0821697  4682  test-results/host-issue192-90iedc8b/baseline-seed-10000/baseline-rounds.json
+  57a82c88b3b376122e131720d584614d233e737e4352dfc3beb6605e0e3a081e  6702  test-results/host-issue192-90iedc8b/baseline-seed-10000/baseline-sustained-summary.json
+  1741b8144f91b9f06b7175b49ca5ed3c0af30e6b79df59f90bc65bb5c9f175b2  1286  test-results/host-issue192-90iedc8b/baseline-seed-10000/baseline-phase-profile.txt
+  060b0909aeb349519940a8469d0d24b38f1a41d58e0bc58d7af464962b0ef03c  6590  test-results/host-issue192-90iedc8b/baseline-seed-10000/baseline-gateway-cpu-top.txt
+  6d7206d433c969598a2bc45e2236641df588fe12299d02a391235770227b5f6a  1442  test-results/host-issue192-90iedc8b/baseline-seed-10000/runner.log
+
+fixed regression receipt (tests execution 21):
+  24c130dbb3525c5f087b786de11b44c4d73674f28ff82102a4096f664a5ae56c  18360  test-results/verification/20261205T134109Z-811493136/state.json
+  c3c4c78b5b8a37723f68e66d7df8827bf6a47fdd9a7eb59261c33c4ad331b397  1219068  test-results/verification/20261205T134109Z-811493136/verify.log
+
+architecture review receipts (code_review execution 22):
+  65f86de70cb3a410e5713ac3c3f5c4a696806386e1904d57ed30f134177be9e7  686  harness-output/review.json
+  de70344e2ff6ae0611120a51701330f8bee133eac5a63f4927ba6f18359bf25e  3393  harness-output/architecture-disposition.json
+
+per-request raw samples (JSONL, referenced only; hashes recorded in raw-samples-sha256.json):
+  5c2e7a2e8f17681933a54ff21ecbcf725b57f4a581f81960d137f04ef5fa02d2  4571052  test-results/host-issue192-teobillz/raw-samples/round-1-direct.jsonl
+  10484855f595c17d0521c770e117a05426c1735baa561bb2c37a83cd4e1f2574  3740423  test-results/host-issue192-teobillz/raw-samples/round-1-gateway.jsonl
+  d049d7a96900454aa2d87be5c0cc0db3f7ba8277412253fa8ef1383b37f7537d  4574829  test-results/host-issue192-teobillz/raw-samples/round-2-direct.jsonl
+  3f0b3843848af417c60b6f748256bf54ab4548ec032902bace555eed84aff0f9  3985761  test-results/host-issue192-teobillz/raw-samples/round-2-gateway.jsonl
+  d5d737b04fc6023d10ad245926614a8a62dc403d91c9f8126b99b9ef4ade27c0  4570896  test-results/host-issue192-teobillz/raw-samples/round-3-direct.jsonl
+  e4dd224c48cb407114f87ad252891dc2b438928b6adb6eca0a804e5512224c95  3727947  test-results/host-issue192-teobillz/raw-samples/round-3-gateway.jsonl
+
+These files remain at their original paths; this task directory stores no copy.

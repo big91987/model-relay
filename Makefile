@@ -4,7 +4,7 @@ export GOCACHE := $(CURDIR)/.cache/go-build
 export CGO_ENABLED := 1
 export GOTOOLCHAIN := local
 
-.PHONY: verify verify-gates verify-quick verify-quick-gates verify-change verify-change-selftest format-check lint vet test quick-go-test build browser browser-quick browser-recheck-gate frontend-test verification-deps health-history console-deps console-build console-test
+.PHONY: verify verify-gates verify-quick verify-quick-gates verify-change verify-change-selftest format-check lint vet test quick-go-test build browser browser-quick browser-recheck-gate frontend-test verification-deps health-history console-deps console-build console-test perf-sustained perf-plans
 
 verify:
 	go run ./tests/verify
@@ -17,6 +17,18 @@ verify-change:
 
 verify-change-selftest:
 	VERIFY_CHANGE_E2E=1 go test -count=1 -timeout 25m ./tests/verify -run '^TestChangeEndToEnd'
+
+# Sustained load evidence (Issue #192). These targets are evidence runs, not
+# part of the default verify/verify-quick composition. Leave EXPECT unset for
+# the candidate; set EXPECT=degraded for the pre-fix baseline tree.
+perf-sustained:
+	go run ./tests/latency-experiment -sustained -seed=$${SEED:-10000} -label=$${LABEL:-optimized} $${EXPECT:+-expect=$$EXPECT} $${EVIDENCE:+-evidence=$$EVIDENCE}
+
+perf-plans:
+	go run ./tests/latency-experiment -plans -seed=$${SEED:-10000} -label=$${LABEL:-optimized} $${EVIDENCE:+-evidence=$$EVIDENCE}
+
+perf-sql:
+	go run ./tests/latency-experiment -sqlprofile -seed=$${SEED:-10000} -label=$${LABEL:-optimized} $${EVIDENCE:+-evidence=$$EVIDENCE}
 
 verify-gates:
 	$(MAKE) architecture-check

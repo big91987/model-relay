@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"errors"
+	"flag"
 	"fmt"
 	"io"
 	"math"
@@ -363,6 +364,40 @@ func run() (err error) {
 	return nil
 }
 func main() {
+	sustained := flag.Bool("sustained", false, "run the AC-2 sustained load experiment instead of the default latency experiment")
+	plans := flag.Bool("plans", false, "print and retain EXPLAIN QUERY PLAN evidence on a standalone seeded database")
+	sqlProfile := flag.Bool("sqlprofile", false, "retain hot-path SQL timings on a standalone seeded database")
+	seed := flag.Int("seed", 10000, "synthetic history rows for the sustained/plan evaluation database")
+	rounds := flag.Int("rounds", 3, "paired direct/gateway rounds")
+	concurrency := flag.Int("concurrency", 20, "concurrent clients per arm")
+	roundSeconds := flag.Int("round-seconds", 60, "measurement window per round")
+	warmupSeconds := flag.Int("warmup-seconds", 30, "warmup before each round")
+	expect := flag.String("expect", "pass", "sustained expectation: pass or degraded (baseline)")
+	label := flag.String("label", "", "evidence label, for example baseline or optimized")
+	evidence := flag.String("evidence", "", "directory for retained summaries and plans")
+	cpuProfile := flag.Bool("cpuprofile", true, "sample 30s of the first gateway round")
+	flag.Parse()
+	if *sqlProfile {
+		if err := runSQLProfile(sustainedOptions{Seed: *seed, Label: *label, Evidence: *evidence}); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
+	if *plans {
+		if err := runPlanEvidence(sustainedOptions{Seed: *seed, Label: *label, Evidence: *evidence}); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
+	if *sustained {
+		if err := runSustained(sustainedOptions{Seed: *seed, Rounds: *rounds, Concurrency: *concurrency, RoundSeconds: *roundSeconds, WarmupSeconds: *warmupSeconds, Expect: *expect, Label: *label, Evidence: *evidence, CPUProfile: *cpuProfile}); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
 	if err := run(); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)

@@ -358,3 +358,165 @@ func requestIDQueryScenario(test *testing.T, actual bool) {
 		}
 	}
 }
+
+// TestConsoleRequestIDQueryAtScale re-proves the exact Request ID contract on
+// an install whose request history is at the ten-thousand-row size the growth
+// issue describes. The rows are synthetic evaluation data written straight into
+// the isolated fixture database; every assertion still runs through the formal
+// management API (in-process and real HTTP), not a direct table read.
+func TestConsoleRequestIDQueryAtScale(test *testing.T) {
+	test.Parallel()
+	for _, mode := range []struct {
+		name   string
+		actual bool
+	}{{"inprocess", false}, {"actual_http", true}} {
+		test.Run(mode.name, func(test *testing.T) {
+			requestIDScaleScenario(test, mode.actual)
+		})
+	}
+}
+
+func requestIDScaleScenario(test *testing.T, actual bool) {
+	fixture := governedInstallationWithHandler(test, actual, controlledRequestUpstream)
+	admin := &fixture.admin
+	scope := "tenant=" + fixture.tenant
+	const neighborRequests = 4000
+	const ownRequests = 6000
+	status, neighbor := admin.call("POST", "tenants", map[string]any{"name": "Scale neighbor tenant"}, "")
+	if status != 201 {
+		test.Fatal("scale neighbor tenant", status)
+	}
+	neighborTenant := neighbor["id"].(string)
+	if status, _ = admin.call("PUT", "models/governed/tenant-grants", map[string]any{"tenants": []string{fixture.tenant, neighborTenant}}, ""); status != 200 {
+		test.Fatal("scale neighbor grant", status)
+	}
+	status, neighborKey := admin.call("POST", "tenants/"+neighborTenant+"/keys", KeyInput{Name: "scale neighbor", Application: "scale-isolation", Enabled: true, Models: []string{"governed"}}, "scale-neighbor-key")
+	if status != 201 {
+		test.Fatal("scale neighbor key", status)
+	}
+	neighborKeyID := neighborKey["id"].(string)
+	base := time.Unix(0, fixture.clock.Load()).Add(-time.Duration(ownRequests+neighborRequests) * time.Second)
+	transaction, err := fixture.store.DB.Begin()
+	if err != nil {
+		test.Fatal("scale seed transaction", err)
+	}
+	defer transaction.Rollback()
+	request, err := transaction.Prepare("INSERT INTO requests(id,time,key_id,alias,model,stream,state,error_code,evidence_version,config_revision,model_revision,attempts_complete) VALUES(?,?,?,?,?,0,?, '',1,1,1,1)")
+	if err != nil {
+		test.Fatal("scale request prepare", err)
+	}
+	defer request.Close()
+	admission, err := transaction.Prepare("INSERT INTO admissions(request_id,tenant_id,key_id,period,minute,accepted,running,tokens_reserved,fee_reserved,pending,revision) VALUES(?,?,?,?,?,?,0,0,0,0,1)")
+	if err != nil {
+		test.Fatal("scale admission prepare", err)
+	}
+	defer admission.Close()
+	price, err := transaction.Prepare("INSERT INTO request_prices(request_id,upstream_id,price_id,cost_input,cost_output,tenant_input,tenant_output,max_input,max_output) VALUES(?,1,'scale-price',1000000,1000000,2000000,2000000,100,100)")
+	if err != nil {
+		test.Fatal("scale price prepare", err)
+	}
+	defer price.Close()
+	charge, err := transaction.Prepare("INSERT INTO charge_entries(id,request_id,ordinal,revision,period,input_tokens,output_tokens,cost,fee,reason,evidence,characters) VALUES(?,?,1,0,?,3,4,7,14,'controlled','controlled synthetic scale history',0)")
+	if err != nil {
+		test.Fatal("scale charge prepare", err)
+	}
+	defer charge.Close()
+	firstOwn, firstNeighbor := "", ""
+	total := ownRequests + neighborRequests
+	for index := 0; index < total; index++ {
+		tenantID, keyID, prefix := fixture.tenant, fixture.keyID, "scale-own"
+		if index%5 < 2 {
+			tenantID, keyID, prefix = neighborTenant, neighborKeyID, "scale-neighbor"
+		}
+		id := fmt.Sprintf("%s-%06d", prefix, index)
+		if firstOwn == "" && prefix == "scale-own" {
+			firstOwn = id
+		}
+		if firstNeighbor == "" && prefix == "scale-neighbor" {
+			firstNeighbor = id
+		}
+		at := base.Add(time.Duration(index) * time.Second)
+		stamp := at.Format(time.RFC3339Nano)
+		period, minute := at.Format("2006-01"), at.Format("2006-01-02T15:04")
+		state := "success"
+		if index%13 == 0 {
+			state = "upstream_failed"
+		}
+		if _, err := request.Exec(id, stamp, keyID, "governed", "governed", state); err != nil {
+			test.Fatalf("scale request seed: %v", err)
+		}
+		if _, err := admission.Exec(id, tenantID, keyID, period, minute, stamp); err != nil {
+			test.Fatalf("scale admission seed: %v", err)
+		}
+		if _, err := price.Exec(id); err != nil {
+			test.Fatalf("scale price seed: %v", err)
+		}
+		if state == "success" {
+			if _, err := charge.Exec("scale-charge-"+id, id, period); err != nil {
+				test.Fatalf("scale charge seed: %v", err)
+			}
+		}
+	}
+	if err := transaction.Commit(); err != nil {
+		test.Fatal("scale seed commit", err)
+	}
+	list := func(query string) (int, map[string]any) {
+		return admin.call("GET", "workspace/requests?"+query, nil, "")
+	}
+	status, records := list(scope + "&request_id=" + firstOwn)
+	if status != 200 || records["total"] != float64(1) || len(records["items"].([]any)) != 1 || records["items"].([]any)[0].(map[string]any)["id"] != firstOwn {
+		test.Fatal("scale exact full ID", status, records["total"])
+	}
+	status, detail := admin.call("GET", "workspace/requests/"+firstOwn+"?"+scope, nil, "")
+	if status != 200 || detail["id"] != firstOwn || detail["state"] != "success" {
+		test.Fatal("scale exact detail", status)
+	}
+	status, records = list(scope + "&request_id=" + firstOwn[:12])
+	if status != 200 || records["total"] != float64(0) {
+		test.Fatal("scale prefix must not fuzz-match", status, records["total"])
+	}
+	status, records = list(scope + "&request_id=" + firstOwn[4:16])
+	if status != 200 || records["total"] != float64(0) {
+		test.Fatal("scale substring must not fuzz-match", status, records["total"])
+	}
+	status, records = list(scope + "&request_id=" + url.QueryEscape("  "+firstOwn+"  "))
+	if status != 200 || records["total"] != float64(1) {
+		test.Fatal("scale padded full ID", status, records["total"])
+	}
+	status, records = list(scope + "&request_id=" + url.QueryEscape(" unknown-scale-id "))
+	if status != 200 || records["total"] != float64(0) {
+		test.Fatal("scale padded unknown ID", status, records["total"])
+	}
+	status, records = list(scope + "&request_id=" + firstNeighbor)
+	if status != 200 || records["total"] != float64(0) {
+		test.Fatal("scale cross-tenant list miss", status, records["total"])
+	}
+	if status, _ = admin.call("GET", "workspace/requests/"+firstNeighbor+"?"+scope, nil, ""); status != 404 {
+		test.Fatal("scale cross-tenant detail miss", status)
+	}
+	// The tenant's own administrator sees the same one record only inside their
+	// tenant scope and nothing from the neighbor.
+	tenantAdmin, _ := requestQueryMember(test, fixture, admin, "administrator", "scale")
+	status, records = tenantAdmin.call("GET", "workspace/requests?"+scope+"&request_id="+firstOwn, nil, "")
+	if status != 200 || records["total"] != float64(1) {
+		test.Fatal("scale scoped own list", status, records["total"])
+	}
+	status, records = tenantAdmin.call("GET", "workspace/requests?"+scope+"&request_id="+firstNeighbor, nil, "")
+	if status != 200 || records["total"] != float64(0) {
+		test.Fatal("scale scoped foreign list", status, records["total"])
+	}
+	for _, window := range []struct {
+		query string
+		total float64
+	}{
+		{"&request_id=" + firstOwn + "&state=success", 1},
+		{"&request_id=" + firstOwn + "&state=upstream_failed", 0},
+		{"&request_id=" + firstOwn + "&model=governed", 1},
+		{"&request_id=" + firstOwn + "&model=unrelated-scale-alias", 0},
+	} {
+		status, records = list(scope + window.query)
+		if status != 200 || records["total"] != window.total {
+			test.Fatal("scale AND filters", window.query, status, records["total"])
+		}
+	}
+}

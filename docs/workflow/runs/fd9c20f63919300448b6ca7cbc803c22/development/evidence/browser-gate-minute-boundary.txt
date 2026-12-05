@@ -1,0 +1,104 @@
+# 浏览器门禁失败定位：轮换后的 limits 快照跨分钟边界（Issue #192，执行 8）
+
+## 1. 失败回执（自动化回归节点，执行 7）
+
+- 命令：`make verify-change`（组 `full-quick` → `make verify-quick-gates` → `make frontend-test browser-quick`）
+- 阶段：`console-real-go-ui`，子阶段 `fault-rotation-recover-1280`
+- 断言：`tests/browser/console-faults.mjs` 中轮换恢复后
+  `assert.deepEqual(read(keys/<id>/limits), 轮换前同一接口的快照)`
+- 实际/期望差异（脱敏）：
+
+```
+Expected values to be strictly deep-equal:
++ actual - expected
+... Skipped lines ...
+  {
+    budget_remaining_micro_usd: null,
+    currency: 'USD',
+    limits: {
+      budget_micro_usd: null,
+...
+      reserved_micro_usd: '0',
++     rpm: 0,
++     tpm: 0
+-     rpm: 5,
+-     tpm: 21
+    }
+  }
+```
+
+- 时间：`BROWSER_PHASE name=console state=start utc=2026-12-05T10:37:52.2323Z`；
+  错误在 `utc=2026-12-05T10:38:00.620412Z` 抛出（阶段耗时 8387 ms）。
+- 页面错误 `page_error_count=0`，受控上游与网关调用状态均为 200；只有上述两个字段不同，
+  期间范围的 `usage.calls`、`fee_micro_usd`、`reserved_micro_usd`、`pending` 与 `limits`
+  全部一致。
+
+## 2. 定位
+
+`GET /admin/api/tenants/<id>/keys/<kid>/limits` 的 `usage.rpm`/`usage.tpm` 是
+**当前自然分钟**口径：`manageLimits` 用 `now.Format("2006-01-02T15:04")` 作为 minute 传入
+`usageFor`（`internal/relay/console_api.go`），`readUsage` 只统计该 minute 的行。
+`usage.calls`/`fee`/`reserved`/`pending` 是期间口径。
+
+轮换前读数与恢复后读数相隔数秒（打开编辑器、双击提交、两次安全读回、恢复、截图）。当这一
+窗口跨过 UTC 分钟边界时：
+
+- `rpm`（当前分钟调用数）与 `tpm`（当前分钟 token 数）归零；
+- 期间口径字段与 `limits` 不变。
+
+失败发生在 `10:38:00.620Z`，即分钟边界后 0.6 s；且只有这两个分钟计数变化，与上述机制完全
+一致。该断言自基线 `f9c1860`（更早为 `100f889`）即存在且本分支未改；
+`git show f9c1860:tests/browser/console-faults.mjs` 与当前实现的比较语句相同。
+
+结论：**产品行为正确，非本轮性能改动引入的回归**；是浏览器旅程断言本身在自然分钟边界上的
+时序缺陷（约每 60 s 有一个窗口，轮换段落耗时数秒）。
+
+## 2.1 受控复现（产品读取模型，非浏览器）
+
+`internal/relay/accounting_usage_test.go` 新增 `TestUsageMinuteWindowBoundary`：同一隔离库
+在 `00:00` 分钟写入 2 条准入、`00:01` 分钟写入 1 条（各 3+4 token、10 micro-USD），直接调用
+管理端同一读取模型 `usageFor`：
+
+| 读取 minute | calls | rpm | tpm | fee |
+|---|---|---|---|---|
+| 2026-12-01T00:00 | 3 | 2 | 14 | 30 |
+| 2026-12-01T00:01 | 3 | 1 | 7 | 30 |
+| 2026-12-01T00:02（无准入） | 3 | 0 | 0 | 30 |
+
+它把正常窗口切换（分钟计数严格等于该窗口自身、空窗口为 0、期间口径不变）与错账（同分钟漂移、
+把旧窗口计数带入新窗口）区分开；用例通过。
+
+## 3. 修复（仅测试助手，不改产品）
+
+`tests/browser/console-faults.mjs`：
+
+- **分钟归属**：`limitsSnapshot` 在每次读取前后各取一次 UTC 分钟，只有起止同分钟才认为快照
+  属于该窗口；跨边界的读取不能归窗，重试（最多 4 次），绝不把边界读错标到旧窗口。
+- 新增导出断言 `assertRotationLimitsUnchanged(before, after)`：
+  - 同一分钟内：仍为原有整包 `deepEqual`（逐字段最严格）；
+  - 跨分钟：除 `usage.rpm`/`usage.tpm` 外的整包必须完全一致（`limits`、期间用量、预算、
+    平台上限等）；**新窗口的 rpm/tpm 必须精确为 0**——轮换/恢复段落没有任何网关调用，
+    因此 5→1 这类看似“下降”的残留就是新发生计量，必须拒绝，不能用 `after<=before` 放过；
+  - 返回比较回执，跨分钟时写入 `facts.observations`（`phase=rotation-minute-boundary`）。
+- 轮换段落额外断言受控上游 dispatch 计数在恢复前后不变，佐证该段落未发生任何上游请求。
+- 其余预算、日志（`workspace/requests/<id>` 整包）与保留费用断言保持原样。
+
+`tests/browser/console-faults.test.mjs`（新增，进入既有 `node --test tests/browser/*.test.mjs`
+自动发现）：5 个用例覆盖同分钟整包相等、同分钟漂移拒绝、跨分钟仅 rpm/tpm 归零放行、
+跨分钟期间/限额/期间漂移拒绝，以及跨分钟 5→1、0→1、5→6 均拒绝。
+
+## 4. 修复后本地复验（项目浏览器工具，真实 Go 服务）
+
+| 范围 | 结果 | 阶段时间 |
+|---|---|---|
+| 首版（分钟整包比较）：`-quick -console-width=1280` | 通过（console-faults 4 个 case、real-go-ui 全旅程） | start 10:43:03.512Z / end 10:45:00.423Z，116907 ms |
+| 首版：`-quick`（1280、1440、390） | 三个宽度全部通过 | start 10:45:02.987Z / end 10:50:33.505Z，330509 ms |
+| 加强版（分钟归属+零计量）：`-quick -console-width=1280` | 通过（含 dispatch 不变断言） | start 10:54:33.470Z / end 10:56:27.690Z，114217 ms |
+| 加强版：`-quick`（1280、1440、390） | 三个宽度全部通过（最终交付文件） | start 10:57:00.949Z / end 11:02:21.325Z，320368 ms |
+| `go test ./internal/relay -run '^(TestUsageMinuteWindowBoundary|TestAdmissionUsageMatchesFullAggregates|TestAdmissionUsageNeeds|TestPerformanceQueryPlans)$'` | 通过 | — |
+| `node --test tests/browser/*.test.mjs` | 86 通过，0 失败 | 231 ms |
+
+跨分钟分支由单测与受控 Go 复现覆盖；浏览器实跑自然落在同一分钟窗口内时走整包相等分支，
+未人为等待一分钟去制造边界（那会让每次门禁多等最多 60 s）。所有运行均使用受控 loopback
+上游（`controlled_http_not_supplier`），不是真实供应商证据；未做产品代码改动，性能/账务证据
+仍以 `implementation.md` 与本次交接为准。

@@ -1,0 +1,19 @@
+Independent QA SQL stage timing comparison (same machine, seed=10000, 100 executions/statement, ANALYZE).
+baseline = f9c1860 unpacked tree + same fixture hashes (indexes=false); optimized = candidate worktree (indexes=true).
+Source files: sql-profile-qa-baseline.txt / sql-profile-qa-optimized.txt in this directory.
+
+candidate new shape           baseline p50/p95 ms candidate p50/p95 ms
+admission clock                     1.426 / 1.612        0.004 / 0.005
+tenant calls                        0.848 / 1.019        0.112 / 0.172
+tenant known usage                  2.402 / 2.816        0.013 / 0.016
+tenant period fee                             n/a        2.600 / 3.252
+pending unbounded                   0.329 / 0.386        0.007 / 0.009
+request list page                   8.930 / 9.505        0.098 / 0.140
+key held                            0.848 / 1.014        0.009 / 0.012
+tenant rpm                          0.848 / 1.019        0.005 / 0.005
+
+Note: on the optimized database the pre-fix aggregate text also benefits from the new owner indexes.
+The before column is from the schema-12 baseline tree; the after column is the candidate new shape.
+These are SQL statement timings only, NOT the AC-2 end-to-end throughput/P95 measurement.
+Declared residual: the owner-scoped period fee aggregate still grows with the owner period rows
+(candidate p50 2.600 ms at 10k rows).
