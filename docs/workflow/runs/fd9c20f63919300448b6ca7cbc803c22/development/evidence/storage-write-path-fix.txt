@@ -1,0 +1,79 @@
+Issue #192 复评 P1：候选网关持续负载 `storage_write_failed` → 粘性 503 的定位与修复证据
+Run fd9c20f63919300448b6ca7cbc803c22；节点 development；执行 12；日期 2026-12-05
+输入：宿主原回执 test-results/host-issue192-90iedc8b/{baseline,optimized}-seed-10000/、用户补充说明、
+qa/execution-11/acceptance-addendum-2.md §7。本文件是研发侧测量与受控复现，不是宿主 AC-2 判定。
+
+0. 宿主回执事实（本节点直接读取工作区内原文件）
+   optimized/receipt.json：exit_code 2、elapsed 454.193 s、start 11:35:19.704Z、end 11:42:53.931Z。
+   optimized/rounds.json：
+     round1 gateway started 11:36:40.116Z（含 30 s 预热；预热到 600 成功即结束，约 11:36:41.6 进入
+       60 s 窗口）→ finished 11:37:41.855Z；窗口内 5538/434047 成功、92.30 RPS、p50 1.514 ms；
+       rows requests/admissions/charge_entries 10000→16175、8571→14728；
+       accounting_issues=["finished admissions still running: 12","unfinished request states: 18"]。
+     round2/3 gateway = 0/620097、0/621646，rows 三轮不再增长；direct 三轮 100%、391 RPS。
+   失败前成功吞吐 ≈ 5538 / 20.4 s ≈ 271 RPS（70% 门槛为 273.5），p95 由失败 503 主导，不可用于 AC-2.3。
+   宿主 raw 逐请求 JSONL 未随回执进工作区（只有 runner.log/rounds/summary/phase/CPU/receipt），
+   因此 11:37:00.932865Z 是 started_utc 还是 finished_utc 无法在本节点逐样本确认；两者都与
+   “终态写 2 s 超时 → 粘性 degraded”一致。复制命令（宿主，可选）：
+     cp -R test-results/latency-sustained/20261205T113519Z-optimized-raw <证据目录>/
+
+1. 失败形状与首次底层写（受控复现，无端口）
+   TestTerminalWriteWaitRetriesAndSettles：在“准入已提交、上游响应刚返回”的 seam 占用唯一 SQLite
+   连接 2.6 s（递归 CTE + 上下文中断；模拟 checkpoint/fsync 停顿），命中 finishAttempt/Finish。
+   修前原语义（无重试 + 有机粘性 degraded）实测：
+     首次调用 2.602 s、HTTP 503、
+     {"error":{"code":"storage_unavailable","message":"Request could not be completed: storage_unavailable","type":"relay_error"},"request_id":"…"}；
+     数据库 state="started"、admission running=1、charge_entries=0、degraded=true；
+     其后第 2/3/4 次调用 100.5/46.6/40.4 µs、均 503 code="storage_unavailable"，requests 行数不再增加。
+   与宿主 round1 末 18 个未完成请求 / 12 个 running admission、round2/3 0 成功、行数不增长、
+   P50≈1.5 ms 完全同形。首个底层错误 = `context deadline exceeded`（操作 finish_attempt/start）。
+   本轮修复后同一调用 200 成功、请求 success、running=0、恰好 1 条 charge、degraded=false，
+   下一调用仍 200；受控时钟跨 12:59→13:00 时 minute 归属不变（分钟边界不是失败原因）。
+   → 保留“连续 503 + degraded 锁存 + 行停止增长”的保护；修复只是让已回滚的等待重试，而不是放宽它。
+
+2. 时钟/凭据合同（本轮重点，未删除任何写事务）
+   合同：观测到过期、撤销或限额窗口切换后，进程重启或宿主 UTC 回拨不得把已失效状态恢复有效。
+   - 本轮**未做按秒合并**：`advanceClock` 仍在请求入口、准入事务、路由选择各调用一次，每次都把
+     `store.wallTime()` 的**精确纳秒值**（单调、不回拨）写进 `console_clock`；没有截断到整秒、
+     没有向未来取整、没有改变 UTC 分钟/期间归属。
+   - 实测每成功请求仍是 **10.0 个同步提交**，其中 **3 个是 console_clock**（commit hook 直接计数），
+     与修复前候选相同；没有删除任何写事务，因此不涉及“删除写事务的持久化证据”。
+   - 新增亚秒合同用例（均先证可捕捉按秒合并）：
+     * `TestClockPersistsExactSubSecondHighWater`：同一 UTC 秒内 .100→.900 两次观测，持久行必须是
+       .900；关闭重开且宿主墙钟回拨到 .100 后，`now()` 仍为 .900，回拨不得降低持久下界。
+       临时加回“同秒不写”判据 → FAIL（durable clock is .1, want .9）。
+     * `TestConsoleClockRecoverySubSecondInProcess`：把原时钟恢复场景的截止时间偏移 +400 ms，
+       使 “deadline-1ns” 与 “deadline” 落在同一秒；重启子进程仍要求 `store.now()` 精确等于 deadline，
+       过期/轮换/邀请仍被拒，期间/分钟/费用守恒。临时加回“同秒不写”判据 → FAIL
+       （durable UTC high water lost）。原 `TestConsoleClockRecoveryInProcess`/`ActualHTTP`
+       与 `TestConsoleGenerationExactDeadline` 保持不变并通过。
+
+3. 有界等待重试（本轮唯一写路径行为变化）
+   Start、时钟、beginAttempt（路由决策/尝试写入）、Finish、finishAttempt：均 3 次 × 2 s。仅在
+   deadline/canceled/SQLite BUSY/LOCKED（事务已完整回滚）时重试，硬错误立即返回。
+   每次重试记录 `storage_wait_retry operation=<op> attempt=<n> error=<class>`；
+   最终失败仍 `storage_write_failed operation=<op> error=<class>` + 粘性 degraded。
+   → 下一次宿主复评的 stderr 会直接给出第一次底层等待的**操作名与错误类别**（旧代码只打印固定字符串）。
+   幂等性：Start 纯 INSERT；Finish 从 request_attempts/charge_entries 重推结算；
+   finishAttempt 只更新 finished_at IS NULL；时钟 UPDATE 写同一精确值。
+
+4. 写放大参照（同一 10k 种子隔离库，串行请求，WAL 帧数，±2 帧波动）
+   schema 13（9 个 admissions 索引）：约 39–40 帧/请求（4 KB/帧）。
+   临时删 9 个 admissions 索引后：约 29.6 帧/请求（仅定量；删后 INDEXED BY 不可执行，非产品状态）。
+   索引是 AC-3 计划收益来源，未改。
+
+5. 吞吐判断（诚实口径）
+   失败前 271 RPS 与门槛 273.5 相差约 1%。本轮没有减少稳态写事务，因此**不预期吞吐显著上升**；
+   重试只把“瞬时等待 → 失败 + 永久中断”改为“等待 → 成功”，修复的是 1.28%/0% 成功率与三轮中断。
+   AC-2.2 是否达标必须由宿主六臂同夹具复跑决定；若仍略低于 70%，下一步应针对每请求约 25 条查询做
+   不触碰持久化/时钟合同的定向优化（需设计确认），而不是放宽时钟或账务语义。
+
+6. 本机 in-process 功能负载（非 AC-2）
+   50 ms 受控上游、20 并发、10k 种子、20 s：全成功、0 个 503、degraded=false；
+   本机 fsync 与宿主不同量级，不作为性能结论。
+
+7. 宿主仍需执行/提供
+   - 同一夹具 `make perf-sustained` 基线与候选各三轮（全部六臂、逐请求 JSONL、rounds/summary/
+     phase/CPU、receipt、指纹）。
+   - 若要逐请求核对 11:37:00.932865Z，附回 `test-results/latency-sustained/<stamp>-optimized-raw/`。
+   - QA 独立核对成功请求 P95（不得用失败 503 的 P95）、成功率、成功吞吐、行数增长与轮后账务。

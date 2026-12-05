@@ -1,0 +1,50 @@
+QA independent focused -race run, internal/relay (execution-23)
+top-level PASS: 38
+  PASS TestAdmissionUsageNeeds
+  PASS TestHeaderBoundaryAndFailureContract
+  PASS TestConsoleGenerationExactDeadline
+  PASS TestPendingBudgetScope
+  PASS TestRPMRetryAfterBoundary
+  PASS TestRPMRetryWindowInProcess
+  PASS TestRPMRetryRollbackInProcess
+  PASS TestRPMUpstreamRateLimitNoWaitInProcess
+  PASS TestSSEDoneTerminalAttribution
+  PASS TestTerminalWriteWaitRetriesAndSettles
+  PASS TestStorageFailureDiagnostics
+  PASS TestRejectedStartFailureKeepsPublicContract
+  PASS TestRequestStartRetriesWhileWriterIsBusy
+  PASS TestTransientStorageWaitClassification
+  PASS TestClockPersistsExactSubSecondHighWater
+  PASS TestAdvanceClockLatchRequiresCommittedWrite
+  PASS TestBeginAttemptRetriesWhileWriterIsBusy
+  PASS TestStreamCooldownPermanentUnavailabilityHasNoRetryAfter
+  PASS TestStreamCooldownNormalStreamHasNoRetryAfter
+  PASS TestUsageMinuteWindowBoundary
+  PASS TestAdmissionUsageMatchesFullAggregates
+  PASS TestPerformanceIndexUpgradeConservation
+  PASS TestPerformanceQueryPlans
+  PASS TestMeteringBudgetKeyIsolationInProcess
+  PASS TestPerformanceIndexMigrationFailureRetainsSource
+  PASS TestConsoleReviewClockRollbackInProcess
+  PASS TestConsoleClockRecoveryInProcess
+  PASS TestConsoleClockRecoverySubSecondInProcess
+  PASS TestConsoleDeniedMetadataAndStorage
+  PASS TestConsoleClockQueuedDeadlineInProcess
+  PASS TestMeteringMonthWindowInProcess
+  PASS TestMeteringHistoricalPendingScopeInProcess
+  PASS TestMeteringBudgetInFlightInProcess
+  PASS TestMeteringSafetyInProcess
+  PASS TestMeteringWindowsInProcess
+  PASS TestConsoleRequestIDQueryInProcess
+  PASS TestMeteringPendingScopeInProcess
+  PASS TestMeteringTerminalInProcess
+top-level FAIL: 1
+  FAIL TestStorageFailClosed
+
+TestStorageFailClosed failed ONLY on the sandbox real-HTTP listener:
+  relay_test.go:658: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+  Same test PASSED on the host fixed regression: verify.log line 3387 --- PASS: TestStorageFailClosed (11.22s)
+
+Separate run: TestConsoleRequestIDQueryAtScale/inprocess PASS (5.52s) -> qa-scale-query-10k.log
+Separate runs: go test ./tests/latency-experiment PASS; TestDeploymentContractAndIdempotentUpgradeCLI PASS -> qa-adjacent-tests.log
+node --test tests/browser/*.test.mjs: 86 tests, 86 pass, 0 fail -> qa-node-browser-unit.log

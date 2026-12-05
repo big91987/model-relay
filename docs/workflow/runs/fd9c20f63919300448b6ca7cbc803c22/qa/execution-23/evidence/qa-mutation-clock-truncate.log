@@ -1,0 +1,6 @@
+=== RUN   TestClockPersistsExactSubSecondHighWater
+    storage_wait_test.go:112: durable clock is 2026-12-05 12:00:00 +0000 UTC, want the exact later observation 2026-12-05 12:00:00.9 +0000 UTC
+--- FAIL: TestClockPersistsExactSubSecondHighWater (0.16s)
+FAIL
+FAIL	model-relay/internal/relay	1.074s
+FAIL

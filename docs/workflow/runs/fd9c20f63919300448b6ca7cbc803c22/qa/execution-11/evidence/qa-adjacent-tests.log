@@ -1,0 +1,10 @@
+ok  	model-relay/tests/latency-experiment	0.468s
+--- FAIL: TestCLIInstallationCommands (2.09s)
+    main_test.go:145: CLI port occupancy verification unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+FAIL
+FAIL	model-relay/cmd/model-relay	9.856s
+FAIL
+=== RUN   TestDeploymentContractAndIdempotentUpgradeCLI
+--- PASS: TestDeploymentContractAndIdempotentUpgradeCLI (2.06s)
+PASS
+ok  	model-relay/cmd/model-relay	2.485s

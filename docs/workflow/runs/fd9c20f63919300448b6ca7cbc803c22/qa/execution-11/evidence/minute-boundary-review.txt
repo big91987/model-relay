@@ -1,0 +1,31 @@
+Minute-boundary supplement review (user message 2612, execution 8)
+
+Source under review:
+- tests/browser/console-faults.mjs (assertRotationLimitsUnchanged + limitsSnapshot)
+- tests/browser/console-faults.test.mjs (5 unit cases)
+- internal/relay/accounting_usage_test.go (TestUsageMinuteWindowBoundary)
+
+Verified from the code:
+1. Same UTC minute: original full deepEqual of the complete limits payload is kept.
+2. Crossed minute: every field except usage.rpm/usage.tpm must be deepEqual; the new
+   window's rpm and tpm must be exactly 0. A non-increasing comparison is NOT used, so
+   5 -> 1, 0 -> 1 and 5 -> 6 are all rejected (unit cases assert each).
+3. The recovery section asserts the controlled upstream dispatch counter is unchanged,
+   so "zero new metering" also has an independent no-dispatch check.
+4. Window attribution: limitsSnapshot reads floor(Date.now()/60000) before and after the
+   HTTP read and retries (max 4) unless both bounds are the same minute, so a boundary
+   read cannot be silently labelled to the old window.
+5. Controlled product read (TestUsageMinuteWindowBoundary, no system clock): two
+   admissions at 00:00 and one at 00:01 give 00:00 -> rpm 2 / tpm 14, 00:01 -> rpm 1 /
+   tpm 7, 00:02 (no admission) -> rpm 0 / tpm 0, while calls=3 and fee=30 stay period
+   scoped. This is direct evidence that an empty next window is zero, not a residual.
+
+Run evidence:
+- Execution 9 fixed regression: node --test tests/browser/*.test.mjs = 86 pass / 0 fail,
+  including the 5 new rotation cases; console-faults suite passed at 1280/1440/390.
+- QA independent browser run (this execution, 1280): console-faults suite passed all four
+  cases. The run crossed no minute boundary (no minute_reset observation), so the natural
+  cross-minute branch was not exercised end-to-end; it is covered by the unit + controlled
+  Go tests above.
+Residual: no defect found in the fix; it does not use after <= before and does not weaken
+the same-minute assertion.

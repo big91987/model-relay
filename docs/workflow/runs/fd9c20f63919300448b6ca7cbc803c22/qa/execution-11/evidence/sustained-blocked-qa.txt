@@ -1,0 +1,22 @@
+AC-2 sustained load: BLOCKED in the independent QA sandbox.
+
+Reason: local TCP/Unix bind is denied by the session sandbox.
+Direct probe (Python, 127.0.0.1:0): PermissionError(1, 'Operation not permitted')
+Direct probe (Unix socket bind):            PermissionError(1, 'Operation not permitted')
+Go attempt (same harness, short diagnostic window):
+  panic: httptest: failed to listen on a port: listen tcp6 [::1]:0: bind: operation not permitted
+  at tests/latencyfixture.New -> tests/latency-experiment/sustained.go:398 -> main.go:395
+  exit status 2
+Command attempted (short diagnostic flags, seed 2000, 1 round x 1 s, no warmup):
+  go run ./tests/latency-experiment -sustained -rounds=1 -round-seconds=1 \
+    -warmup-seconds=1 -seed=2000 -label=qa-blocked -evidence=<qa evidence dir>
+
+Impact: the direct and gateway arms (fixed 50 ms controlled upstream, 20 concurrency,
+60 s x 3 rounds, D1,G1,D2,G2,D3,G3) cannot be started here, so AC-2.1-2.4, the CPU
+pprof part of AC-1.2, and the post-round accounting assertions of AC-4.2 are Not Run.
+No substitute number is reported as acceptance evidence.
+
+Handle on a host that permits loopback binding (project test runner / developer host):
+  make perf-sustained SEED=10000 LABEL=optimized EVIDENCE=<run>/qa/execution-11/evidence/optimized-sustained
+  # baseline on a clean f9c1860 unpacked tree with the same fixture hashes:
+  make perf-sustained SEED=10000 LABEL=baseline EXPECT=degraded EVIDENCE=<run>/qa/execution-11/evidence/baseline-sustained

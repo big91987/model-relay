@@ -1,0 +1,43 @@
+SOURCE test-results/host-issue192-90iedc8b/baseline-seed-10000/
+BASELINE RECEIPT VERIFICATION (QA)
+label=baseline seed=10000 exit=0 elapsed_s=423.129
+
+file sha256/bytes checks:
+OK   baseline-gateway-cpu-top.txt 6590 bytes
+OK   baseline-phase-profile.txt 1286 bytes
+OK   baseline-rounds.json 4682 bytes
+OK   baseline-sustained-summary.json 6702 bytes
+OK   plans-baseline-sustained.txt 7796 bytes
+OK   runner.log 1442 bytes
+snapshot.json sha256 2123637cb07114d1e27652fe7877e2d1a34054db149809b0e4b8b2688a0e1d43 matches receipt snapshot_sha256: yes
+
+fixture overlay (receipt):
+  340403f581f60cc10d61dbdddfa3d8eb4dc2242326fbdc94b1581896ad6cf78d tests/latency-experiment/main.go
+  2d7ebaff7877c2d7ffb97a571973228ab07cd26379626648ed8659a92d061000 tests/latency-experiment/plans.go
+  f462ec03b063703c8b0d6c09affa07229a24669052d3fb9dde01666f3f92dc21 tests/latency-experiment/sustained.go
+  9aba808c14488daa71148f7e6c4c0330b32eb8c0ab7a9fe4af559969cbb00dcb tests/latencyfixture/fixture.go
+  28091a36a837784701c15d04e36d59ed05ea9a060452a053578034d8ca7b9c3e tests/latencyfixture/seed.go
+
+rounds:
+  round 1 direct  success=23440/23440 (1.0000) rps=390.67 p50=51.23 p95=51.42 upstream_p50=51.00 rows_after={"admissions": 10000, "charge_entries": 8571, "legacy_pending": 11, "requests": 10000}
+  round 1 gateway success=3973/3973 (1.0000) rps=66.22 p50=309.27 p95=379.48 upstream_p50=50.06 rows_after={"admissions": 14612, "charge_entries": 13183, "legacy_pending": 11, "requests": 14612}
+  round 2 direct  success=23440/23440 (1.0000) rps=390.67 p50=51.23 p95=51.42 upstream_p50=50.99 rows_after={"admissions": 14612, "charge_entries": 13183, "legacy_pending": 11, "requests": 14612}
+  round 2 gateway success=2754/2754 (1.0000) rps=45.90 p50=444.67 p95=513.11 upstream_p50=50.06 rows_after={"admissions": 18005, "charge_entries": 16576, "legacy_pending": 11, "requests": 18005}
+  round 3 direct  success=23455/23455 (1.0000) rps=390.92 p50=51.23 p95=51.42 upstream_p50=50.99 rows_after={"admissions": 18005, "charge_entries": 16576, "legacy_pending": 11, "requests": 18005}
+  round 3 gateway success=2218/2218 (1.0000) rps=36.97 p50=538.63 p95=628.44 upstream_p50=50.09 rows_after={"admissions": 20862, "charge_entries": 19433, "legacy_pending": 11, "requests": 20862}
+
+medians: direct=390.67 gateway=45.90 ratio=0.1175 p95_delta_median=461.69 degraded_observed=True
+threshold failures:
+  - round 1 gateway throughput 66.22 is below 70% of direct median 390.67
+  - round 1 gateway P95 delta 328.06ms above 100ms
+  - round 2 gateway throughput 45.90 is below 70% of direct median 390.67
+  - round 2 gateway P95 delta 461.69ms above 100ms
+  - round 3 gateway throughput 36.97 is below 70% of direct median 390.67
+  - round 3 gateway P95 delta 577.02ms above 100ms
+  - gateway P95 delta median 461.69ms above 100ms
+  - round 3 P95 delta grew over 50ms above round 1
+
+QA conclusion: AC-1.1 baseline condition is satisfied. The f9c1860 baseline was really run on this host
+with 100% success in all arms, reproduced the Issue slowdown (11.7% median throughput, +461.69 ms P95,
+worsening each round), and the receipt file hashes and snapshot hash verify. This does not make AC-2 pass;
+the candidate arm failed functionally and on success rate/throughput (see host-optimized-failure-extract.txt).

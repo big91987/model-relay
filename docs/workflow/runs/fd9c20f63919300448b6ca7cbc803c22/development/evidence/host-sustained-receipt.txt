@@ -1,0 +1,62 @@
+Issue #192：同版宿主持续负载回执核对（研发，执行 17，2026-12-05）
+本文件由研发节点直接读取工作区原文件核对，不转述二手数字；原始文件保留在工作区
+test-results/host-issue192-_e3bdv6j/ 与 test-results/host-issue192-90iedc8b/（平台快照保留）。
+
+1) 同版核对（候选）
+   HEAD                  = 5705dc909500756e73bc5f637fdf055c70631ba7（5705dc9）
+   snapshot.json         candidate_head=5705dc9、candidate_seq=17、candidate_stage=development
+   source_files          726 个文件逐一 sha256 与本工作区比对：0 缺失、0 不一致
+   前端制品              asset-manifest + 4 个 assets，与构建一致
+   fixture_source        与 baseline 回执逐项相等（5 个夹具文件 sha256）
+   receipt.json sha256   = 4632ad98489a56505be91c49ee04dcb6d49f423f2b8713f1fcbc92de51fa91b5
+                          （与协调者回传值一致）
+   exit_code=0、elapsed=400.164 s、seed=10000、label=optimized、start 12:44:37.937Z / end 12:51:18.103Z
+
+2) 六臂逐轮（50 ms 受控上游、20 并发、每轮 60 s、各臂 30 s 预热）
+   轮次 臂      成功/总数      RPS      p50ms  p95ms   上游 p50/p95ms   行数 requests/admissions/charges
+   D1   direct  23440/23440  390.67   51.23  51.46   51.00/51.16      10000/10000/8571
+   G1   gateway 17742/17742  295.70   59.95  97.69   50.05/50.93      28381/28381/26952
+   D2   direct  23460/23460  391.00   51.23  51.42   51.00/51.15      28381/28381/26952
+   G2   gateway 18721/18721  312.02   60.16  71.64   50.05/50.96      47741/47741/46312
+   D3   direct  23440/23440  390.67   51.24  51.43   51.00/51.14      47741/47741/46312
+   G3   gateway 19330/19330  322.17   60.44  71.81   50.05/51.02      67710/67710/66281
+   legacy_pending 全程 11 不变；库随轮次继续增长，未出现写停止。
+
+3) 门槛（summary.thresholds，failures 为空）
+   成功率           100%（三臂均 ≥99%）
+   吞吐/直连中位    312.02 / 390.67 = 79.87% ≥70%
+   逐轮比例         75.69% / 79.80% / 82.46% 均 ≥70%；第 3 轮比第 1 轮 +6.77pp（未下降）
+   P95 增量         46.23 / 20.22 / 20.38 ms，中位 20.38 ≤100；每轮 ≤100
+   第 3 轮 P95 增量  20.38ms 低于第 1 轮 46.23ms（未增长）
+   degraded_observed=false；provider=controlled_http_not_supplier；supplier=Not Run
+
+4) 轮后账务（AC-4.2/AC-7.4，accountingIssues，omitempty）
+   三个网关轮均无 accounting_issues：完成受理 running=0、成功请求 pending=0、
+   预留 token/费用=0、每成功请求恰 1 条确认费用、失败无确认费用、受理数与请求数一一对应、
+   无 started/rejected 残留。
+
+5) 写入等待（AC-7.1/7.2）
+   runner.log：storage_wait_retry 27 行，全部 `operation=finish_attempt attempt=1
+   error=context deadline exceeded`；storage_write_failed = 0。
+   → 终态写遇到瞬时等待后由有界重试提交；未发生粘性 degraded，成功率 100%。
+   与改前 90iedc8b 候选（1.28%/0%，首错后持续 503）形成对照。
+
+6) 逐请求样本（raw-samples，6 文件，sha256 与 raw-samples-sha256.json 一致）
+   D1 23440、G1 17742、D2 23460、G2 18721、D3 23440、G3 19330 条；全部 status=200，
+   无 error_code，无重复 request_id。样本数与成功数一致。
+
+7) 改前基线（不重跑，引用 host-issue192-90iedc8b/baseline-seed-10000/）
+   receipt exit 0、423.129 s、seed 10000、label baseline（EXPECT=degraded）；
+   吞吐中位 45.90/390.67 = 11.7%，P95 增量中位 461.69 ms；failures 记录逐轮低于 70% 与 P95 超限。
+   夹具哈希与本次候选逐项相同 → 同夹具、同 seed、同门槛可比较。
+
+8) 阶段剖析（optimized-phase-profile.txt / optimized-gateway-cpu-top.txt）
+   CPU pprof（30 s，G1）：runtime.cgocall 42.7%、pthread_cond_signal 22.2%、pthread_cond_wait 14.8%、
+   syscall 9.7%；准入/结算函数不在 flat 前列，热点主要在 CGO/SQLite 调用与等待。
+   SQL（增长库，100 次）：admissionClock p50 0.004ms；日志列表分页 0.105ms、精确详情 0.80ms；
+   已知用量 minute 2.286ms；期间费用 43.078ms（仅配置费用预算时使用，属设计 §9 已声明残余，
+   不在 AC-2 主基准的无限制路径上）。
+
+9) 结论
+   AC-2.1–2.4 按同版宿主回执达标；失败 503 的 P95 未用于判定（本次无失败）。
+   真实供应商仍未执行（Not Run）。下一步：固定回归（自动化）、架构审查、独立 QA 同条件复测。

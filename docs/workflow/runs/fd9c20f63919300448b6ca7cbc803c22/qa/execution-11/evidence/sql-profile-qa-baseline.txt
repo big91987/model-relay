@@ -1,0 +1,24 @@
+SQL_PROFILE issue192-sustained-v1
+SEED requests=10000 indexes=false
+SQL_OLD old admission clock count=100 p50_ms=1.426 p95_ms=1.612 mean_ms=1.440
+SQL_OLD old key usage aggregate count=100 p50_ms=0.848 p95_ms=1.014 mean_ms=0.867
+SQL_OLD old pending legacy count=100 p50_ms=0.009 p95_ms=0.010 mean_ms=0.009
+SQL_OLD old pending unbounded count=100 p50_ms=0.329 p95_ms=0.386 mean_ms=0.339
+SQL_OLD old request list page count=100 p50_ms=8.930 p95_ms=9.505 mean_ms=8.988
+SQL_OLD old tenant corrections count=100 p50_ms=0.005 p95_ms=0.007 mean_ms=0.005
+SQL_OLD old tenant known usage count=100 p50_ms=2.402 p95_ms=2.816 mean_ms=2.427
+SQL_OLD old tenant legacy usage count=100 p50_ms=0.012 p95_ms=0.014 mean_ms=0.013
+SQL_OLD old tenant usage aggregate count=100 p50_ms=0.848 p95_ms=1.019 mean_ms=0.866
+SQL_NEW new admission clock UNAVAILABLE_INDEX
+SQL_NEW new key calls UNAVAILABLE_INDEX
+SQL_NEW new key held UNAVAILABLE_INDEX
+SQL_NEW new pending legacy count=100 p50_ms=0.009 p95_ms=0.011 mean_ms=0.010
+SQL_NEW new pending unbounded count=100 p50_ms=0.334 p95_ms=0.424 mean_ms=0.346
+SQL_NEW new request list page count=100 p50_ms=9.033 p95_ms=9.685 mean_ms=9.097
+SQL_NEW new tenant calls UNAVAILABLE_INDEX
+SQL_NEW new tenant corrections UNAVAILABLE_INDEX
+SQL_NEW new tenant held UNAVAILABLE_INDEX
+SQL_NEW new tenant known usage UNAVAILABLE_INDEX
+SQL_NEW new tenant legacy usage UNAVAILABLE_INDEX
+SQL_NEW new tenant period fee UNAVAILABLE_INDEX
+SQL_NEW new tenant rpm UNAVAILABLE_INDEX

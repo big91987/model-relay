@@ -1,0 +1,7 @@
+QA recomputation of per-arm distributions from the retained raw JSONL samples
+direct round 1: n=23440 statuses={200: 23440} recomputed mean=51.15 p50=51.23 p95=51.40 | receipt mean=51.15 p50=51.23 p95=51.40
+gateway round 1: n=18112 statuses={200: 18112} recomputed mean=66.20 p50=56.86 p95=74.33 | receipt mean=66.20 p50=56.86 p95=74.33
+direct round 2: n=23460 statuses={200: 23460} recomputed mean=51.14 p50=51.22 p95=51.40 | receipt mean=51.14 p50=51.22 p95=51.40
+gateway round 2: n=19302 statuses={200: 19302} recomputed mean=62.13 p50=59.68 p95=71.72 | receipt mean=62.13 p50=59.68 p95=71.72
+direct round 3: n=23440 statuses={200: 23440} recomputed mean=51.16 p50=51.23 p95=51.40 | receipt mean=51.16 p50=51.23 p95=51.40
+gateway round 3: n=18053 statuses={200: 18053} recomputed mean=66.44 p50=61.03 p95=76.19 | receipt mean=66.44 p50=61.03 p95=76.19

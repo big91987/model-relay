@@ -11,10 +11,11 @@ import (
 const consoleClockTable = "CREATE TABLE IF NOT EXISTS console_clock(id INTEGER PRIMARY KEY CHECK(id=1), effective TEXT NOT NULL);"
 
 func (server *Server) advanceClock(writer http.ResponseWriter) bool {
-	if server.Store.advanceClock() == nil {
+	if err := server.Store.advanceClock(); err != nil {
+		server.storageFailureCause("advance_clock", err)
+	} else {
 		return true
 	}
-	server.storageFailure()
 	failure(writer, 503, "storage_unavailable", "")
 	return false
 }
@@ -59,32 +60,59 @@ func initializeConsoleClock(transaction *sql.Tx) error {
 	return err
 }
 
+// advanceClock persists the exact observed UTC high water on every call, so a
+// restart can never move any later decision (key expiry, revocation, a limit
+// window) back to a time before it was observed. The write is exact at
+// nanosecond precision: it is never rounded, truncated to a second, or moved
+// into the future, and the minute/period attribution is unchanged.
+//
+// Each request advances the clock at its entry, in the admission transaction
+// and in the routing selection; every one of those observations is a decision
+// point for expiry or revocation, so each one still commits its own exact
+// value. The only change here is that a wait which timed out on the single WAL
+// writer (the transaction rolled back) is retried with a fresh deadline before
+// the request is failed.
+//
+// The in-process clock state is owned by the committed write, not by an
+// attempt: the observation, the drift and the sticky warning are only published
+// after Commit succeeds, so a rolled-back and retried attempt can never latch
+// the warning or raise the effective high water on the strength of a value the
+// database did not accept.
 func (store *Store) advanceClock() error {
 	if store.Schema < 3 {
 		return nil
 	}
-	transaction, err := store.DB.Begin()
-	if err != nil {
-		return err
+	var committed time.Time
+	var drift time.Duration
+	persist := func() error {
+		transaction, err := store.DB.Begin()
+		if err != nil {
+			return err
+		}
+		defer transaction.Rollback()
+		var text string
+		if err := transaction.QueryRow("SELECT effective FROM console_clock WHERE id=1").Scan(&text); err != nil {
+			return err
+		}
+		previous, err := time.Parse(time.RFC3339Nano, text)
+		if err != nil {
+			return errors.New("invalid effective clock")
+		}
+		observed := store.wallTime()
+		drift = previous.Sub(observed)
+		if previous.After(observed) {
+			observed = previous
+		}
+		if _, err := transaction.Exec("UPDATE console_clock SET effective=? WHERE id=1", observed.UTC().Format(time.RFC3339Nano)); err != nil {
+			return err
+		}
+		if err := transaction.Commit(); err != nil {
+			return err
+		}
+		committed = observed
+		return nil
 	}
-	defer transaction.Rollback()
-	var text string
-	if err := transaction.QueryRow("SELECT effective FROM console_clock WHERE id=1").Scan(&text); err != nil {
-		return err
-	}
-	previous, err := time.Parse(time.RFC3339Nano, text)
-	if err != nil {
-		return errors.New("invalid effective clock")
-	}
-	observed := store.wallTime()
-	drift := previous.Sub(observed)
-	if previous.After(observed) {
-		observed = previous
-	}
-	if _, err := transaction.Exec("UPDATE console_clock SET effective=? WHERE id=1", observed.UTC().Format(time.RFC3339Nano)); err != nil {
-		return err
-	}
-	if err := transaction.Commit(); err != nil {
+	if err := retryStorageWait("advance_clock", storageAttempts, persist); err != nil {
 		return err
 	}
 	store.clockMu.Lock()
@@ -92,8 +120,8 @@ func (store *Store) advanceClock() error {
 	if warn {
 		store.clockWarned = true
 	}
-	if observed.After(store.effectiveTime) {
-		store.effectiveTime = observed
+	if committed.After(store.effectiveTime) {
+		store.effectiveTime = committed
 	}
 	store.clockMu.Unlock()
 	if warn {

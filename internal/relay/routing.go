@@ -176,8 +176,15 @@ func healthKey(alias string, candidate Candidate, upstream Upstream) string {
 func (server *Server) beginAttempt(ctx context.Context, request *http.Request, record *Record, snapshot routeSnapshot, tried map[int64]bool, round int) (*Candidate, *Attempt, string, *time.Time) {
 	server.mu.Lock()
 	defer server.mu.Unlock()
-	if server.Store.advanceClock() != nil {
+	// A failed request-path write is classified here: a wait that timed out on
+	// the single writer stays a per-request outage instead of poisoning the
+	// process, while a hard storage error still marks it degraded.
+	fail := func(err error) (*Candidate, *Attempt, string, *time.Time) {
+		server.storageFailureCause("begin_attempt", err)
 		return nil, nil, "storage_unavailable", nil
+	}
+	if err := server.Store.advanceClock(); err != nil {
+		return fail(err)
 	}
 	if ctx.Err() != nil {
 		return nil, nil, "request_timeout", nil
@@ -190,12 +197,15 @@ func (server *Server) beginAttempt(ctx context.Context, request *http.Request, r
 	}
 	if server.Store.Schema >= 3 {
 		if allowed, code := server.Store.authorizeModel(record.KeyID, record.Alias); !allowed {
+			if code == "storage_unavailable" {
+				return fail(errors.New("model authorization read failed"))
+			}
 			return nil, nil, code, nil
 		}
 	}
 	current, err := server.Store.routeModel(snapshot.Model.Alias)
 	if err != nil {
-		return nil, nil, "storage_unavailable", nil
+		return fail(err)
 	}
 	now := server.routingNow()
 	decisions := []RouteDecision{}
@@ -207,7 +217,7 @@ func (server *Server) beginAttempt(ctx context.Context, request *http.Request, r
 		decision := RouteDecision{Round: round, UpstreamID: candidate.UpstreamID, Enabled: candidate.Enabled, Priority: candidate.Priority, Weight: candidate.Weight, Observed: now.UTC().Format(time.RFC3339Nano)}
 		latest, err := server.Store.upstreamByID(candidate.UpstreamID)
 		if err != nil {
-			return nil, nil, "storage_unavailable", nil
+			return fail(err)
 		}
 		present := false
 		for _, value := range current.Candidates {
@@ -296,38 +306,42 @@ func (server *Server) beginAttempt(ctx context.Context, request *http.Request, r
 			observations[index].Reason = decisions[index].Reason
 		}
 	}
-	cleanup, release := context.WithTimeout(context.Background(), 2*time.Second)
-	defer release()
-	transaction, err := server.Store.DB.BeginTx(cleanup, nil)
-	if err != nil {
-		return nil, nil, "storage_unavailable", nil
-	}
-	defer transaction.Rollback()
-	for _, decision := range decisions {
-		if _, err = transaction.ExecContext(cleanup, "INSERT INTO request_route_decisions VALUES(?,?,?,?,?,?,?,?,?)", record.ID, round, decision.UpstreamID, decision.Enabled, decision.Priority, decision.Weight, decision.Reason, decision.Observed, decision.Cooldown); err != nil {
-			return nil, nil, "storage_unavailable", nil
-		}
-	}
-	for _, observation := range observations {
-		raw, marshalErr := json.Marshal(observation)
-		if marshalErr != nil {
-			return nil, nil, "storage_unavailable", nil
-		}
-		if _, err = transaction.ExecContext(cleanup, "INSERT INTO route_selection_evidence VALUES(?,?,?,?)", record.ID, round, observation.UpstreamID, string(raw)); err != nil {
-			return nil, nil, "storage_unavailable", nil
-		}
-	}
 	var attempt *Attempt
-	if selected != nil {
-		upstream := snapshot.Upstreams[selected.UpstreamID]
-		server.dispatchSequence++
-		attempt = &Attempt{Ordinal: len(tried) + 1, UpstreamID: upstream.ID, UpstreamName: upstream.Name, RemoteModel: selected.RemoteModel, UpstreamRevision: upstream.Revision, UpstreamExecution: upstream.ExecutionRevision, CandidateExecution: selected.ExecutionRevision, Started: now.UTC().Format(time.RFC3339Nano), State: "dispatching", Sequence: server.dispatchSequence}
-		if _, err = transaction.ExecContext(cleanup, "INSERT INTO request_attempts(request_id,ordinal,upstream_id,upstream_name,remote_model,upstream_revision,upstream_execution_revision,candidate_execution_revision,started_at,state,error_code) VALUES(?,?,?,?,?,?,?,?,?,'dispatching','')", record.ID, attempt.Ordinal, attempt.UpstreamID, attempt.UpstreamName, attempt.RemoteModel, attempt.UpstreamRevision, attempt.UpstreamExecution, attempt.CandidateExecution, attempt.Started); err != nil {
-			return nil, nil, "storage_unavailable", nil
+	persist := func() error {
+		cleanup, release := context.WithTimeout(context.Background(), storageAttemptTimeout)
+		defer release()
+		transaction, err := server.Store.DB.BeginTx(cleanup, nil)
+		if err != nil {
+			return err
 		}
+		defer transaction.Rollback()
+		for _, decision := range decisions {
+			if _, err := transaction.ExecContext(cleanup, "INSERT INTO request_route_decisions VALUES(?,?,?,?,?,?,?,?,?)", record.ID, round, decision.UpstreamID, decision.Enabled, decision.Priority, decision.Weight, decision.Reason, decision.Observed, decision.Cooldown); err != nil {
+				return err
+			}
+		}
+		for _, observation := range observations {
+			raw, marshalErr := json.Marshal(observation)
+			if marshalErr != nil {
+				return marshalErr
+			}
+			if _, err := transaction.ExecContext(cleanup, "INSERT INTO route_selection_evidence VALUES(?,?,?,?)", record.ID, round, observation.UpstreamID, string(raw)); err != nil {
+				return err
+			}
+		}
+		attempt = nil
+		if selected != nil {
+			upstream := snapshot.Upstreams[selected.UpstreamID]
+			server.dispatchSequence++
+			attempt = &Attempt{Ordinal: len(tried) + 1, UpstreamID: upstream.ID, UpstreamName: upstream.Name, RemoteModel: selected.RemoteModel, UpstreamRevision: upstream.Revision, UpstreamExecution: upstream.ExecutionRevision, CandidateExecution: selected.ExecutionRevision, Started: now.UTC().Format(time.RFC3339Nano), State: "dispatching", Sequence: server.dispatchSequence}
+			if _, err := transaction.ExecContext(cleanup, "INSERT INTO request_attempts(request_id,ordinal,upstream_id,upstream_name,remote_model,upstream_revision,upstream_execution_revision,candidate_execution_revision,started_at,state,error_code) VALUES(?,?,?,?,?,?,?,?,?,'dispatching','')", record.ID, attempt.Ordinal, attempt.UpstreamID, attempt.UpstreamName, attempt.RemoteModel, attempt.UpstreamRevision, attempt.UpstreamExecution, attempt.CandidateExecution, attempt.Started); err != nil {
+				return err
+			}
+		}
+		return transaction.Commit()
 	}
-	if err = transaction.Commit(); err != nil {
-		return nil, nil, "storage_unavailable", nil
+	if err := retryStorageWait("begin_attempt", storageAttempts, persist); err != nil {
+		return fail(err)
 	}
 	return selected, attempt, "", coolingUntil
 }
@@ -345,14 +359,16 @@ func cooldownRetryAfter(now, until time.Time) int {
 }
 
 func (store *Store) finishAttempt(id string, attempt *Attempt) error {
-	cleanup, release := context.WithTimeout(context.Background(), 2*time.Second)
-	defer release()
-	query := "UPDATE request_attempts SET finished_at=?,duration_ms=?,state=?,error_code=?,upstream_status=?,prompt_tokens=?,completion_tokens=?,total_tokens=? WHERE request_id=? AND ordinal=?"
-	if store.Schema >= 3 {
-		query += " AND finished_at IS NULL AND EXISTS(SELECT 1 FROM requests WHERE id=request_id AND state='started')"
-	}
-	_, err := store.DB.ExecContext(cleanup, query, attempt.Finished, attempt.Duration, attempt.State, attempt.Code, attempt.Status, attempt.Prompt, attempt.Completion, attempt.Total, id, attempt.Ordinal)
-	return err
+	return retryStorageWait("finish_attempt", storageAttempts, func() error {
+		cleanup, release := context.WithTimeout(context.Background(), storageAttemptTimeout)
+		defer release()
+		query := "UPDATE request_attempts SET finished_at=?,duration_ms=?,state=?,error_code=?,upstream_status=?,prompt_tokens=?,completion_tokens=?,total_tokens=? WHERE request_id=? AND ordinal=?"
+		if store.Schema >= 3 {
+			query += " AND finished_at IS NULL AND EXISTS(SELECT 1 FROM requests WHERE id=request_id AND state='started')"
+		}
+		_, err := store.DB.ExecContext(cleanup, query, attempt.Finished, attempt.Duration, attempt.State, attempt.Code, attempt.Status, attempt.Prompt, attempt.Completion, attempt.Total, id, attempt.Ordinal)
+		return err
+	})
 }
 
 func (server *Server) observe(snapshot routeSnapshot, candidate Candidate, attempt Attempt, temporary bool) {

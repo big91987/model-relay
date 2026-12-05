@@ -264,7 +264,7 @@ func (server *Server) acceptLatency(ctx context.Context, id string, snapshot rou
 		_, err = server.Store.DB.Exec("INSERT INTO route_latency_evidence VALUES(?,?,?) ON CONFLICT(request_id,ordinal) DO UPDATE SET evidence=excluded.evidence", id, attempt.Ordinal, string(raw))
 	}
 	if err != nil {
-		server.storageFailure()
+		server.storageFailureCause("latency_evidence", err)
 		return
 	}
 	if result.Acceptance != "accepted" {

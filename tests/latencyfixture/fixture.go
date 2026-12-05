@@ -26,6 +26,11 @@ type Scenario struct {
 	Swap      atomic.Bool
 	Heartbeat bool
 	Tail      bool
+	// Fixed, when positive, replaces the scripted delays: the upstream writes
+	// its headers immediately and the complete response after exactly Fixed.
+	// It models the controlled fixed-latency supplier used by the sustained
+	// load experiment. A zero value keeps the original scripted behavior.
+	Fixed time.Duration
 }
 type Timing struct {
 	Upstream   int     `json:"upstream_id"`
@@ -34,18 +39,24 @@ type Timing struct {
 	CompleteMS float64 `json:"complete_ms"`
 }
 type Fixture struct {
-	Root      string
-	Password  string
-	Store     *relay.Store
-	Gateway   *httptest.Server
-	Upstream  *httptest.Server
-	Client    *http.Client
-	CSRF      string
-	Tenant    string
-	Key       string
-	mu        sync.Mutex
-	scenarios map[string]*Scenario
-	timings   map[string]Timing
+	Root     string
+	Password string
+	Store    *relay.Store
+	Gateway  *httptest.Server
+	Upstream *httptest.Server
+	Client   *http.Client
+	CSRF     string
+	Tenant   string
+	Key      string
+	KeyID    string
+	// HistoryTenant and HistoryKey are the second, controlled tenant that the
+	// seeded history and isolation checks use.
+	HistoryTenant string
+	HistoryKey    string
+	HistoryKeyID  string
+	mu            sync.Mutex
+	scenarios     map[string]*Scenario
+	timings       map[string]Timing
 }
 
 func New() (*Fixture, error) {
@@ -168,6 +179,38 @@ func (fixture *Fixture) SetupUpstreams() error {
 	fixture.Tenant, _ = result["id"].(string)
 	return nil
 }
+
+// CreateHistoryTenant creates the second controlled tenant used to prove that
+// seeded growth spans more than one owner without touching the primary
+// experiment tenant.
+func (fixture *Fixture) CreateHistoryTenant(name string) (string, error) {
+	result, err := fixture.Admin("POST", "tenants", map[string]any{"name": name}, 201)
+	if err != nil {
+		return "", err
+	}
+	tenant, _ := result["id"].(string)
+	if tenant == "" {
+		return "", errors.New("controlled history tenant missing")
+	}
+	fixture.HistoryTenant = tenant
+	return tenant, nil
+}
+
+// IssueKeyFor issues a key inside one tenant and returns both the plaintext
+// credential and its key id. The sustained experiment reuses it for the primary
+// and history tenants.
+func (fixture *Fixture) IssueKeyFor(tenantID, name string, aliases []string) (string, string, error) {
+	result, err := fixture.Admin("POST", "tenants/"+tenantID+"/keys", map[string]any{"name": name, "application": "controlled sustained experiment", "enabled": true, "models": aliases, "diagnostic_members": []string{}}, 201)
+	if err != nil {
+		return "", "", err
+	}
+	key, _ := result["key"].(string)
+	keyID, _ := result["id"].(string)
+	if key == "" || keyID == "" {
+		return "", "", errors.New("controlled key missing")
+	}
+	return key, keyID, nil
+}
 func (fixture *Fixture) Configure(alias, strategy string) error {
 	candidates := []map[string]any{}
 	for index := 1; index <= 2; index++ {
@@ -179,7 +222,11 @@ func (fixture *Fixture) Configure(alias, strategy string) error {
 	return fixture.PrepareModel(alias)
 }
 func (fixture *Fixture) PrepareModel(alias string) error {
-	if _, err := fixture.Admin("PUT", "models/"+alias+"/tenant-grants", map[string]any{"tenants": []string{fixture.Tenant}}, 200); err != nil {
+	tenants := []string{fixture.Tenant}
+	if fixture.HistoryTenant != "" {
+		tenants = append(tenants, fixture.HistoryTenant)
+	}
+	if _, err := fixture.Admin("PUT", "models/"+alias+"/tenant-grants", map[string]any{"tenants": tenants}, 200); err != nil {
 		return err
 	}
 	prices := []map[string]any{}
@@ -193,14 +240,11 @@ func (fixture *Fixture) PrepareModel(alias string) error {
 	return err
 }
 func (fixture *Fixture) IssueKey(aliases []string) error {
-	result, err := fixture.Admin("POST", "tenants/"+fixture.Tenant+"/keys", map[string]any{"name": "Controlled experiment key", "application": "controlled HTTP experiment", "enabled": true, "models": aliases, "diagnostic_members": []string{}}, 201)
+	key, keyID, err := fixture.IssueKeyFor(fixture.Tenant, "Controlled experiment key", aliases)
 	if err != nil {
 		return err
 	}
-	fixture.Key, _ = result["key"].(string)
-	if fixture.Key == "" {
-		return errors.New("controlled key missing")
-	}
+	fixture.Key, fixture.KeyID = key, keyID
 	return nil
 }
 func (fixture *Fixture) upstream(writer http.ResponseWriter, request *http.Request) {
@@ -273,6 +317,23 @@ func (fixture *Fixture) upstream(writer http.ResponseWriter, request *http.Reque
 	}
 	writer.WriteHeader(200)
 	writer.(http.Flusher).Flush()
+	if scenario.Fixed > 0 {
+		// Fixed-latency supplier model: headers now, complete body after exactly
+		// the configured delay. The direct and gateway arms see the same
+		// upstream total, so their difference isolates gateway work.
+		if !wait(scenario.Fixed) {
+			return
+		}
+		timing.OutputMS = float64(time.Since(started)) / float64(time.Millisecond)
+		timing.CompleteMS = timing.OutputMS
+		if input.Stream {
+			fmt.Fprint(writer, "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"controlled\"}}]}\n\n")
+			fmt.Fprint(writer, "data: {\"choices\":[],\"usage\":{\"prompt_tokens\":3,\"completion_tokens\":4,\"total_tokens\":7}}\n\ndata: [DONE]\n\n")
+		} else {
+			fmt.Fprint(writer, `{"choices":[{"message":{"role":"assistant","content":"controlled"}}],"usage":{"prompt_tokens":3,"completion_tokens":4,"total_tokens":7}}`)
+		}
+		return
+	}
 	if input.Stream && scenario.Heartbeat && source == 2 {
 		if !wait(time.Millisecond) {
 			return

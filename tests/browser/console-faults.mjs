@@ -16,6 +16,29 @@ export async function upstreamDispatches(page) {
   return facts.dispatches;
 }
 
+// assertRotationLimitsUnchanged enforces the rotation invariant on two limits
+// snapshots (each {minute,value}). usage.rpm/usage.tpm count the current
+// wall-clock minute, so a recovery window that crosses a minute boundary may
+// legitimately reset those two counters. The recovery section performs no
+// gateway call, so the next window must start at exactly zero: a residual 1
+// (or any value) is newly added metering, not a legitimate rollover, and must
+// never be hidden by a non-increasing comparison. Every other published field
+// and every period-scoped usage value must stay identical in both windows.
+export function assertRotationLimitsUnchanged(before, after) {
+  assert.equal(typeof before?.minute,'number','before snapshot must carry a minute');
+  assert.equal(typeof after?.minute,'number','after snapshot must carry a minute');
+  if (before.minute === after.minute) {
+    assert.deepEqual(after.value, before.value);
+    return {mode:'exact',minute_before:before.minute,minute_after:after.minute};
+  }
+  const {rpm: beforeRPM, tpm: beforeTPM, ...beforeStable} = before.value.usage;
+  const {rpm: afterRPM, tpm: afterTPM, ...afterStable} = after.value.usage;
+  assert.deepEqual({...after.value, usage: afterStable}, {...before.value, usage: beforeStable});
+  assert.equal(afterRPM,0,`rotation added ${afterRPM} requests in the next minute window`);
+  assert.equal(afterTPM,0,`rotation added ${afterTPM} tokens in the next minute window`);
+  return {mode:'minute_reset',minute_before:before.minute,minute_after:after.minute,before_rpm:beforeRPM,after_rpm:afterRPM,before_tpm:beforeTPM,after_tpm:afterTPM};
+}
+
 export async function consoleFaults(page,{origin,tenant,width,issued,requestID,nav,step=()=>{}}) {
   const facts={suite:'console-faults',width,provider:'controlled_http_not_supplier',cases:[],observations:[]};
   const phase=value=>{facts.phase=value;step(value);};
@@ -29,10 +52,25 @@ export async function consoleFaults(page,{origin,tenant,width,issued,requestID,n
   const snapshot=await read('workspace/requests/'+requestID);
   const keysPath=`tenants/${tenant}/keys`;
   const upstreamFacts=()=>upstreamDispatches(page);
+  // The limits payload publishes usage.rpm/usage.tpm for the current wall-clock
+  // minute. A response is served between the bounds of its read, so a read whose
+  // bounds fall in different minutes cannot be attributed to a window; retry it
+  // instead of guessing. Equal bounds pin the payload to that minute.
+  const minuteOf=()=>Math.floor(Date.now()/60000);
+  const limitsSnapshot=async()=>{
+    for(let attempt=0;attempt<4;attempt++) {
+      const start=minuteOf();
+      const value=await read(keysPath+'/'+issued.id+'/limits');
+      const end=minuteOf();
+      if(start===end)return {minute:start,value};
+    }
+    throw new Error('limits snapshot could not be pinned to one minute window');
+  };
   async function unknownWrite(kind) {
     phase(kind+'-open');
     await nav('API Keys');
-    const before=await read(keysPath),usage=await read(keysPath+'/'+issued.id+'/limits');
+    const dispatchesBefore=kind==='rotation'?await upstreamFacts():null;
+    const before=await read(keysPath),limits=await limitsSnapshot();
     const beforeKey=before.items.find(key=>key.id===issued.id);
     let mutations=0,reads=0,operation,committedStatus;
     let release;
@@ -96,7 +134,10 @@ export async function consoleFaults(page,{origin,tenant,width,issued,requestID,n
       if(kind==='rotation') {
         assert.equal(afterKey.revision,beforeKey.revision+1);assert.equal(afterKey.generations.length,beforeKey.generations.length+1);
         assert.equal(afterKey.generations.filter(value=>!value.retired&&value.expires).length,1);
-        assert.deepEqual(await read(keysPath+'/'+issued.id+'/limits'),usage);
+        const recoveredLimits=await limitsSnapshot();
+        const comparison=assertRotationLimitsUnchanged(limits,recoveredLimits);
+        assert.equal(await upstreamFacts(),dispatchesBefore,'rotation recovery dispatched no upstream request');
+        if(comparison.mode==='minute_reset')facts.observations.push({phase:'rotation-minute-boundary',...comparison});
         assert.deepEqual(await read('workspace/requests/'+requestID),snapshot);
         await page.unroute(routePath);
         phase('rotation-stacked-transition');

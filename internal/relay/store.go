@@ -5,6 +5,7 @@ import (
 	"crypto/subtle"
 	"database/sql"
 	"errors"
+	"log"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -14,7 +15,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	_ "github.com/mattn/go-sqlite3"
+	"github.com/mattn/go-sqlite3"
 	"golang.org/x/crypto/argon2"
 )
 
@@ -206,7 +207,7 @@ CREATE TABLE requests(id TEXT PRIMARY KEY, time TEXT NOT NULL, key_id TEXT, alia
 // capability's milestone (the video levels are declared in video_schema.go).
 // CurrentSchema is the newest storage version this binary creates or upgrades
 // to; the command contract and the serve gate read it instead of a literal.
-const CurrentSchema = 12
+const CurrentSchema = 13
 
 const currentSchema = CurrentSchema
 
@@ -438,6 +439,16 @@ func initSchemaAt(location Location, version int) (string, error) {
 		// Schema 12 is one pure CREATE TABLE/INDEX step; the same function runs
 		// on the explicit upgrade path.
 		if err = applySpeechDesignSchema(transaction); err != nil {
+			transaction.Rollback()
+			db.Close()
+			cleanup()
+			return "", err
+		}
+	}
+	if version >= performanceSchemaLevel {
+		// Schema 13 is a pure CREATE INDEX step over tables created above; the
+		// same function runs on the explicit upgrade path.
+		if err = applyPerformanceIndexes(transaction); err != nil {
 			transaction.Rollback()
 			db.Close()
 			cleanup()
@@ -775,17 +786,76 @@ func nullableText(value string) any {
 	return value
 }
 
+// storageAttemptTimeout bounds one attempt at a request-path write. A wait
+// that reaches it rolled the transaction back, so retryStorageWait can repeat
+// the operation with a fresh deadline instead of failing the request.
+const storageAttemptTimeout = 2 * time.Second
+
+// storageAttempts bounds how long a request-path write waits out a busy single
+// writer. Every attempt repeats a transaction that rolled back completely, so
+// the exact clock value, the admission record and the settlement contract are
+// unchanged; the retry only avoids turning a transient fsync or checkpoint
+// stall into a failed request and a permanently degraded process.
+const storageAttempts = 3
+
+// transientStorageWait classifies a write error as the driver-neutral "rolled
+// back while waiting" outcome rather than a storage fault. It lives beside the
+// driver selection and the transaction budget in the storage layer, so the
+// request-path policy only ever reasons about this one classification and never
+// about the concrete driver's error type.
+func transientStorageWait(err error) bool {
+	if err == nil {
+		return false
+	}
+	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
+		return true
+	}
+	var sqliteError sqlite3.Error
+	if errors.As(err, &sqliteError) {
+		return sqliteError.Code == sqlite3.ErrBusy || sqliteError.Code == sqlite3.ErrLocked
+	}
+	return false
+}
+
+// retryStorageWait repeats one fully rolled-back write while the single writer
+// is still busy at the deadline. Every operation it guards is idempotent:
+// Start is a plain primary-key INSERT, Finish re-derives settlement from
+// request_attempts and charge_entries, finishAttempt only updates a row whose
+// finished_at is still NULL, and the clock UPDATE writes the same exact value.
+// The retry is logged with its operation and underlying error class so the
+// first host-side wait can be attributed even when it eventually succeeds.
+func retryStorageWait(operation string, attempts int, action func() error) error {
+	var err error
+	for attempt := 1; attempt <= attempts; attempt++ {
+		err = action()
+		if err == nil || !transientStorageWait(err) {
+			return err
+		}
+		if attempt < attempts {
+			log.Printf("storage_wait_retry operation=%s attempt=%d error=%s", operation, attempt, storageErrorText(err))
+		}
+	}
+	return err
+}
+
 func (store *Store) Start(record Record) error {
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-	defer cancel()
 	// The request-start seam in the identity module resolves the snapshot and
 	// delegates the pure INSERT here, so request attribution, migration backfill
 	// and reporting classification cannot diverge.
-	return store.startRequest(ctx, record)
+	return retryStorageWait("start", storageAttempts, func() error {
+		ctx, cancel := context.WithTimeout(context.Background(), storageAttemptTimeout)
+		defer cancel()
+		return store.startRequest(ctx, record)
+	})
 }
 func (store *Store) Finish(record Record) error {
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-	defer cancel()
+	return retryStorageWait("finish", storageAttempts, func() error {
+		ctx, cancel := context.WithTimeout(context.Background(), storageAttemptTimeout)
+		defer cancel()
+		return store.finishRequest(ctx, record)
+	})
+}
+func (store *Store) finishRequest(ctx context.Context, record Record) error {
 	transaction, err := store.DB.BeginTx(ctx, nil)
 	if err != nil {
 		return err

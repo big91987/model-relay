@@ -1,0 +1,26 @@
+Independent QA focused Go run (candidate worktree), Run fd9c20f63919300448b6ca7cbc803c22 node qa execution 11.
+Command: go test ./internal/relay -count=1 -v -timeout 600s -run
+  '^(TestPerformanceQueryPlans|TestPerformanceIndexUpgradeConservation|
+     TestPerformanceIndexMigrationFailureRetainsSource|TestAdmissionUsageMatchesFullAggregates|
+     TestAdmissionUsageNeeds|TestUsageMinuteWindowBoundary|TestConsoleRequestIDQueryAtScale|
+     TestPendingBudgetScope|TestConsoleRequestIDQueryInProcess)$'
+Raw log: qa-focused-go-tests.log (same directory).
+
+PASS:
+- TestAdmissionUsageNeeds
+- TestAdmissionUsageMatchesFullAggregates
+- TestUsageMinuteWindowBoundary
+- TestPerformanceQueryPlans
+- TestPerformanceIndexUpgradeConservation
+- TestPerformanceIndexMigrationFailureRetainsSource
+- TestPendingBudgetScope (7 subtests)
+- TestConsoleRequestIDQueryInProcess
+- TestConsoleRequestIDQueryAtScale/inprocess (10,000 rows: 6,000 own + 4,000 neighbor)
+
+FAIL (environment only, not the product):
+- TestConsoleRequestIDQueryAtScale/actual_http: "real HTTP listener unavailable:
+  listen tcp 127.0.0.1:0: bind: operation not permitted" (sandbox denies local bind).
+
+Same-version host receipt for the same candidate (execution 9, go-relay group) shows
+TestConsoleRequestIDQueryAtScale/actual_http PASS in 8.02 s with a real listener.
+No product assertion failed in this QA run.

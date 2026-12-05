@@ -1,0 +1,6 @@
+=== go test ./tests/latency-experiment ===
+ok  	model-relay/tests/latency-experiment	1.467s
+exit=0
+=== go test ./cmd/model-relay -run deployment ===
+ok  	model-relay/cmd/model-relay	3.719s
+exit=0

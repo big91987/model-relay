@@ -1,0 +1,9 @@
+Sustained load and CPU profile: NOT RUN in the development sandbox.
+Reason: local port binding is denied in this session.
+Probe (python3, 127.0.0.1:0): PermissionError(1, 'Operation not permitted')
+Probe (unix socket bind): PermissionError(1, 'Operation not permitted')
+Go fixture observation: "real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted"
+Consequence: latencyfixture.New and the AC-2 direct/gateway arms cannot start here.
+Runnable substitutes in this environment: plans-baseline.txt, plans-optimized.txt,
+sql-profile-baseline.txt, sql-profile-optimized.txt (no listener required).
+Host commands: see development/implementation.md section "Blocked evidence and host rerun".

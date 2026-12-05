@@ -1,0 +1,51 @@
+Issue #192：集成候选的同版宿主 `make perf-sustained` 命令（研发节点正式等待回执）
+Run fd9c20f63919300448b6ca7cbc803c22；节点 development；执行 17；日期 2026-12-05
+
+候选状态（本工作树）：主干 5705dc9 + 候选 stash 557e867d220，已按设计 §11.1 解 `proxy.go`/`routing.go`
+冲突；保留 #189 Retry-After、#190 SSE 恢复/冷却、#197 paramFailure，并保留候选的
+storageFailureCause/fail(err)/retryStorageWait、精确时钟与 schema 13。`make format-check vet build`
+通过；AC-7/AC-8 与冲突相邻定向用例（InProcess、-race）通过；写事务计数 10.00 提交/请求（3 个
+console_clock）不变。集成记录见 evidence/integration-merge.txt。
+
+一、候选（当前工作树；在可绑定 loopback 端口、无其它重负载的宿主执行）
+  cd <workspace>
+  make perf-sustained SEED=10000 LABEL=optimized \
+    EVIDENCE="$PWD/test-results/host-issue192-<run>/optimized-seed-10000"
+
+  或等价的命令行赋值：
+  SEED=10000 LABEL=optimized \
+    EVIDENCE="$PWD/test-results/host-issue192-<run>/optimized-seed-10000" \
+    make perf-sustained
+
+  参数口径（项目既有、未改）：受控 50 ms 上游；20 并发；每臂 30 s 预热；每轮 60 s；
+  三轮固定顺序 direct,gateway,direct,gateway,direct,gateway（三对 60 s）；seed=10000。
+  预计 8–10 分钟。阈值：逐轮成功率 ≥99%；每轮网关成功吞吐 ≥直连中位数 70%；
+  成功请求 P95 增量 ≤100 ms；第 3 轮比例相对第 1 轮下降 ≤10pp、P95 增量增长 ≤50 ms。
+  失败 503 的 P95 不得用于 AC-2.3。
+
+二、基线：无需重跑，引用已真实“重现退化”的同条件回执
+  test-results/host-issue192-90iedc8b/baseline-seed-10000/（f9c1860，receipt exit_code 0、seed 10000、
+  EXPECT=degraded；三轮网关 66.22/45.90/36.97 RPS，中位 45.90 vs 直连 390.67 = 11.7%，
+  P95 增量中位 461.69 ms）。
+  当前夹具哈希与该回执 fixture_source 逐项一致（本轮复核未变）：
+    tests/latency-experiment/main.go        340403f581f60cc10d61dbdddfa3d8eb4dc2242326fbdc94b1581896ad6cf78d
+    tests/latency-experiment/plans.go       2d7ebaff7877c2d7ffb97a571973228ab07cd26379626648ed8659a92d061000
+    tests/latency-experiment/sustained.go    f462ec03b063703c8b0d6c09affa07229a24669052d3fb9dde01666f3f92dc21
+    tests/latencyfixture/fixture.go          9aba808c14488daa71148f7e6c4c0330b32eb8c0ab7a9fe4af559969cbb00dcb
+    tests/latencyfixture/seed.go             28091a36a837784701c15d04e36d59ed05ea9a060452a053578034d8ca7b9c3e
+  旧候选 host-issue192-2kwu13l2 只作方向参考，不替代本次集成候选复跑。
+
+三、需要回传的产物
+  1) 证据目录整体：runner.log、optimized-rounds.json、optimized-sustained-summary.json、
+     optimized-phase-profile.txt、optimized-gateway-cpu-top.txt、plans-optimized-sustained.txt、
+     receipt.json（含 elapsed/exit_code/各文件 sha256 与 bytes）。
+  2) 逐请求样本目录（若 harness 另写）：test-results/latency-sustained/<stamp>-optimized-raw/
+     （round-1..3 的 direct/gateway JSONL，含 status、error.code、request_id、started/finished）。
+  3) stderr 日志行：`storage_wait_retry operation=<op> attempt=<n> error=<class>` 与（若有）
+     `storage_write_failed operation=<op> error=<class>`；它们直接给出第一次底层等待。
+
+四、说明
+  - 本研发沙箱禁止 loopback 绑定，无法在本地执行该命令；执行 17 在此节点正式等待宿主回执。
+  - 性能通过后，按 §11.4 对齐 AC-7/AC-8 持久用例、跑 `make verify-change`，再由独立 QA 用同一夹具、
+    同一 seed、同一门槛独立复测并保留原始逐轮文件。
+  - 本文件只固定命令、可比基线与候选指纹，不预判结果。

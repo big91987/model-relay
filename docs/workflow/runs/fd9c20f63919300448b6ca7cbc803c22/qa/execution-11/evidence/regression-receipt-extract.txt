@@ -1,0 +1,49 @@
+SOURCE test-results/verification/20261205T110256Z-2518574473/verify.log
+SHA256 da9e95a20fd525208942303cddb2f0651a401625ca8be44e087c4155e61d4ed3
+BYTES 1196034
+
+CHANGE_SELECTION {"status":"widened","groups":[{"id":"full-quick","reason":"rule toolchain via Makefile (+7 more trigger paths)","commands":[["make","verify-quick-gates"]],"needs_node_deps":true,"budget_ms":1500000},{"id":"go-relay","reason":"rule relay-go-shared via internal/relay/accounting.go (+6 more trigger paths)","commands":[["go","test","-race","-count=1","-v","-timeout=0","./internal/relay","-parallel=4"]],"uncapped":true,"budget_ms":0}],"outside_rules":["tests/latencyfixture/fixture.go","tests/latencyfixture/seed.go"],"widenings":[{"to":"full-quick","reason":"有规则之外的改动，运行整套快测：tests/latencyfixture/fixture.go, tests/latencyfixture/seed.go"},{"to":"full-quick","reason":"full quick gate already runs: node-frontend, node-test-files-matched, browser-console-quick"}],"test_group_count":2}
+GATE_START timeout_ms=0 started_utc=2026-12-05T11:03:07.879873Z groups=2 uncapped=1 commands=change-selection
+COMMAND_START stage=full-quick: make verify-quick-gates started_utc=2026-12-05T11:03:25.219328Z budget_ms=1499999
+ℹ tests 86
+ℹ pass 86
+ℹ fail 0
+BROWSER_CONSOLE width=1280 result=passed provider=controlled_http_not_supplier
+BROWSER_CONSOLE width=1440 result=passed provider=controlled_http_not_supplier
+BROWSER_CONSOLE width=390 result=passed provider=controlled_http_not_supplier
+BROWSER_PHASE name=console state=end utc=2026-12-05T11:11:04.62663Z elapsed_ms=324473 ok=true
+COMMAND_END stage=full-quick: make verify-quick-gates exit=0 cancelled=false execute_ms=459439 group_check_ms=0
+COMMAND_START stage=go-relay: go test -race -count=1 -v -timeout=0 ./internal/relay -parallel=4 started_utc=2026-12-05T11:11:04.635755Z budget_ms=0 uncapped=true
+--- PASS: TestAdmissionUsageNeeds (0.00s)
+--- PASS: TestConsoleMigrationConservation (3.98s)
+--- PASS: TestPendingBudgetScope (0.00s)
+    --- PASS: TestPendingBudgetScope/tenant_hard_wins_over_key_hard (0.00s)
+    --- PASS: TestPendingBudgetScope/key_hard_only (0.00s)
+    --- PASS: TestPendingBudgetScope/tenant_soft_budget_is_not_a_hard_commitment (0.00s)
+    --- PASS: TestPendingBudgetScope/key_soft_budget_is_not_a_hard_commitment (0.00s)
+    --- PASS: TestPendingBudgetScope/tpm_only_never_owns_the_pending_block (0.00s)
+    --- PASS: TestPendingBudgetScope/hard_without_budget_is_not_a_fee_commitment (0.00s)
+    --- PASS: TestPendingBudgetScope/tenant_nil_budget_falls_back_to_key (0.00s)
+--- PASS: TestExplicitUpgradeConservation (0.04s)
+--- PASS: TestAdmissionUsageMatchesFullAggregates (1.54s)
+--- PASS: TestPerformanceQueryPlans (2.81s)
+--- PASS: TestPerformanceIndexMigrationFailureRetainsSource (2.02s)
+--- PASS: TestPerformanceIndexUpgradeConservation (2.06s)
+--- PASS: TestMeteringBudgetKeyIsolationActualHTTP (3.72s)
+--- PASS: TestConsoleRequestIDQueryInProcess (14.87s)
+--- PASS: TestMeteringBudgetKeyIsolationInProcess (3.52s)
+--- PASS: TestConsoleRequestIDQueryAtScale (16.22s)
+    --- PASS: TestConsoleRequestIDQueryAtScale/inprocess (8.19s)
+    --- PASS: TestConsoleRequestIDQueryAtScale/actual_http (8.02s)
+--- PASS: TestUsageMinuteWindowBoundary (1.75s)
+COMMAND_END stage=go-relay: go test -race -count=1 -v -timeout=0 ./internal/relay -parallel=4 exit=0 cancelled=false execute_ms=1022194 group_check_ms=0
+REAL_SEEDANCE status=not_run reason=private_config_absent group=real-seedance-private
+REAL_SPEECH_ASYNC status=not_run reason=private_config_absent group=real-speech-async-private
+REAL_SPEECH_CLONE status=not_run reason=private_config_absent group=real-speech-clone-private
+REAL_SPEECH_DESIGN status=not_run reason=private_config_absent group=real-speech-design-private
+REAL_SPEECH status=not_run reason=private_config_absent group=real-speech-private
+REAL_SPEECH_STREAM status=not_run reason=private_config_absent group=real-speech-stream-private
+GATE_END exit=0 cancelled=false failed_commands=0 finished_utc=2026-12-05T11:28:06.781517Z
+
+NOTE: source tree head f9c1860; source_unchanged=true; candidate_unchanged=true;
+selected groups: full-quick (exit 0, 459439 ms) and go-relay (exit 0, 1022194 ms); gate exit 0.

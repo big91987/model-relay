@@ -45,9 +45,6 @@ func (server *Server) routedGenerate(writer http.ResponseWriter, request *http.R
 		if code != "" {
 			status := 503
 			state := "rejected"
-			if code == "storage_unavailable" {
-				server.storageFailure()
-			}
 			if code == "unauthorized" {
 				status = 401
 			}
@@ -110,8 +107,8 @@ func (server *Server) routedGenerate(writer http.ResponseWriter, request *http.R
 			elapsed := time.Since(started).Milliseconds()
 			attempt.Finished = &ended
 			attempt.Duration = &elapsed
-			if server.Store.finishAttempt(record.ID, attempt) != nil {
-				server.storageFailure()
+			if err := server.Store.finishAttempt(record.ID, attempt); err != nil {
+				server.storageFailureCause("finish_attempt", err)
 				return false
 			}
 			return true
@@ -148,9 +145,9 @@ func (server *Server) routedGenerate(writer http.ResponseWriter, request *http.R
 		}
 		if server.Store.Schema >= 3 {
 			if _, err := server.Store.DB.Exec("UPDATE attempt_dispatches SET possible=1 WHERE request_id=? AND ordinal=?", record.ID, attempt.Ordinal); err != nil {
+				server.storageFailureCause("dispatch_mark", err)
 				persist("rejected", "storage_unavailable")
 				output.stop()
-				server.storageFailure()
 				respond(503, "rejected", "storage_unavailable")
 				return
 			}

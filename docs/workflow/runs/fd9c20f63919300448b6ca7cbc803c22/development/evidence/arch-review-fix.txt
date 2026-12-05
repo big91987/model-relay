@@ -1,0 +1,129 @@
+Issue #192 架构审查返工证据（研发，执行 20，2026-12-05T13:28:32Z）
+
+A) 审查回执（harness-output/review.json）
+{
+  "candidate": "8b0463ccdda3e4a224032afeb722fb290b99f105",
+  "base": "5705dc909500756e73bc5f637fdf055c70631ba7",
+  "source_inventory_sha256": "899e24194338c71287fd1a040c8f12ebcf35116187eba63a94fa0387767461ff",
+  "source_unchanged": true,
+  "tool_exit_codes": {
+    "archcheck": 0
+  },
+  "architecture_model_status": "findings",
+  "review_mode": "incremental",
+  "changed_paths": 12,
+  "model_called": true,
+  "baseline_findings": 0,
+  "regressions": 2,
+  "advisories": 0,
+  "unresolved": 0,
+  "model_scope_sha256": "78eb6aa4995db0156f04e96fba5ebe73afdeb3fae9ee8b9882e6b7ec142dace2",
+  "model_batches": {
+    "planned": 1,
+    "completed": 1
+  },
+  "errors": [],
+  "exit_code": 10,
+  "report_files": {
+    "archcheck": "harness-output/architecture/latest-report.json",
+    "comparison": "harness-output/architecture-disposition.json"
+  }
+}
+
+B) 两条 regression 原文（harness-output/architecture-disposition.json 节选）
+check=dependency_direction disposition=new_or_extended
+On main the request-path storage wait classification did not exist, so no code depended on the concrete database driver. The candidate adds transientStorageWait in server.go which imports the driver package sqlite3 and inspects sqlite3.Error codes (C653-C656). This leaks a protocol/external implementation detail (the specific SQLite driver error type) into the relay's storage-policy layer, coupling request-lifecycle policy to the driver library rather than to a driver-neutral error abstraction. The retry decision (retryStorageWait) is now expressed in terms of a concrete driver type instead of a storage-interface error, so replacing or wrapping the driver changes buffered behavior in the policy layer.
+
+check=state_ownership disposition=worsened
+On main advanceClock() committed the clock UPDATE first (C244-C245, C277) and then, under clockMu, read/updated store.clockWarned and store.effectiveTime (C278-C283). The candidate moves the clockWarned read-and-set inside the retryable persist closure (C262-C269) so the sticky warning flag is mutated inside a transaction body that may be rolled back and retried. A rolled-back attempt can set store.clockWarned before later failing, so the warning-latch state (shared mutable server state) is now written on a non-committed attempt, splitting ownership of a sticky flag across the transaction and the process mutex. Additionally observed is now a closure-captured variable written inside persist (C262) and read after retry (C278), so on a retried write the effective-time high-water and the warning flag derive from possibly a different attempt than the committed one.
+
+C) 修复后依赖检查：请求路径策略文件不再引用驱动
+server.go sqlite3 hits: 0
+18:	"github.com/mattn/go-sqlite3"
+157:	db, err := sql.Open("sqlite3", destination.String())
+813:	var sqliteError sqlite3.Error
+815:		return sqliteError.Code == sqlite3.ErrBusy || sqliteError.Code == sqlite3.ErrLocked
+
+D) 源文件 sha256（修复后）
+aeae0cd261031967947da2e01d2437c53a975ba1c6602ac8faf97a8eccc95aac  internal/relay/server.go
+9060a62d2f6f07fc15dc21d06d0323a5c881d9fa86e4930f533bfe02fd8f983b  internal/relay/store.go
+70f8cd2d6d6052a0d659950dccdf058da303d191963ca4219a9b8f66e8fbf874  internal/relay/console_clock.go
+da0cbb4b6593918bbfe1bf7dc7684039d0e7472d73b6edb7fd1b03fb996c1963  internal/relay/routing.go
+21ea6ed691fc5993daf5c9070890d35cf03a8ba7730ac861ec2988688ea0b6b5  internal/relay/storage_wait_test.go
+
+E) 修复 1：dependency_direction —— 分类归位到存储层
+   变更：transientStorageWait 由 server.go 移入 store.go，紧邻驱动的选择/打开（sql.Open("sqlite3", …)）
+         与 retryStorageWait/单次预算常量；store.go 由匿名导入改为命名导入并使用 sqlite3.Error 分类。
+         请求路径策略（server.go）不再导入 sqlite3，也不出现 context.DeadlineExceeded/Canceled 判断；
+         它只通过 retryStorageWait 的返回结果看到“是否继续重试”，不再接触驱动类型。
+   语义：分类规则逐条不变（context.DeadlineExceeded / context.Canceled / sqlite3 ErrBusy / ErrLocked）；
+         其余 SQLite 错误仍是硬故障，不重试、记 storage_write_failed 并粘性 degraded。
+   证据：C 段 grep（server.go 0 处 sqlite3）；TestTransientStorageWaitClassification 原断言原样通过。
+
+F) 修复 2：state_ownership —— 进程状态只由已提交的写入发布
+   变更（console_clock.go advanceClock）：
+   - 撤销“在可回滚 persist 闭包内读写 clockWarned、写 observed”的做法；
+   - persist 仅在 Commit 成功后把本次提交的 observed 交给 committed，drift 取本次提交读到的 previous；
+   - Commit 成功后，在 clockMu 下一次性发布：warn 判定 + clockWarned 粘性置位 + effectiveTime 高水位。
+   结果：回滚/重试的尝试不会锁存警告、不会抬高 effectiveTime；重试成功后发布的值必来自提交成功的那次尝试，
+         与主干语义（先提交、后更新进程状态）一致。精确纳秒、不向未来取整、不改变分钟/期间归属均未改。
+   相邻同类别（本次一并收紧，不改公开行为）：routing.go beginAttempt 的 dispatchSequence++ 与 Attempt 构造
+         移出 retryStorageWait 闭包，每次请求只分配一次；重试只重复事务内 INSERT，返回的 attempt 与提交行一致。
+
+G) 修前可捕捉性（变异核验，已还原）
+   1) 用 8b0463c（审查候选）的 console_clock.go 覆盖当前实现，仅跑新用例：
+      go test -race -run '^TestAdvanceClockLatchRequiresCommittedWrite$' ./internal/relay
+      → FAIL storage_wait_test.go:170: a rolled-back clock write latched the sticky drift warning
+   2) 还原后同一命令 PASS；当前 console_clock.go sha256=70f8cd2d6d6052a0d659950dccdf058da303d191963ca4219a9b8f66e8fbf874。
+   3) 新用例 TestAdvanceClockLatchRequiresCommittedWrite：
+      - 先提交 effective=2026-12-05T12:00:00.5Z 作为高水位；
+      - 安装 BEFORE UPDATE 触发器 RAISE(ABORT) 制造确定性提交失败，宿主钟回拨 10 分钟（drift>1min）；
+      - 断言：advanceClock 返回错误、clockWarned=false、effectiveTime 与 durable 行仍为 effective；
+      - 删除触发器后同一回拨观测提交：clockWarned=true（恰在有提交时锁存一次）、高水位不下降、durable 行不变。
+   4) dependency_direction 为结构性修复，由 C 段 grep 与下一次架构审查核对；行为由既有分类用例守住。
+
+H) 本地执行（沙箱；ActualHTTP 因禁止监听留宿主固定回归）
+   make format-check → 通过
+   go vet ./...       → 通过
+   make build         → 通过（bin/model-relay）
+   make architecture-check → conformant（snapshot c075fe6a8967e1b86f5c816cf3571b3a60c9026fe84d61239dbbcf26393da7c7）
+   go test -race -count=1（定向集）：
+     PASS TestRequestStartRetriesWhileWriterIsBusy
+     PASS TestTransientStorageWaitClassification
+     PASS TestClockPersistsExactSubSecondHighWater
+     PASS TestAdvanceClockLatchRequiresCommittedWrite
+     PASS TestBeginAttemptRetriesWhileWriterIsBusy
+     PASS TestTerminalWriteWaitRetriesAndSettles
+     PASS TestStorageFailureDiagnostics
+     PASS TestRejectedStartFailureKeepsPublicContract
+     PASS TestAdmissionUsageMatchesFullAggregates / TestUsageMinuteWindowBoundary / TestAdmissionUsageNeeds
+     PASS TestPerformanceIndexUpgradeConservation / TestPerformanceIndexMigrationFailureRetainsSource / TestPerformanceQueryPlans
+     PASS TestConsoleClockRecoveryInProcess / TestConsoleClockRecoverySubSecondInProcess
+     PASS TestConsoleGenerationExactDeadline
+     PASS TestConsoleRequestIDQueryAtScale/inprocess（万级日志精确查询）
+     FAIL(沙箱) TestConsoleClockRecoveryActualHTTP、TestConsoleRequestIDQueryAtScale/actual_http
+         原因：listen tcp 127.0.0.1:0: bind: operation not permitted（非产品错误，宿主固定回归覆盖原用例）
+   写事务：本次 diff 未新增/删除/合并任何 Begin/Commit 或 SQL 语句（advanceClock 仍 1 个事务/次、路由仍 1 个事务/次，
+   普通成功请求仍 10 个同步提交其中 3 个 console_clock）；无新增查询、索引、schema 或并发变化。
+
+I) 性能回执适用范围（如实说明）
+   宿主持续负载回执 test-results/host-issue192-_e3bdv6j/（receipt sha256 4632ad98…）采集于上一候选文件集；
+   本轮 5 个文件（server.go/store.go/console_clock.go/routing.go/storage_wait_test.go）变动为分类归位、
+   提交后发布与闭包外分配，写路径事务数/语句/索引/并发均未变。若流水线要求“回执与源码哈希逐文件同版”，
+   需协调者在宿主用 `make perf-sustained` 重采；本节点不自行宣称同哈希。
+
+J) 范围冻结与同版性能等待（用户补充，执行 20 续）
+   本轮仅处理架构审查 19 的两项 regression：`routing.go` 已还原为审查候选 8b0463c 原文
+   （dispatchSequence/Attempt 构造重新在 persist 闭包内，行为与候选一致）；错误响应、事务重试口径、
+   精确时钟与其它候选行为未动。相对审查候选 8b0463c 的差异仅 4 个文件：
+     internal/relay/server.go、internal/relay/store.go、internal/relay/console_clock.go（产品）
+     internal/relay/storage_wait_test.go（新增用例）
+   相对宿主回执 host-issue192-_e3bdv6j 的 snapshot（726 文件）逐文件 sha256 差异：
+     console_clock.go、server.go、store.go、storage_wait_test.go（本轮回工），
+     storage_terminal_test.go（测试文件，审查候选已如此，非本轮产物；测试不进入二进制）。
+   运行源码已变，按既定阶段先正式等待同版 `make perf-sustained` 回执（命令与产物口径复用
+   evidence/host-perf-sustained-command.txt，输出到新目录 test-results/host-issue192-<run>/）；
+   改前基线继续引用 f9c1860 的 host-issue192-90iedc8b，同一固定夹具。
+   回执到达并核对通过后，才进入 `make verify-change`、架构复核与独立 QA。
+   还原后定向复验：format-check/vet/build 通过；-race 下分类用例、时钟提交归属用例、精确亚秒高水位、
+   start/begin_attempt 写等待重试用例全部 PASS（13.9 s）。

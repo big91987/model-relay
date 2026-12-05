@@ -90,34 +90,151 @@ func limitsFor(transaction *sql.Tx, ownerType, ownerID string) (ResourceLimits, 
 	return value, err
 }
 
+// usageNeeds is the set of usage dimensions one caller actually decides on.
+// Admission only reads a dimension whose limit or budget is configured and,
+// for token/fee dimensions, only when the request carries the matching unit.
+// The management read keeps the full set so its published usage is unchanged.
+type usageNeeds struct {
+	calls       bool
+	rpm         bool
+	tokens      bool
+	concurrency bool
+	fee         bool
+	pending     bool
+}
+
+// fullUsageNeeds is the original usageFor contract: every dimension the
+// management read model publishes.
+var fullUsageNeeds = usageNeeds{calls: true, rpm: true, tokens: true, concurrency: true, fee: true, pending: true}
+
+// admissionUsageNeeds derives the dimensions admitReservation must read for one
+// owner. A nil limit never rejects, so its dimension is never queried. A zero
+// budget rejects unconditionally before any usage matters, matching the
+// original check order. Tokens is nil for character-metred capabilities, so
+// TPM is never read for them.
+func admissionUsageNeeds(limits ResourceLimits, tokens *int64) usageNeeds {
+	return usageNeeds{
+		calls:       limits.Calls != nil,
+		rpm:         limits.RPM != nil,
+		tokens:      tokens != nil && limits.TPM != nil,
+		concurrency: limits.Concurrency != nil,
+		fee:         limits.Budget != nil && *limits.Budget != 0,
+	}
+}
+
+// usageFor keeps its published semantics: the management read model asks for
+// every dimension and receives exactly the values the original aggregate
+// produced.
 func usageFor(transaction *sql.Tx, ownerType, ownerID, period, minute string) (ResourceUsage, error) {
-	column := "tenant_id"
+	return readUsage(transaction, ownerType, ownerID, period, minute, fullUsageNeeds)
+}
+
+// usageSQLSet holds the single source of each usage-read statement for one
+// owner type. readUsage consumes it and the plan regression test explains the
+// same strings, so a shape change cannot leave the evidence behind.
+type usageSQLSet struct {
+	calls, rpm, held, tokens, fee, corrections, legacy string
+}
+
+func usageSQL(ownerType string) usageSQLSet {
+	column, suffix := "tenant_id", "tenant"
 	if ownerType == "key" {
-		column = "key_id"
+		column, suffix = "key_id", "key"
 	}
+	return usageSQLSet{
+		calls:       "SELECT count(*) FROM admissions INDEXED BY admissions_" + suffix + "_period WHERE " + column + "=? AND period=?",
+		rpm:         "SELECT count(*) FROM admissions INDEXED BY admissions_" + suffix + "_minute WHERE " + column + "=? AND minute=?",
+		held:        "SELECT coalesce(sum(CASE WHEN running=1 THEN 1 ELSE 0 END),0),coalesce(sum(tokens_reserved),0),coalesce(sum(fee_reserved),0),coalesce(sum(pending),0) FROM admissions INDEXED BY admissions_" + suffix + "_held WHERE " + column + "=? AND (running=1 OR pending>0 OR tokens_reserved>0 OR fee_reserved>0)",
+		tokens:      "SELECT coalesce(sum(c.input_tokens+c.output_tokens),0) FROM admissions a INDEXED BY admissions_" + suffix + "_minute CROSS JOIN charge_entries c ON c.request_id=a.request_id WHERE a." + column + "=? AND a.minute=?",
+		fee:         "SELECT coalesce(sum(c.fee),0) FROM admissions a INDEXED BY admissions_" + suffix + "_period CROSS JOIN charge_entries c ON c.request_id=a.request_id WHERE a." + column + "=? AND c.period=?",
+		corrections: "SELECT coalesce(sum(c.amount),0) FROM bills b CROSS JOIN bill_corrections c INDEXED BY bill_corrections_bill ON c.bill_id=b.id WHERE b.tenant_id=? AND c.period=?",
+		legacy:      "SELECT coalesce(sum(CASE WHEN l.period=? THEN 1 ELSE 0 END),0),coalesce(sum(CASE WHEN substr(r.time,1,16)=? THEN 1 ELSE 0 END),0) FROM legacy_pending l INDEXED BY legacy_pending_unresolved JOIN requests r ON r.id=l.request_id JOIN key_controls c ON c.key_id=r.key_id WHERE l.resolved=0 AND c." + column + "=?",
+	}
+}
+
+// admissionClockSQL is the single admission-clock read. The sort key
+// julianday(accepted) is unchanged from the pre-index implementation; the
+// expression index lets SQLite return the maximum without a table scan whose
+// cost grows with every accepted request.
+const admissionClockSQL = "SELECT accepted FROM admissions INDEXED BY admissions_clock ORDER BY julianday(accepted) DESC LIMIT 1"
+
+// pendingFeeBlock statements keep the post-#186 ownership rules and read the
+// same rows as before; schema 13 only supplies partial indexes for them.
+const (
+	pendingLegacyTenantSQL    = "SELECT count(*) FROM legacy_pending l JOIN requests r ON r.id=l.request_id JOIN key_controls c ON c.key_id=r.key_id WHERE l.resolved=0 AND c.tenant_id=?"
+	pendingLegacyKeySQL       = "SELECT count(*) FROM legacy_pending l JOIN requests r ON r.id=l.request_id JOIN key_controls c ON c.key_id=r.key_id WHERE l.resolved=0 AND c.key_id=?"
+	pendingUnboundedTenantSQL = "SELECT count(*) FROM admissions a JOIN request_prices p ON p.request_id=a.request_id WHERE a.tenant_id=? AND a.pending>0 AND (p.max_input=0 OR p.max_output=0)"
+	pendingUnboundedKeySQL    = "SELECT count(*) FROM admissions a JOIN request_prices p ON p.request_id=a.request_id WHERE a.key_id=? AND a.pending>0 AND (p.max_input=0 OR p.max_output=0)"
+)
+
+// readUsage reads only the requested dimensions with the schema 13 indexes.
+// Each statement is scoped to one owner, so its cost follows that owner's
+// current period/minute rows instead of the whole history. INDEXED BY pins the
+// plan; the index set is validated on open, so a missing index is an open-time
+// failure rather than a silent regression to a table scan.
+func readUsage(transaction *sql.Tx, ownerType, ownerID, period, minute string, needs usageNeeds) (ResourceUsage, error) {
+	query := usageSQL(ownerType)
 	var value ResourceUsage
-	err := transaction.QueryRow("SELECT coalesce(sum(CASE WHEN period=? THEN 1 ELSE 0 END),0),coalesce(sum(CASE WHEN minute=? THEN 1 ELSE 0 END),0),coalesce(sum(CASE WHEN running=1 THEN 1 ELSE 0 END),0),coalesce(sum(tokens_reserved),0),coalesce(sum(fee_reserved),0),coalesce(sum(pending),0) FROM admissions WHERE "+column+"=?", period, minute, ownerID).Scan(&value.Calls, &value.RPM, &value.Concurrency, &value.TPM, &value.Reserved, &value.Pending)
-	if err != nil {
-		return value, err
+	if needs.calls {
+		if err := transaction.QueryRow(query.calls, ownerID, period).Scan(&value.Calls); err != nil {
+			return value, err
+		}
 	}
-	var knownTokens int64
-	err = transaction.QueryRow("SELECT coalesce(sum(CASE WHEN a.minute=? THEN c.input_tokens+c.output_tokens ELSE 0 END),0),coalesce(sum(CASE WHEN c.period=? THEN c.fee ELSE 0 END),0) FROM charge_entries c JOIN admissions a ON a.request_id=c.request_id WHERE a."+column+"=?", minute, period, ownerID).Scan(&knownTokens, &value.Fee)
-	if err != nil {
-		return value, err
+	if needs.rpm {
+		if err := transaction.QueryRow(query.rpm, ownerID, minute).Scan(&value.RPM); err != nil {
+			return value, err
+		}
 	}
-	value.TPM += knownTokens
-	var legacyCalls, legacyRPM int64
-	if transaction.QueryRow("SELECT coalesce(sum(CASE WHEN l.period=? THEN 1 ELSE 0 END),0),coalesce(sum(CASE WHEN substr(r.time,1,16)=? THEN 1 ELSE 0 END),0) FROM legacy_pending l JOIN requests r ON r.id=l.request_id JOIN key_controls c ON c.key_id=r.key_id WHERE l.resolved=0 AND c."+column+"=?", period, minute, ownerID).Scan(&legacyCalls, &legacyRPM) != nil {
-		return value, errors.New("historical usage scan failed")
+	if needs.concurrency || needs.tokens || needs.fee || needs.pending {
+		var running, reservedTokens, reservedFee, pending int64
+		if err := transaction.QueryRow(query.held, ownerID).Scan(&running, &reservedTokens, &reservedFee, &pending); err != nil {
+			return value, err
+		}
+		// Rows excluded by the partial index carry zero in all four columns, so
+		// these sums equal the whole-owner sums the original aggregate produced.
+		if needs.concurrency {
+			value.Concurrency = running
+		}
+		if needs.tokens {
+			value.TPM += reservedTokens
+		}
+		if needs.fee {
+			value.Reserved = reservedFee
+		}
+		if needs.pending {
+			value.Pending = pending
+		}
 	}
-	value.Calls += legacyCalls
-	value.RPM += legacyRPM
-	if ownerType == "tenant" {
-		var adjustment int64
-		err = transaction.QueryRow("SELECT coalesce(sum(c.amount),0) FROM bill_corrections c JOIN bills b ON b.id=c.bill_id WHERE b.tenant_id=? AND c.period=?", ownerID, period).Scan(&adjustment)
-		value.Fee += adjustment
+	if needs.tokens {
+		var knownTokens int64
+		if err := transaction.QueryRow(query.tokens, ownerID, minute).Scan(&knownTokens); err != nil {
+			return value, err
+		}
+		value.TPM += knownTokens
 	}
-	return value, err
+	if needs.fee {
+		var fee int64
+		if err := transaction.QueryRow(query.fee, ownerID, period).Scan(&fee); err != nil {
+			return value, err
+		}
+		value.Fee = fee
+		if ownerType == "tenant" {
+			var adjustment int64
+			if err := transaction.QueryRow(query.corrections, ownerID, period).Scan(&adjustment); err != nil {
+				return value, err
+			}
+			value.Fee += adjustment
+		}
+	}
+	if needs.calls || needs.rpm {
+		var legacyCalls, legacyRPM int64
+		if transaction.QueryRow(query.legacy, period, minute, ownerID).Scan(&legacyCalls, &legacyRPM) != nil {
+			return value, errors.New("historical usage scan failed")
+		}
+		value.Calls += legacyCalls
+		value.RPM += legacyRPM
+	}
+	return value, nil
 }
 
 // feeBudgetScope reports the one scope whose hard fee budget the unresolved
@@ -144,18 +261,18 @@ func pendingFeeBlock(transaction *sql.Tx, scope, tenantID, keyID string) (string
 	if scope == "" {
 		return "", nil
 	}
-	legacyColumn, admissionColumn, id := "c.key_id", "a.key_id", keyID
+	legacyQuery, admissionQuery, id := pendingLegacyKeySQL, pendingUnboundedKeySQL, keyID
 	if scope == "tenant" {
-		legacyColumn, admissionColumn, id = "c.tenant_id", "a.tenant_id", tenantID
+		legacyQuery, admissionQuery, id = pendingLegacyTenantSQL, pendingUnboundedTenantSQL, tenantID
 	}
 	var pending int
-	if err := transaction.QueryRow("SELECT count(*) FROM legacy_pending l JOIN requests r ON r.id=l.request_id JOIN key_controls c ON c.key_id=r.key_id WHERE l.resolved=0 AND "+legacyColumn+"=?", id).Scan(&pending); err != nil {
+	if err := transaction.QueryRow(legacyQuery, id).Scan(&pending); err != nil {
 		return "", err
 	}
 	if pending > 0 {
 		return scope + "_historical_usage_pending", nil
 	}
-	if err := transaction.QueryRow("SELECT count(*) FROM admissions a JOIN request_prices p ON p.request_id=a.request_id WHERE "+admissionColumn+"=? AND a.pending>0 AND (p.max_input=0 OR p.max_output=0)", id).Scan(&pending); err != nil {
+	if err := transaction.QueryRow(admissionQuery, id).Scan(&pending); err != nil {
 		return "", err
 	}
 	if pending > 0 {
@@ -247,7 +364,7 @@ func admitReservation(transaction *sql.Tx, request admissionRequest) (string, in
 		if err != nil {
 			return "storage_unavailable", 503
 		}
-		used, err := usageFor(transaction, owner.kind, owner.id, period, minute)
+		used, err := readUsage(transaction, owner.kind, owner.id, period, minute, admissionUsageNeeds(limits, request.Tokens))
 		if err != nil {
 			return "storage_unavailable", 503
 		}
@@ -325,7 +442,10 @@ func rpmRetryAfter(accepted, wall time.Time) int {
 
 func admissionClock(transaction *sql.Tx, now time.Time) time.Time {
 	var latest sql.NullString
-	if transaction.QueryRow("SELECT accepted FROM admissions ORDER BY julianday(accepted) DESC LIMIT 1").Scan(&latest) == nil && latest.Valid {
+	// The sort key is unchanged (julianday(accepted)); the expression index
+	// answers the descending order without scanning and sorting every
+	// admission the installation has ever accepted.
+	if transaction.QueryRow(admissionClockSQL).Scan(&latest) == nil && latest.Valid {
 		parsed, err := time.Parse(time.RFC3339Nano, latest.String)
 		if err == nil && parsed.After(now) {
 			return parsed

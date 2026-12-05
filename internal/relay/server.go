@@ -162,6 +162,36 @@ func (server *Server) storageFailure() {
 	server.degraded.Store(true)
 	log.Print("storage_write_failed")
 }
+
+// storageFailureCause records one failed request-path storage operation and
+// keeps the existing fail-stop contract: any write failure latches degraded so
+// the gateway stops serving rather than answering with accounting it cannot
+// verify, and the health endpoint keeps reporting 503 until recovery has run.
+// The operation and the underlying error class are logged because the old
+// message discarded them, which is why the first host failure could not be
+// attributed.
+func (server *Server) storageFailureCause(operation string, err error) {
+	log.Printf("storage_write_failed operation=%s error=%s", operation, storageErrorText(err))
+	server.degraded.Store(true)
+}
+
+// storageErrorText keeps the diagnostic class of a storage error in the log
+// without echoing unbounded text.
+func storageErrorText(err error) string {
+	if err == nil {
+		return "unknown"
+	}
+	text := strings.Map(func(character rune) rune {
+		if character == '\n' || character == '\r' {
+			return ' '
+		}
+		return character
+	}, err.Error())
+	if len(text) > 160 {
+		text = text[:160]
+	}
+	return text
+}
 func jsonInput(writer http.ResponseWriter, request *http.Request, target any) error {
 	return jsonInputLimit(writer, request, target, 64*1024, 10*time.Second)
 }
