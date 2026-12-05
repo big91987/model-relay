@@ -1,0 +1,69 @@
+# Issue #186 regression receipt extract (execution 8, redacted)
+# source: retained connector log command-8.log sha256 0d66dc9d909d514c3b361dbe878a41997227f57ebdfd39381f1c7eb547ca492d
+# real providers: Not Run / not applicable
+
+CHANGE_SELECTION {"status":"ok","groups":[{"id":"core","reason":"always selected: toolchain integrity","commands":[["make","format-check"],["make","vet"],["make","build"]],"budget_ms":300000},{"id":"node-react-components","reason":"rule react-shared via web/src/shared/error-codes.ts (+2 more trigger paths)","commands":[["make","console-test"]],"needs_node_deps":true,"budget_ms":600000},{"id":"browser-console-quick","reason":"rule relay-go-shared via internal/relay/accounting.go (+1 more trigger paths)","commands":[["go","run","./tests/browser","-quick"]],"needs_node_deps":true,"budget_ms":720000},{"id":"go-relay","reason":"rule relay-go-shared via internal/relay/accounting.go (+2 more trigger paths)","commands":[["go","test","-race","-count=1","-v","-timeout=0","./internal/relay","-parallel=4"]],"uncapped":true,"budget_ms":0}],"outside_rules":[],"test_group_count":3}
+
+COMMAND_START stage=core: make format-check started_utc=2026-12-05T08:31:58.3312Z budget_ms=299999
+COMMAND_END stage=core: make format-check exit=0 cancelled=false execute_ms=80 group_check_ms=0
+COMMAND_START stage=core: make vet started_utc=2026-12-05T08:31:58.411545Z budget_ms=299999
+COMMAND_END stage=core: make vet exit=0 cancelled=false execute_ms=21820 group_check_ms=0
+COMMAND_START stage=core: make build started_utc=2026-12-05T08:32:20.233471Z budget_ms=299999
+COMMAND_END stage=core: make build exit=0 cancelled=false execute_ms=26009 group_check_ms=0
+COMMAND_START stage=node-react-components: make console-test started_utc=2026-12-05T08:32:46.244763Z budget_ms=599999
+COMMAND_END stage=node-react-components: make console-test exit=0 cancelled=false execute_ms=13892 group_check_ms=0
+COMMAND_START stage=browser-console-quick: go run ./tests/browser -quick started_utc=2026-12-05T08:33:00.137793Z budget_ms=719999
+COMMAND_END stage=browser-console-quick: go run ./tests/browser -quick exit=0 cancelled=false execute_ms=323549 group_check_ms=0
+COMMAND_START stage=go-relay: go test -race -count=1 -v -timeout=0 ./internal/relay -parallel=4 started_utc=2026-12-05T08:38:23.691146Z budget_ms=0 uncapped=true
+COMMAND_END stage=go-relay: go test -race -count=1 -v -timeout=0 ./internal/relay -parallel=4 exit=0 cancelled=false execute_ms=1566347 group_check_ms=0
+
+BROWSER_CONSOLE width=1280 result=passed provider=controlled_http_not_supplier
+BROWSER_CONSOLE width=1440 result=passed provider=controlled_http_not_supplier
+BROWSER_CONSOLE width=390 result=passed provider=controlled_http_not_supplier
+
+    metering_regression_test.go:986: METERING_BUDGET_INFLIGHT scope=key reserved=200 remaining_in_flight=7 denied=key_budget_exceeded reanimated=true real_http=true
+    metering_regression_test.go:1032: METERING_BUDGET_INFLIGHT scope=tenant key_unbounded=true reserved=200 remaining_in_flight=7 denied=tenant_budget_exceeded real_http=true
+    embeddings_test.go:1792: EMBEDDINGS_PENDING_SCOPE key_isolation=true key_self_block=key_unbounded_usage_pending tenant_shared=tenant_unbounded_usage_pending pending_preserved=true real_http=false
+    embeddings_test.go:1792: EMBEDDINGS_PENDING_SCOPE key_isolation=true key_self_block=key_unbounded_usage_pending tenant_shared=tenant_unbounded_usage_pending pending_preserved=true real_http=true
+    metering_regression_test.go:1594: PENDING_SCOPE_FIXTURE request_id=uzpuo5l3KP60zqQSYPLFvg key_a=_rhizjSXhyMOdraObD-28A key_b=yF3KtT5xCWNErKZ26xGGIA pending=1 max_input=0 max_output=0 real_http=false
+    metering_regression_test.go:1616: PENDING_SCOPE key_isolation key_b_status=200 key_b_dispatch=1 key_a_pending=1 key_a_unchanged=true real_http=false
+    metering_regression_test.go:1619: PENDING_SCOPE_FIXTURE request_id=Q1gvCEmAhhJ5q_STtOI1FA key_a=v-QFnxGloFnsdN0BHyarGg key_b=qgpDwMIrplBtHWXWSB3CXQ pending=1 max_input=0 max_output=0 real_http=false
+    metering_regression_test.go:1624: PENDING_REJECT request_id=Wa4VJ8MqWAs2KNoX3ryCNw key_id=v-QFnxGloFnsdN0BHyarGg status=503 code=key_unbounded_usage_pending dispatch_delta=0
+    metering_regression_test.go:1632: PENDING_SCOPE key_self_block code=key_unbounded_usage_pending dispatch_delta=0 key_b_status=200 real_http=false
+    metering_regression_test.go:1635: PENDING_SCOPE_FIXTURE request_id=uRcO2YhPSc1olRw-HWe_Zw key_a=WIzfwc_oPJs62y-IGQdqXA key_b=HLgecHsi4WRhSrutslaHCA pending=1 max_input=0 max_output=0 real_http=false
+    metering_regression_test.go:1640: PENDING_REJECT request_id=iTm1IwLewCs88Itdy0F_3w key_id=HLgecHsi4WRhSrutslaHCA status=503 code=tenant_unbounded_usage_pending dispatch_delta=0
+    metering_regression_test.go:1692: PENDING_SCOPE tenant_shared_and_reconcile code=tenant_unbounded_usage_pending dispatch_delta=0 overseas_tenant_status=200 reconciled_fee=7 replay_no_double_fee=true stale_conflict=true key_b_recovered=true real_http=false
+    metering_regression_test.go:1753: PENDING_SCOPE historical key_isolation=true key_self_block=key_historical_usage_pending tenant_shared=tenant_historical_usage_pending reconciled_fee=11 replay_no_double_fee=true stale_conflict=true key_b_recovered=true real_http=true
+    metering_regression_test.go:1695: PENDING_SCOPE_FIXTURE request_id=IUwibhtp9eg9_fmmE_S0bw key_a=qndyBw3qFnv5V7GWGiF2ug key_b=R7xIE05ATSuwZlAUJS-gQg pending=1 max_input=0 max_output=0 real_http=false
+    metering_regression_test.go:1721: PENDING_SCOPE soft_budget_no_block hard=false key_a_status=200 key_b_status=200 pending_preserved=true real_http=false
+    metering_regression_test.go:1724: PENDING_SCOPE_FIXTURE request_id=5e7A2ur4zWgLEwr6TPtr2A key_a=KFRGHw2waYWbpTznNvsDJg key_b=xNnyElXC4Xl9teKlr6Gt0A pending=1 max_input=0 max_output=0 real_http=false
+    metering_regression_test.go:1736: PENDING_REJECT request_id=9Ukg9-1i82XZVES1fg02Qw key_id=xNnyElXC4Xl9teKlr6Gt0A status=503 code=trusted_bound_required dispatch_delta=0
+    metering_regression_test.go:1740: PENDING_SCOPE tpm_only_no_pending_block key_b_status=200 unbounded_code=trusted_bound_required pending_block_removed=true real_http=false
+    metering_regression_test.go:1594: PENDING_SCOPE_FIXTURE request_id=2Y8975VUJfUtopn6JOpD5A key_a=d6QNB3XaSjCXTt8egbtVoA key_b=usI9EE58AuUIsp8RK9ArrA pending=1 max_input=0 max_output=0 real_http=true
+    metering_regression_test.go:1616: PENDING_SCOPE key_isolation key_b_status=200 key_b_dispatch=1 key_a_pending=1 key_a_unchanged=true real_http=true
+    metering_regression_test.go:1619: PENDING_SCOPE_FIXTURE request_id=VoxUWAnOO8JfdhI58hPyjw key_a=Lb1YuUPb8eRiBtyQrqYTvg key_b=6SGavCGlKeuSZL-Nbhc7sw pending=1 max_input=0 max_output=0 real_http=true
+    metering_regression_test.go:1624: PENDING_REJECT request_id=licRrTvJEV8aaY2azuxh2Q key_id=Lb1YuUPb8eRiBtyQrqYTvg status=503 code=key_unbounded_usage_pending dispatch_delta=0
+    metering_regression_test.go:1632: PENDING_SCOPE key_self_block code=key_unbounded_usage_pending dispatch_delta=0 key_b_status=200 real_http=true
+    metering_regression_test.go:1635: PENDING_SCOPE_FIXTURE request_id=fxNzb1hE6djYD2rkZZo-xA key_a=lgyAajrUl1cmgNryBXTsqQ key_b=9TcYPItin1_npErNIoU1aA pending=1 max_input=0 max_output=0 real_http=true
+    metering_regression_test.go:1640: PENDING_REJECT request_id=c4BffnrSVyi_I08beASOfg key_id=9TcYPItin1_npErNIoU1aA status=503 code=tenant_unbounded_usage_pending dispatch_delta=0
+    metering_regression_test.go:1692: PENDING_SCOPE tenant_shared_and_reconcile code=tenant_unbounded_usage_pending dispatch_delta=0 overseas_tenant_status=200 reconciled_fee=7 replay_no_double_fee=true stale_conflict=true key_b_recovered=true real_http=true
+    metering_regression_test.go:1695: PENDING_SCOPE_FIXTURE request_id=MijUchJc66QgI-my31askw key_a=ci3vnj9s5tQTxERfFfe7CQ key_b=iC9FxHZaoaLBqhGLPg-TuQ pending=1 max_input=0 max_output=0 real_http=true
+    metering_regression_test.go:1721: PENDING_SCOPE soft_budget_no_block hard=false key_a_status=200 key_b_status=200 pending_preserved=true real_http=true
+    metering_regression_test.go:1724: PENDING_SCOPE_FIXTURE request_id=SqJ6ApwzyhhJtROB4tucBg key_a=colgRbzP_woXLVHa12MG_g key_b=l8RWTQdDyYwV3rfuyV_1pw pending=1 max_input=0 max_output=0 real_http=true
+    metering_regression_test.go:1736: PENDING_REJECT request_id=SPAHxXBFJcXOOkcrHZIRcg key_id=l8RWTQdDyYwV3rfuyV_1pw status=503 code=trusted_bound_required dispatch_delta=0
+    metering_regression_test.go:1740: PENDING_SCOPE tpm_only_no_pending_block key_b_status=200 unbounded_code=trusted_bound_required pending_block_removed=true real_http=true
+    metering_regression_test.go:1746: PENDING_SCOPE historical key_isolation=true key_self_block=key_historical_usage_pending tenant_shared=tenant_historical_usage_pending reconciled_fee=11 replay_no_double_fee=true stale_conflict=true key_b_recovered=true real_http=false
+    metering_regression_test.go:986: METERING_BUDGET_INFLIGHT scope=key reserved=200 remaining_in_flight=7 denied=key_budget_exceeded reanimated=true real_http=false
+    metering_regression_test.go:1032: METERING_BUDGET_INFLIGHT scope=tenant key_unbounded=true reserved=200 remaining_in_flight=7 denied=tenant_budget_exceeded real_http=false
+
+REAL_SEEDANCE status=not_run reason=private_config_absent group=real-seedance-private
+REAL_SPEECH_ASYNC status=not_run reason=private_config_absent group=real-speech-async-private
+REAL_SPEECH_CLONE status=not_run reason=private_config_absent group=real-speech-clone-private
+REAL_SPEECH_DESIGN status=not_run reason=private_config_absent group=real-speech-design-private
+REAL_SPEECH status=not_run reason=private_config_absent group=real-speech-private
+REAL_SPEECH_STREAM status=not_run reason=private_config_absent group=real-speech-stream-private
+GATE_END exit=0 cancelled=false failed_commands=0 finished_utc=2026-12-05T09:04:30.17035Z
+
+ ✓ tests/model-import.test.tsx (6 tests) 1516ms
+ Test Files  28 passed (28)
+      Tests  194 passed (194)

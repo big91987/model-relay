@@ -1,0 +1,55 @@
+=== RUN   TestEmbeddingsPendingScopeInProcess
+=== RUN   TestMeteringBudgetInFlightInProcess
+=== RUN   TestMeteringBudgetTerminalInProcess
+=== RUN   TestMeteringPendingScopeInProcess
+=== RUN   TestMeteringHistoricalPendingScopeInProcess
+=== RUN   TestMeteringPendingScopeInProcess/key_isolation
+=== RUN   TestMeteringBudgetTerminalInProcess/ordinary_cancel
+=== RUN   TestMeteringBudgetInFlightInProcess/key_scope
+    embeddings_test.go:1792: EMBEDDINGS_PENDING_SCOPE key_isolation=true key_self_block=key_unbounded_usage_pending tenant_shared=tenant_unbounded_usage_pending pending_preserved=true real_http=false
+--- PASS: TestEmbeddingsPendingScopeInProcess (0.53s)
+    metering_regression_test.go:1594: PENDING_SCOPE_FIXTURE request_id=Ma8eWrrX2uktqoIknPKrjA key_a=_e7sb2gilEgj44a9zV_0Cg key_b=-e7Koz7SXW83qqAOTrxY9Q pending=1 max_input=0 max_output=0 real_http=false
+    metering_regression_test.go:1616: PENDING_SCOPE key_isolation key_b_status=200 key_b_dispatch=1 key_a_pending=1 key_a_unchanged=true real_http=false
+=== RUN   TestMeteringPendingScopeInProcess/key_self_block
+    metering_regression_test.go:1285: METERING_BUDGET_TERMINAL kind=ordinary_cancel state=canceled reserved_until_reconcile=200 replays=1 real_http=false
+=== RUN   TestMeteringBudgetTerminalInProcess/stream_timeout
+    metering_regression_test.go:986: METERING_BUDGET_INFLIGHT scope=key reserved=200 remaining_in_flight=7 denied=key_budget_exceeded reanimated=true real_http=false
+=== RUN   TestMeteringBudgetInFlightInProcess/tenant_scope
+    metering_regression_test.go:1746: PENDING_SCOPE historical key_isolation=true key_self_block=key_historical_usage_pending tenant_shared=tenant_historical_usage_pending reconciled_fee=11 replay_no_double_fee=true stale_conflict=true key_b_recovered=true real_http=false
+--- PASS: TestMeteringHistoricalPendingScopeInProcess (0.71s)
+    metering_regression_test.go:1619: PENDING_SCOPE_FIXTURE request_id=J9KlA68vzyibvITEp013dw key_a=RIDnOzYq7uZhh6EsOwmh7g key_b=roYlBjJaX-cHBtU8O64stg pending=1 max_input=0 max_output=0 real_http=false
+    metering_regression_test.go:1624: PENDING_REJECT request_id=eTFyOrTlVaD2xjBYrq6UxA key_id=RIDnOzYq7uZhh6EsOwmh7g status=503 code=key_unbounded_usage_pending dispatch_delta=0
+    metering_regression_test.go:1632: PENDING_SCOPE key_self_block code=key_unbounded_usage_pending dispatch_delta=0 key_b_status=200 real_http=false
+=== RUN   TestMeteringPendingScopeInProcess/tenant_shared_and_reconcile
+    metering_regression_test.go:1032: METERING_BUDGET_INFLIGHT scope=tenant key_unbounded=true reserved=200 remaining_in_flight=7 denied=tenant_budget_exceeded real_http=false
+--- PASS: TestMeteringBudgetInFlightInProcess (1.05s)
+    --- PASS: TestMeteringBudgetInFlightInProcess/key_scope (0.64s)
+    --- PASS: TestMeteringBudgetInFlightInProcess/tenant_scope (0.41s)
+    metering_regression_test.go:1635: PENDING_SCOPE_FIXTURE request_id=DK7pnjlIRRbgHRohJ7Axig key_a=pWLgSqeOyx6PXfuTwSZaBg key_b=PKpPQVkFuFigIIoenwCMOw pending=1 max_input=0 max_output=0 real_http=false
+    metering_regression_test.go:1640: PENDING_REJECT request_id=AcB1MFdDcvUaIXbmzXET2w key_id=PKpPQVkFuFigIIoenwCMOw status=503 code=tenant_unbounded_usage_pending dispatch_delta=0
+    metering_regression_test.go:1692: PENDING_SCOPE tenant_shared_and_reconcile code=tenant_unbounded_usage_pending dispatch_delta=0 overseas_tenant_status=200 reconciled_fee=7 replay_no_double_fee=true stale_conflict=true key_b_recovered=true real_http=false
+=== RUN   TestMeteringPendingScopeInProcess/soft_budget_no_block
+    metering_regression_test.go:1695: PENDING_SCOPE_FIXTURE request_id=f_UXV82etsg3ZuhFC8iWmw key_a=-ebBQv-i2ffiaubKZzENVg key_b=m8TxXDwxYoxTi5rcOvHp4A pending=1 max_input=0 max_output=0 real_http=false
+    metering_regression_test.go:1721: PENDING_SCOPE soft_budget_no_block hard=false key_a_status=200 key_b_status=200 pending_preserved=true real_http=false
+=== RUN   TestMeteringPendingScopeInProcess/tpm_only_no_pending_block
+    metering_regression_test.go:1724: PENDING_SCOPE_FIXTURE request_id=CSOzyQPIguNnYNbd4Lq3Sw key_a=1Pt8mdphnlxZIDg4FML_1A key_b=O2IZ7c82CsSpkZ_h1ul8Vw pending=1 max_input=0 max_output=0 real_http=false
+    metering_regression_test.go:1736: PENDING_REJECT request_id=dzWqcDD985-p3aAl0_0BNw key_id=O2IZ7c82CsSpkZ_h1ul8Vw status=503 code=trusted_bound_required dispatch_delta=0
+    metering_regression_test.go:1740: PENDING_SCOPE tpm_only_no_pending_block key_b_status=200 unbounded_code=trusted_bound_required pending_block_removed=true real_http=false
+--- PASS: TestMeteringPendingScopeInProcess (2.12s)
+    --- PASS: TestMeteringPendingScopeInProcess/key_isolation (0.61s)
+    --- PASS: TestMeteringPendingScopeInProcess/key_self_block (0.42s)
+    --- PASS: TestMeteringPendingScopeInProcess/tenant_shared_and_reconcile (0.38s)
+    --- PASS: TestMeteringPendingScopeInProcess/soft_budget_no_block (0.33s)
+    --- PASS: TestMeteringPendingScopeInProcess/tpm_only_no_pending_block (0.36s)
+    metering_regression_test.go:1350: METERING_BUDGET_TERMINAL kind=stream_timeout status=504 state=timeout code=request_timeout attempts=1 concurrency_released=true real_http=false
+=== RUN   TestMeteringBudgetTerminalInProcess/stream_eof_after_first_byte
+    metering_regression_test.go:1350: METERING_BUDGET_TERMINAL kind=stream_eof_after_first_byte status=200 state=stream_interrupted code=upstream_protocol_error attempts=1 concurrency_released=true real_http=false
+=== RUN   TestMeteringBudgetTerminalInProcess/stream_error_after_first_byte
+    metering_regression_test.go:1350: METERING_BUDGET_TERMINAL kind=stream_error_after_first_byte status=200 state=stream_interrupted code=upstream_protocol_error attempts=1 concurrency_released=true real_http=false
+--- PASS: TestMeteringBudgetTerminalInProcess (3.71s)
+    --- PASS: TestMeteringBudgetTerminalInProcess/ordinary_cancel (0.62s)
+    --- PASS: TestMeteringBudgetTerminalInProcess/stream_timeout (2.43s)
+    --- PASS: TestMeteringBudgetTerminalInProcess/stream_eof_after_first_byte (0.31s)
+    --- PASS: TestMeteringBudgetTerminalInProcess/stream_error_after_first_byte (0.36s)
+PASS
+ok  	model-relay/internal/relay	4.186s
