@@ -1,0 +1,210 @@
+{
+  "gate_exit": 0,
+  "exit_code": 0,
+  "source_unchanged": true,
+  "candidate_unchanged": true,
+  "versions": {
+    "go": "go version go1.27.4 darwin/arm64",
+    "node": "v26.13.0",
+    "npm": "11.20.0"
+  },
+  "dependency_receipt": "playwright=1.59.1; resolution=candidate/node_modules\nplaywright-core=1.59.1; resolution=candidate/node_modules\nreact=19.3.1; resolution=candidate/node_modules\nreact-dom=19.3.1; resolution=candidate/node_modules\nvite=7.3.8; resolution=candidate/node_modules\ntypescript=5.9.3; resolution=candidate/node_modules\nesbuild=0.28.2; rollup=4.68.8; platform binaries=candidate/node_modules\nchromium=Google Chrome for Testing 147.0.7727.15",
+  "change": {
+    "base": {
+      "requested": "f1b4105b6cadadb0f68eb8758dd300a6d46fb79c",
+      "source": "HARNESS_BASE_COMMIT",
+      "resolved": "f1b4105b6cadadb0f68eb8758dd300a6d46fb79c"
+    },
+    "candidate": {
+      "head": "cdb4442e19f72e6482f5f3852e60e2ca6edca74f",
+      "worktree_diff_sha256": "22911e2eeeefa73231088eade62ae7dc05d9a1057181f98c0335ca48d62b0662",
+      "changed_files": [
+        "README.md",
+        "docs/workflow/runs/a7507b0b7bf69eec2774c5784394f579/design.md",
+        "docs/workflow/runs/a7507b0b7bf69eec2774c5784394f579/development/evidence/merge-architecture-check.log",
+        "docs/workflow/runs/a7507b0b7bf69eec2774c5784394f579/development/evidence/merge-errorcodes.log",
+        "docs/workflow/runs/a7507b0b7bf69eec2774c5784394f579/development/evidence/merge-fixed-checks.log",
+        "docs/workflow/runs/a7507b0b7bf69eec2774c5784394f579/development/evidence/merge-targeted-tests.log",
+        "docs/workflow/runs/a7507b0b7bf69eec2774c5784394f579/development/implementation.md",
+        "docs/workflow/runs/a7507b0b7bf69eec2774c5784394f579/pr.md",
+        "docs/workflow/runs/a7507b0b7bf69eec2774c5784394f579/qa/evidence/qa8-actualhttp-sandbox.log",
+        "docs/workflow/runs/a7507b0b7bf69eec2774c5784394f579/qa/evidence/qa8-errorcodes.log",
+        "docs/workflow/runs/a7507b0b7bf69eec2774c5784394f579/qa/evidence/qa8-fixed-regression-excerpt.log",
+        "docs/workflow/runs/a7507b0b7bf69eec2774c5784394f579/qa/evidence/qa8-inprocess.log",
+        "docs/workflow/runs/a7507b0b7bf69eec2774c5784394f579/qa/evidence/qa8-probe-concurrency-nonrpm.log",
+        "docs/workflow/runs/a7507b0b7bf69eec2774c5784394f579/qa/evidence/qa8-probe_test.go.txt",
+        "docs/workflow/runs/a7507b0b7bf69eec2774c5784394f579/qa/evidence/qa8-response-evidence.log",
+        "docs/workflow/runs/a7507b0b7bf69eec2774c5784394f579/qa/evidence/qa8-source-identity.txt",
+        "docs/workflow/runs/a7507b0b7bf69eec2774c5784394f579/qa/report-qa8.md",
+        "docs/workflow/runs/a7507b0b7bf69eec2774c5784394f579/requirements.md",
+        "internal/relay/accounting.go",
+        "internal/relay/console_contract_test.go",
+        "internal/relay/console_process_test.go",
+        "internal/relay/embeddings_test.go",
+        "internal/relay/metering_regression_test.go",
+        "internal/relay/protocol.go",
+        "internal/relay/proxy.go",
+        "internal/relay/rpm_retry_test.go",
+        "internal/relay/server.go"
+      ]
+    },
+    "rules_sha256": "9a6f80fc48861ff8b09d351a95238f18eaafce47b036ce1b6d758b22f0ec3dda",
+    "selection": {
+      "status": "ok",
+      "groups": [
+        {
+          "id": "core",
+          "reason": "always selected: toolchain integrity",
+          "commands": [
+            [
+              "make",
+              "format-check"
+            ],
+            [
+              "make",
+              "vet"
+            ],
+            [
+              "make",
+              "build"
+            ]
+          ],
+          "budget_ms": 300000
+        },
+        {
+          "id": "browser-console-quick",
+          "reason": "rule relay-go-shared via internal/relay/accounting.go (+3 more trigger paths)",
+          "commands": [
+            [
+              "go",
+              "run",
+              "./tests/browser",
+              "-quick"
+            ]
+          ],
+          "needs_node_deps": true,
+          "budget_ms": 720000
+        },
+        {
+          "id": "go-relay",
+          "reason": "rule relay-go-shared via internal/relay/accounting.go (+8 more trigger paths)",
+          "commands": [
+            [
+              "go",
+              "test",
+              "-race",
+              "-count=1",
+              "-v",
+              "-timeout=0",
+              "./internal/relay",
+              "-parallel=4"
+            ]
+          ],
+          "uncapped": true,
+          "budget_ms": 0
+        }
+      ],
+      "outside_rules": [],
+      "test_group_count": 2
+    }
+  },
+  "source_before": {
+    "files": 317,
+    "go": "go1.27.4",
+    "head": "cdb4442e19f72e6482f5f3852e60e2ca6edca74f",
+    "scope": "product + tests + build locks + project contracts + historical/current acceptance/design + Trellis specs + React sources; excludes console build output, dependencies and runtime material to avoid self-reference",
+    "working_tree_sha256": "45628fb61a5131cdcf0203e9bdc7d3ae2d93becd5f7cef3f39e635125185d7c0"
+  },
+  "source_after": {
+    "files": 317,
+    "go": "go1.27.4",
+    "head": "cdb4442e19f72e6482f5f3852e60e2ca6edca74f",
+    "scope": "product + tests + build locks + project contracts + historical/current acceptance/design + Trellis specs + React sources; excludes console build output, dependencies and runtime material to avoid self-reference",
+    "working_tree_sha256": "45628fb61a5131cdcf0203e9bdc7d3ae2d93becd5f7cef3f39e635125185d7c0"
+  },
+  "post_groups": [
+    {
+      "group": "real-seedance-private",
+      "status": "not_run",
+      "reason": "private_config_absent"
+    },
+    {
+      "group": "real-speech-async-private",
+      "status": "not_run",
+      "reason": "private_config_absent"
+    },
+    {
+      "group": "real-speech-clone-private",
+      "status": "not_run",
+      "reason": "private_config_absent"
+    },
+    {
+      "group": "real-speech-design-private",
+      "status": "not_run",
+      "reason": "private_config_absent"
+    },
+    {
+      "group": "real-speech-private",
+      "status": "not_run",
+      "reason": "private_config_absent"
+    },
+    {
+      "group": "real-speech-stream-private",
+      "status": "not_run",
+      "reason": "private_config_absent"
+    }
+  ],
+  "group_commands": [
+    {
+      "stage": "core: make format-check",
+      "exit": 0,
+      "cancelled": false,
+      "owned_group_absent": true,
+      "started_utc": "2026-12-05T10:21:30.635511Z",
+      "budget_ms": 299999,
+      "execute_ms": 60,
+      "group_check_ms": 0
+    },
+    {
+      "stage": "core: make vet",
+      "exit": 0,
+      "cancelled": false,
+      "owned_group_absent": true,
+      "started_utc": "2026-12-05T10:21:30.69664Z",
+      "budget_ms": 299999,
+      "execute_ms": 18543,
+      "group_check_ms": 0
+    },
+    {
+      "stage": "core: make build",
+      "exit": 0,
+      "cancelled": false,
+      "owned_group_absent": true,
+      "started_utc": "2026-12-05T10:21:49.241203Z",
+      "budget_ms": 299999,
+      "execute_ms": 17791,
+      "group_check_ms": 0
+    },
+    {
+      "stage": "browser-console-quick: go run ./tests/browser -quick",
+      "exit": 0,
+      "cancelled": false,
+      "owned_group_absent": true,
+      "started_utc": "2026-12-05T10:22:07.03312Z",
+      "budget_ms": 719999,
+      "execute_ms": 321920,
+      "group_check_ms": 0
+    },
+    {
+      "stage": "go-relay: go test -race -count=1 -v -timeout=0 ./internal/relay -parallel=4",
+      "exit": 0,
+      "cancelled": false,
+      "owned_group_absent": true,
+      "started_utc": "2026-12-05T10:27:28.961087Z",
+      "budget_ms": 0,
+      "uncapped": true,
+      "execute_ms": 1166684,
+      "group_check_ms": 0
+    }
+  ]
+}

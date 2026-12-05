@@ -1,0 +1,150 @@
+# QA execution 25 excerpt of the fixed regression receipt (tests execution 22)
+# Receipt: test-results/verification/20261205T102110Z-2983677027 (git-ignored runtime directory)
+# verify.log sha256: 5411bf161ac42b21125d7535b346dfdcb08f06bd9dd53dff23128b316ab3d7ce (matches state.json log_sha256)
+# Candidate worktree_diff_sha256 22911e2e... recomputed by QA from the current tree: match
+# gate_exit=0 source_unchanged=true candidate_unchanged=true
+
+CHANGE_SELECTION {"status":"ok","groups":[{"id":"core","reason":"always selected: toolchain integrity","commands":[["make","format-check"],["make","vet"],["make","build"]],"budget_ms":300000},{"id":"browser-console-quick","reason":"rule relay-go-shared via internal/relay/accounting.go (+3 more trigger paths)","commands":[["go","run","./tests/browser","-quick"]],"needs_node_deps":true,"budget_ms":720000},{"id":"go-relay","reason":"rule relay-go-shared via internal/relay/accounting.go (+8 more trigger paths)","commands":[["go","test","-race","-count=1","-v","-timeout=0","./internal/relay","-parallel=4"]],"uncapped":true,"budget_ms":0}],"outside_rules":[],"test_group_count":2}
+{"files":317,"go":"go1.27.4","head":"cdb4442e19f72e6482f5f3852e60e2ca6edca74f","scope":"product + tests + build locks + project contracts + historical/current acceptance/design + Trellis specs + React sources; excludes console build output, dependencies and runtime material to avoid self-reference","working_tree_sha256":"45628fb61a5131cdcf0203e9bdc7d3ae2d93becd5f7cef3f39e635125185d7c0"}
+{"files":317,"go":"go1.27.4","head":"cdb4442e19f72e6482f5f3852e60e2ca6edca74f","scope":"product + tests + build locks + project contracts + historical/current acceptance/design + Trellis specs + React sources; excludes console build output, dependencies and runtime material to avoid self-reference","working_tree_sha256":"45628fb61a5131cdcf0203e9bdc7d3ae2d93becd5f7cef3f39e635125185d7c0"}
+COMMAND_END stage=core: make format-check exit=0 cancelled=false execute_ms=60 group_check_ms=0
+COMMAND_END stage=core: make vet exit=0 cancelled=false execute_ms=18543 group_check_ms=0
+COMMAND_END stage=core: make build exit=0 cancelled=false execute_ms=17791 group_check_ms=0
+COMMAND_END stage=browser-console-quick: go run ./tests/browser -quick exit=0 cancelled=false execute_ms=321920 group_check_ms=0
+--- PASS: TestRPMRetryAfterBoundary (0.00s)
+    rpm_retry_test.go:245: RPM_RETRY endpoint=chat scope=tenant code=tenant_rpm_exceeded wall=2026-10-15T08:00:30Z effective=2026-10-15T08:00:30Z window_end=2026-10-15T08:01:00Z seconds=30 retry_succeeded=true real_http=false
+    rpm_retry_test.go:245: RPM_RETRY endpoint=chat scope=key code=key_rpm_exceeded wall=2026-10-15T08:00:30Z effective=2026-10-15T08:00:30Z window_end=2026-10-15T08:01:00Z seconds=30 retry_succeeded=true real_http=false
+    rpm_retry_test.go:245: RPM_RETRY endpoint=embeddings scope=tenant code=tenant_rpm_exceeded wall=2026-10-15T08:00:30Z effective=2026-10-15T08:00:30Z window_end=2026-10-15T08:01:00Z seconds=30 retry_succeeded=true real_http=false
+    rpm_retry_test.go:245: RPM_RETRY endpoint=embeddings scope=key code=key_rpm_exceeded wall=2026-10-15T08:00:30Z effective=2026-10-15T08:00:30Z window_end=2026-10-15T08:01:00Z seconds=30 retry_succeeded=true real_http=false
+--- PASS: TestRPMRetryWindowInProcess (11.43s)
+    rpm_retry_test.go:245: RPM_RETRY endpoint=chat scope=tenant code=tenant_rpm_exceeded wall=2026-10-15T08:00:30Z effective=2026-10-15T08:00:30Z window_end=2026-10-15T08:01:00Z seconds=30 retry_succeeded=true real_http=true
+    rpm_retry_test.go:245: RPM_RETRY endpoint=chat scope=key code=key_rpm_exceeded wall=2026-10-15T08:00:30Z effective=2026-10-15T08:00:30Z window_end=2026-10-15T08:01:00Z seconds=30 retry_succeeded=true real_http=true
+    rpm_retry_test.go:245: RPM_RETRY endpoint=embeddings scope=tenant code=tenant_rpm_exceeded wall=2026-10-15T08:00:30Z effective=2026-10-15T08:00:30Z window_end=2026-10-15T08:01:00Z seconds=30 retry_succeeded=true real_http=true
+    rpm_retry_test.go:245: RPM_RETRY endpoint=embeddings scope=key code=key_rpm_exceeded wall=2026-10-15T08:00:30Z effective=2026-10-15T08:00:30Z window_end=2026-10-15T08:01:00Z seconds=30 retry_succeeded=true real_http=true
+--- PASS: TestRPMRetryWindowActualHTTP (10.91s)
+    rpm_retry_test.go:348: RPM_RETRY_ROLLBACK code=key_rpm_exceeded seconds=90 early_retry=429 full_wait=200 second_key_isolated=true real_http=false
+--- PASS: TestRPMRetryRollbackInProcess (2.68s)
+    rpm_retry_test.go:348: RPM_RETRY_ROLLBACK code=key_rpm_exceeded seconds=90 early_retry=429 full_wait=200 second_key_isolated=true real_http=true
+--- PASS: TestRPMRetryRollbackActualHTTP (2.70s)
+    rpm_retry_test.go:377: RPM_UPSTREAM_429 status=502 code=upstream_attempts_exhausted wait_fields=absent real_http=false
+--- PASS: TestRPMUpstreamRateLimitNoWaitInProcess (2.79s)
+    rpm_retry_test.go:377: RPM_UPSTREAM_429 status=502 code=upstream_attempts_exhausted wait_fields=absent real_http=true
+--- PASS: TestRPMUpstreamRateLimitNoWaitActualHTTP (3.35s)
+--- PASS: TestEmbeddingsBudgetCompetitionInProcess (2.91s)
+    metering_regression_test.go:1762: PENDING_SCOPE historical key_isolation=true key_self_block=key_historical_usage_pending tenant_shared=tenant_historical_usage_pending reconciled_fee=11 replay_no_double_fee=true stale_conflict=true key_b_recovered=true real_http=true
+--- PASS: TestMeteringHistoricalPendingScopeActualHTTP (4.40s)
+--- PASS: TestMeteringTimeoutInProcess (5.83s)
+--- PASS: TestMeteringBudgetFailoverInProcess (3.67s)
+    metering_regression_test.go:1633: PENDING_REJECT request_id=yMozsauwSZZ_wYcc_Rr2PQ key_id=SMMA9YyT19aR55QUS-vfHA status=503 code=key_unbounded_usage_pending dispatch_delta=0
+    metering_regression_test.go:1641: PENDING_SCOPE key_self_block code=key_unbounded_usage_pending dispatch_delta=0 key_b_status=200 real_http=true
+    metering_regression_test.go:1755: PENDING_SCOPE historical key_isolation=true key_self_block=key_historical_usage_pending tenant_shared=tenant_historical_usage_pending reconciled_fee=11 replay_no_double_fee=true stale_conflict=true key_b_recovered=true real_http=false
+--- PASS: TestMeteringHistoricalPendingScopeInProcess (5.46s)
+    metering_regression_test.go:1649: PENDING_REJECT request_id=5v5Ycc2I7-6RjLkZzfdlEA key_id=Rxze9yFmQWxhmyUyvqK37Q status=503 code=tenant_unbounded_usage_pending dispatch_delta=0
+    metering_regression_test.go:1701: PENDING_SCOPE tenant_shared_and_reconcile code=tenant_unbounded_usage_pending dispatch_delta=0 overseas_tenant_status=200 reconciled_fee=7 replay_no_double_fee=true stale_conflict=true key_b_recovered=true real_http=true
+--- PASS: TestMeteringBudgetFailoverActualHTTP (4.29s)
+    metering_regression_test.go:1633: PENDING_REJECT request_id=LISckPvRbqgMGFLqNzFCLQ key_id=cebxvs4DOUlQG2mnfyJ9xA status=503 code=key_unbounded_usage_pending dispatch_delta=0
+    metering_regression_test.go:1641: PENDING_SCOPE key_self_block code=key_unbounded_usage_pending dispatch_delta=0 key_b_status=200 real_http=false
+    metering_regression_test.go:1204: METERING_BUDGET_KEY_ISOLATION bounded_in_flight=1 sibling_in_flight=2 rejected_consumed=0 real_http=false
+--- PASS: TestMeteringBudgetKeyIsolationInProcess (4.09s)
+    metering_regression_test.go:1649: PENDING_REJECT request_id=TnQXJ9gHVBYu_sOczr_8WA key_id=O1Xlvc1SlZHSPu_fnqc55g status=503 code=tenant_unbounded_usage_pending dispatch_delta=0
+    metering_regression_test.go:1701: PENDING_SCOPE tenant_shared_and_reconcile code=tenant_unbounded_usage_pending dispatch_delta=0 overseas_tenant_status=200 reconciled_fee=7 replay_no_double_fee=true stale_conflict=true key_b_recovered=true real_http=false
+    metering_regression_test.go:1745: PENDING_REJECT request_id=Efbvq0kExgfNREY4vzB_Sw key_id=FXCDrsmxvDCaj3f7GyicEQ status=503 code=trusted_bound_required dispatch_delta=0
+--- PASS: TestMeteringPendingScopeActualHTTP (20.14s)
+    metering_regression_test.go:1204: METERING_BUDGET_KEY_ISOLATION bounded_in_flight=1 sibling_in_flight=2 rejected_consumed=0 real_http=true
+--- PASS: TestMeteringBudgetKeyIsolationActualHTTP (4.53s)
+--- PASS: TestMeteringBudgetTerminalInProcess (19.26s)
+    metering_regression_test.go:1745: PENDING_REJECT request_id=el0D6BO9oRA5wPqz_RdvTA key_id=AhbyOLF6_muvCjZuEzDyMA status=503 code=trusted_bound_required dispatch_delta=0
+--- PASS: TestMeteringPendingScopeInProcess (20.80s)
+--- PASS: TestMeteringBudgetChatCompetitionInProcess (8.03s)
+--- PASS: TestMeteringBudgetChatCompetitionActualHTTP (7.98s)
+--- PASS: TestMeteringBudgetTerminalActualHTTP (18.87s)
+--- PASS: TestMeteringSafetyActualHTTP (12.24s)
+--- PASS: TestMeteringBudgetInFlightActualHTTP (7.85s)
+--- PASS: TestMeteringMonthWindowActualHTTP (7.97s)
+--- PASS: TestMeteringBudgetInFlightInProcess (7.88s)
+--- PASS: TestMeteringUndispatchedInProcess (3.92s)
+--- PASS: TestMeteringMonthWindowInProcess (7.90s)
+--- PASS: TestMeteringCancellationInProcess (3.85s)
+--- PASS: TestMeteringCancellationActualHTTP (3.86s)
+--- PASS: TestEmbeddingsLimitsMixedInProcess (3.93s)
+--- PASS: TestEmbeddingsBudgetMixedCompetitionActualHTTP (3.90s)
+--- PASS: TestEmbeddingsKeyIsolationActualHTTP (4.19s)
+--- PASS: TestEmbeddingsWindowRecoveryActualHTTP (8.06s)
+--- PASS: TestMeteringBoundViolationActualHTTP (3.78s)
+--- PASS: TestEmbeddingsRotationNonResetInProcess (4.05s)
+--- PASS: TestMeteringTimeoutActualHTTP (6.12s)
+--- PASS: TestMeteringBoundViolationInProcess (3.79s)
+--- PASS: TestEmbeddingsWindowRecoveryInProcess (7.87s)
+--- PASS: TestEmbeddingsKeyIsolationInProcess (4.24s)
+--- PASS: TestMeteringCompetitionInProcess (16.25s)
+--- PASS: TestMeteringCompetitionActualHTTP (16.42s)
+--- PASS: TestEmbeddingsRateDimensionsInProcess (20.31s)
+--- PASS: TestEmbeddingsCompetitionActualHTTP (4.14s)
+--- PASS: TestEmbeddingsRateDimensionsActualHTTP (20.16s)
+--- PASS: TestEmbeddingsBudgetTimeoutActualHTTP (6.04s)
+--- PASS: TestEmbeddingsCompetitionInProcess (3.78s)
+--- PASS: TestMeteringWindowsInProcess (16.15s)
+--- PASS: TestEmbeddingsContractActualHTTP (4.33s)
+--- PASS: TestEmbeddingsLimitsMixedActualHTTP (4.16s)
+--- PASS: TestEmbeddingsAuthorizationInProcess (4.21s)
+--- PASS: TestMeteringSafetyInProcess (12.71s)
+--- PASS: TestEmbeddingsBoundedActualHTTP (4.25s)
+--- PASS: TestEmbeddingsAuthorizationActualHTTP (4.49s)
+--- PASS: TestEmbeddingsBoundedInProcess (4.74s)
+--- PASS: TestEmbeddingsLedgerActualHTTP (4.66s)
+--- PASS: TestEmbeddingsCapabilityActualHTTP (4.92s)
+--- PASS: TestEmbeddingsUpstreamViolationsInProcess (4.86s)
+--- PASS: TestMeteringWindowsActualHTTP (18.67s)
+--- PASS: TestMeteringTerminalActualHTTP (34.84s)
+--- PASS: TestEmbeddingsRotationNonResetActualHTTP (4.71s)
+--- PASS: TestEmbeddingsCapabilityInProcess (4.49s)
+--- PASS: TestEmbeddingsUpstreamViolationsActualHTTP (4.61s)
+--- PASS: TestEmbeddingsRejectsActualHTTP (4.58s)
+    --- PASS: TestEmbeddingsRejectsActualHTTP/bad_json (0.01s)
+    --- PASS: TestEmbeddingsRejectsActualHTTP/missing_model (0.01s)
+    --- PASS: TestEmbeddingsRejectsActualHTTP/missing_input (0.01s)
+    --- PASS: TestEmbeddingsRejectsActualHTTP/empty_string_input (0.01s)
+    --- PASS: TestEmbeddingsRejectsActualHTTP/empty_array_input (0.01s)
+    --- PASS: TestEmbeddingsRejectsActualHTTP/non_string_element (0.01s)
+    --- PASS: TestEmbeddingsRejectsActualHTTP/token_array (0.01s)
+    --- PASS: TestEmbeddingsRejectsActualHTTP/null_input (0.01s)
+    --- PASS: TestEmbeddingsRejectsActualHTTP/number_input (0.01s)
+    --- PASS: TestEmbeddingsRejectsActualHTTP/object_input (0.01s)
+    --- PASS: TestEmbeddingsRejectsActualHTTP/dimensions_zero (0.01s)
+    --- PASS: TestEmbeddingsRejectsActualHTTP/encoding_base64 (0.02s)
+    --- PASS: TestEmbeddingsRejectsActualHTTP/user_number (0.02s)
+    --- PASS: TestEmbeddingsRejectsActualHTTP/chat_only_field (0.01s)
+    --- PASS: TestEmbeddingsRejectsActualHTTP/stream_field (0.01s)
+--- PASS: TestEmbeddingsFailureAccountingActualHTTP (13.45s)
+--- PASS: TestEmbeddingsFailureAccountingInProcess (13.61s)
+--- PASS: TestEmbeddingsBudgetMixedCompetitionInProcess (4.41s)
+--- PASS: TestEmbeddingsLedgerInProcess (4.25s)
+--- PASS: TestEmbeddingsRejectsInProcess (4.30s)
+--- PASS: TestEmbeddingsPendingScopeInProcess (4.19s)
+--- PASS: TestEmbeddingsContractInProcess (4.07s)
+--- PASS: TestMeteringTerminalInProcess (32.79s)
+--- PASS: TestEmbeddingsBudgetCompetitionActualHTTP (4.09s)
+--- PASS: TestEmbeddingsBudgetTimeoutInProcess (5.87s)
+--- PASS: TestEmbeddingsPendingScopeActualHTTP (3.83s)
+COMMAND_END stage=go-relay: go test -race -count=1 -v -timeout=0 ./internal/relay -parallel=4 exit=0 cancelled=false execute_ms=1166684 group_check_ms=0
+GATE_END exit=0 cancelled=false failed_commands=0 finished_utc=2026-12-05T10:46:55.689254Z
+{"files":317,"go":"go1.27.4","head":"cdb4442e19f72e6482f5f3852e60e2ca6edca74f","scope":"product + tests + build locks + project contracts + historical/current acceptance/design + Trellis specs + React sources; excludes console build output, dependencies and runtime material to avoid self-reference","working_tree_sha256":"45628fb61a5131cdcf0203e9bdc7d3ae2d93becd5f7cef3f39e635125185d7c0"}
+{"files":317,"go":"go1.27.4","head":"cdb4442e19f72e6482f5f3852e60e2ca6edca74f","scope":"product + tests + build locks + project contracts + historical/current acceptance/design + Trellis specs + React sources; excludes console build output, dependencies and runtime material to avoid self-reference","working_tree_sha256":"45628fb61a5131cdcf0203e9bdc7d3ae2d93becd5f7cef3f39e635125185d7c0"}
+playwright=1.59.1; resolution=candidate/node_modules
+chromium=Google Chrome for Testing 147.0.7727.15
+CLEAN_END gate_exit=0 source_unchanged=true NODE_PATH=unset
+
+# only SKIP in the fixed go-relay group (unrelated existing clock recovery worker):
+--- SKIP: TestConsoleClockRecoveryWorker (0.00s)
+
+# browser console quick (3 viewports) and private real groups:
+BROWSER_CONSOLE width=1280 result=passed provider=controlled_http_not_supplier
+BROWSER_CONSOLE width=1440 result=passed provider=controlled_http_not_supplier
+BROWSER_CONSOLE width=390 result=passed provider=controlled_http_not_supplier
+BROWSER_PHASE name=console state=end utc=2026-12-05T10:27:28.954345Z elapsed_ms=320317 ok=true
+REAL_SEEDANCE status=not_run reason=private_config_absent group=real-seedance-private
+REAL_SPEECH_ASYNC status=not_run reason=private_config_absent group=real-speech-async-private
+REAL_SPEECH_CLONE status=not_run reason=private_config_absent group=real-speech-clone-private
+REAL_SPEECH_DESIGN status=not_run reason=private_config_absent group=real-speech-design-private
+REAL_SPEECH status=not_run reason=private_config_absent group=real-speech-private
+REAL_SPEECH_STREAM status=not_run reason=private_config_absent group=real-speech-stream-private

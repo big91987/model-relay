@@ -175,10 +175,11 @@ func meteringReject(test *testing.T, fixture *governedFixture, body map[string]a
 	tenant, key := meteringPaths(fixture)
 	beforeTenant, beforeKey := resourceUsage(test, fixture, tenant), resourceUsage(test, fixture, key)
 	beforeHits := fixture.hits.Load()
-	status, id := fixture.generate(body, "")
+	status, payload, header, id := fixture.generateHeaders(body, "")
 	if status != wantStatus || id == "" || fixture.hits.Load() != beforeHits {
-		test.Fatal("rejection dispatched or wrong status", status, wantStatus)
+		test.Fatal("rejection dispatched or wrong status", status, wantStatus, string(payload))
 	}
+	rejectWaitAssert(test, fixture, payload, header, wantCode)
 	status, detail := fixture.admin.call("GET", "workspace/requests/"+id, nil, "")
 	if status != 200 || detail["error_code"] != wantCode || len(detail["attempts"].([]any)) != 0 {
 		test.Fatal("same-id rejection evidence", status, detail["error_code"])
@@ -593,7 +594,7 @@ func TestMeteringUndispatchedInProcess(test *testing.T) {
 	if err != nil || fixture.store.Start(record) != nil {
 		test.Fatal("undispatched snapshot/start", err)
 	}
-	if code, status, _ := fixture.store.admit(record, snapshot, contractFor(endpointChat), payload, request); status != 200 || code != "" {
+	if code, status, _, _ := fixture.store.admit(record, snapshot, contractFor(endpointChat), payload, request); status != 200 || code != "" {
 		test.Fatal("undispatched admission", status, code)
 	}
 	meteringAssert(test, fixture.governedFixture, "admitted_before_dispatch", ResourceUsage{Calls: 1, RPM: 1, TPM: 200, Concurrency: 1, Reserved: 200})
@@ -814,6 +815,7 @@ type meteringReceipt struct {
 	status  int
 	id      string
 	payload []byte
+	header  http.Header
 	err     error
 }
 
@@ -846,7 +848,7 @@ func meteringContend(fixture *governedFixture, path string, body any, secret str
 	}
 	defer response.Body.Close()
 	payload, readErr := io.ReadAll(response.Body)
-	return meteringReceipt{status: response.StatusCode, id: response.Header.Get("X-Request-ID"), payload: payload, err: readErr}
+	return meteringReceipt{status: response.StatusCode, id: response.Header.Get("X-Request-ID"), payload: payload, header: response.Header.Clone(), err: readErr}
 }
 
 func meteringFinish(test *testing.T, finished <-chan meteringReceipt, status int) meteringReceipt {
@@ -887,7 +889,7 @@ func meteringContextChat(ctx context.Context, fixture *governedFixture, body map
 	if fixture.server.Config.Authority == "127.0.0.1:5544" {
 		writer := httptest.NewRecorder()
 		fixture.server.ServeHTTP(writer, request)
-		return meteringReceipt{status: writer.Code, id: writer.Header().Get("X-Request-ID")}
+		return meteringReceipt{status: writer.Code, id: writer.Header().Get("X-Request-ID"), header: writer.Header().Clone()}
 	}
 	response, err := http.DefaultClient.Do(request)
 	if err != nil {
@@ -895,7 +897,7 @@ func meteringContextChat(ctx context.Context, fixture *governedFixture, body map
 	}
 	defer response.Body.Close()
 	_, _ = io.Copy(io.Discard, response.Body)
-	return meteringReceipt{status: response.StatusCode, id: response.Header.Get("X-Request-ID")}
+	return meteringReceipt{status: response.StatusCode, id: response.Header.Get("X-Request-ID"), header: response.Header.Clone()}
 }
 
 func meteringAwaitDetail(test *testing.T, fixture *governedFixture, id, state string, pending float64) map[string]any {
@@ -958,6 +960,7 @@ func meteringBudgetInFlight(test *testing.T, actual bool) {
 		if rejected.status != 429 || rejected.id == "" || fixture.hits.Load() != beforeHits {
 			test.Fatal("budget competitor dispatched or wrong status", rejected.status)
 		}
+		assertNoWait(test, rejected.payload, rejected.header)
 		rejectEvidence(test, fixture.governedFixture, rejected.id, "key_budget_exceeded")
 		releaseResources(fixture.governedFixture)
 		winner := meteringFinish(test, finished, 200)
@@ -1014,6 +1017,7 @@ func meteringBudgetInFlight(test *testing.T, actual bool) {
 		if rejected.status != 429 || rejected.id == "" || fixture.hits.Load() != beforeHits {
 			test.Fatal("tenant budget competitor dispatched or wrong status", rejected.status)
 		}
+		assertNoWait(test, rejected.payload, rejected.header)
 		rejectEvidence(test, fixture.governedFixture, rejected.id, "tenant_budget_exceeded")
 		releaseResources(fixture.governedFixture)
 		meteringFinish(test, finished, 200)
@@ -1073,6 +1077,7 @@ func meteringBudgetChatCompetition(test *testing.T, actual bool) {
 					test.Fatal("distinct budget rejection IDs")
 				}
 				rejected[receipt.id] = true
+				assertNoWait(test, receipt.payload, receipt.header)
 				rejectEvidence(test, fixture.governedFixture, receipt.id, "key_budget_exceeded")
 			}
 			if usage := resourceUsage(test, fixture.governedFixture, key); usage != (ResourceUsage{Calls: 1, RPM: 1, TPM: 200, Concurrency: 1, Reserved: 200}) {
@@ -1159,6 +1164,7 @@ func meteringBudgetKeyIsolation(test *testing.T, actual bool) {
 	if denied.status != 429 || denied.id == "" {
 		test.Fatal("bounded key second call", denied.status)
 	}
+	assertNoWait(test, denied.payload, denied.header)
 	rejectEvidence(test, fixture.governedFixture, denied.id, "key_budget_exceeded")
 	go func() {
 		finished <- meteringContend(fixture.governedFixture, "/v1/chat/completions", meteringBody(false), sibling)
@@ -1260,6 +1266,7 @@ func meteringBudgetTerminal(test *testing.T, actual bool) {
 		if rejected := meteringContend(fixture.governedFixture, "/v1/chat/completions", meteringBody(false), fixture.key); rejected.status != 429 || fixture.hits.Load() != beforeHits {
 			test.Fatal("canceled hold must reject competitor", rejected.status)
 		} else {
+			assertNoWait(test, rejected.payload, rejected.header)
 			rejectEvidence(test, fixture.governedFixture, rejected.id, "key_budget_exceeded")
 		}
 		reconciliation := map[string]any{"input_tokens": 3, "output_tokens": 4, "reason": "controlled receipt", "evidence": "controlled test only, not supplier evidence", "expected_revision": 1}
@@ -1325,6 +1332,7 @@ func meteringBudgetTerminal(test *testing.T, actual bool) {
 			if rejected := meteringContend(fixture.governedFixture, "/v1/chat/completions", meteringBody(false), fixture.key); rejected.status != 429 || fixture.hits.Load() != beforeHits {
 				test.Fatal("stream terminal hold must reject competitor", rejected.status)
 			} else {
+				assertNoWait(test, rejected.payload, rejected.header)
 				rejectEvidence(test, fixture.governedFixture, rejected.id, "key_budget_exceeded")
 			}
 			reconciliation := map[string]any{"input_tokens": 3, "output_tokens": 4, "reason": "controlled receipt", "evidence": "controlled test only, not supplier evidence", "expected_revision": 1}
@@ -1585,6 +1593,7 @@ func pendingReject(test *testing.T, fixture *governedFixture, body map[string]an
 	if got := resourceUsage(test, fixture, tenant); got != beforeTenant {
 		test.Fatal("pending rejection mutated tenant usage", got, beforeTenant)
 	}
+	assertNoWait(test, receipt.payload, receipt.header)
 	test.Logf("PENDING_REJECT request_id=%s key_id=%s status=503 code=%s dispatch_delta=0", receipt.id, wantKeyID, wantCode)
 	return receipt
 }
@@ -1785,7 +1794,7 @@ func meteringHistoricalPendingScope(test *testing.T, actual bool) {
 			return writer.Result(), nil
 		})
 	}
-	call := func(target *Server, origin, secret string) (int, string, []byte) {
+	call := func(target *Server, origin, secret string) (int, string, []byte, http.Header) {
 		data := []byte(`{"model":"alpha","messages":[{"role":"user","content":"controlled historical call"}]}`)
 		request, err := http.NewRequest("POST", origin+"/v1/chat/completions", bytes.NewReader(data))
 		if err != nil {
@@ -1799,7 +1808,7 @@ func meteringHistoricalPendingScope(test *testing.T, actual bool) {
 			response := writer.Result()
 			defer response.Body.Close()
 			payload, _ := io.ReadAll(response.Body)
-			return response.StatusCode, response.Header.Get("X-Request-ID"), payload
+			return response.StatusCode, response.Header.Get("X-Request-ID"), payload, response.Header.Clone()
 		}
 		response, err := http.DefaultClient.Do(request)
 		if err != nil {
@@ -1807,7 +1816,7 @@ func meteringHistoricalPendingScope(test *testing.T, actual bool) {
 		}
 		defer response.Body.Close()
 		payload, _ := io.ReadAll(response.Body)
-		return response.StatusCode, response.Header.Get("X-Request-ID"), payload
+		return response.StatusCode, response.Header.Get("X-Request-ID"), payload, response.Header.Clone()
 	}
 
 	store, password, directory, keyFile := installation(test)
@@ -1833,7 +1842,7 @@ func meteringHistoricalPendingScope(test *testing.T, actual bool) {
 	if legacyKeyID == "" {
 		test.Fatal("schema2 key metadata", issued)
 	}
-	status, legacyID, payload := call(oldServer, "http://127.0.0.1:5544", secret)
+	status, legacyID, payload, header := call(oldServer, "http://127.0.0.1:5544", secret)
 	if status != 200 || legacyID == "" {
 		test.Fatalf("schema2 historical call status=%d id=%q body=%s", status, legacyID, strings.TrimSpace(string(payload)))
 	}
@@ -1896,7 +1905,7 @@ func meteringHistoricalPendingScope(test *testing.T, actual bool) {
 	}
 	// B has its own hard budget and the historical unknown fee belongs to A.
 	beforeHits := hits.Load()
-	status, id, payload := call(server, origin, bKey)
+	status, id, payload, header := call(server, origin, bKey)
 	if status != 200 || id == "" || hits.Load()-beforeHits != 1 {
 		test.Fatalf("historical key B status=%d code=%q dispatch_delta=%d (want 200; baseline returns 503 historical_usage_pending)", status, meteringErrorCode(payload), hits.Load()-beforeHits)
 	}
@@ -1908,10 +1917,11 @@ func meteringHistoricalPendingScope(test *testing.T, actual bool) {
 		test.Fatal("historical key A budget", status)
 	}
 	beforeHits = hits.Load()
-	status, rejectedID, payload := call(server, origin, secret)
+	status, rejectedID, payload, header := call(server, origin, secret)
 	if status != 503 || meteringErrorCode(payload) != "key_historical_usage_pending" || rejectedID == "" || hits.Load() != beforeHits {
 		test.Fatalf("historical key A status=%d code=%q dispatch_delta=%d", status, meteringErrorCode(payload), hits.Load()-beforeHits)
 	}
+	assertNoWait(test, payload, header)
 	if detail := detailOf(rejectedID); detail["error_code"] != "key_historical_usage_pending" || detail["state"] != "rejected" || len(detail["attempts"].([]any)) != 0 || detail["key_id"] != legacyKeyID {
 		test.Fatal("historical key rejection evidence", detail["error_code"], detail["state"], detail["key_id"])
 	}
@@ -1920,10 +1930,11 @@ func meteringHistoricalPendingScope(test *testing.T, actual bool) {
 		test.Fatal("historical tenant budget", status)
 	}
 	beforeHits = hits.Load()
-	status, rejectedID, payload = call(server, origin, bKey)
+	status, rejectedID, payload, header = call(server, origin, bKey)
 	if status != 503 || meteringErrorCode(payload) != "tenant_historical_usage_pending" || rejectedID == "" || hits.Load() != beforeHits {
 		test.Fatalf("historical tenant status=%d code=%q dispatch_delta=%d", status, meteringErrorCode(payload), hits.Load()-beforeHits)
 	}
+	assertNoWait(test, payload, header)
 	if detail := detailOf(rejectedID); detail["error_code"] != "tenant_historical_usage_pending" || detail["state"] != "rejected" || len(detail["attempts"].([]any)) != 0 {
 		test.Fatal("historical tenant rejection evidence", detail["error_code"], detail["state"])
 	}
@@ -1952,7 +1963,7 @@ func meteringHistoricalPendingScope(test *testing.T, actual bool) {
 		test.Fatal("historical reconciled key usage", got)
 	}
 	beforeHits = hits.Load()
-	status, id, payload = call(server, origin, bKey)
+	status, id, payload, header = call(server, origin, bKey)
 	if status != 200 || id == "" || hits.Load()-beforeHits != 1 {
 		test.Fatalf("historical key B after reconciliation status=%d code=%q", status, meteringErrorCode(payload))
 	}

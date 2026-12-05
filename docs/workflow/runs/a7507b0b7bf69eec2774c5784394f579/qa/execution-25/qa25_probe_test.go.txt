@@ -1,0 +1,257 @@
+package relay
+
+// QA execution 25 independent probe for Issue #189.
+// Re-run by restoring this file as internal/relay/zz_qa25_probe_test.go and
+// injecting it with `go test -overlay`; it never modifies product sources.
+// It prints QA-owned raw envelope/header facts for the acceptance criteria:
+//   AC-1 empty/invalid input localised to error.param="input" (400)
+//   AC-2 valid single and batch embeddings still succeed without new fields
+//   AC-3 tenant RPM 429 wait equals window end minus wall clock, then recovers
+//   AC-4 hold-forward rollback wait is not early and a second key is isolated
+
+import (
+	"encoding/json"
+	"net/http"
+	"strconv"
+	"testing"
+	"time"
+)
+
+func qa25Error(t *testing.T, payload []byte) (map[string]json.RawMessage, string) {
+	t.Helper()
+	var envelope struct {
+		Error     map[string]json.RawMessage `json:"error"`
+		RequestID string                     `json:"request_id"`
+	}
+	if err := json.Unmarshal(payload, &envelope); err != nil {
+		t.Fatalf("QA25 envelope parse: %v %s", err, payload)
+	}
+	return envelope.Error, envelope.RequestID
+}
+
+func qa25Text(raw json.RawMessage) string {
+	var text string
+	_ = json.Unmarshal(raw, &text)
+	return text
+}
+
+func TestQA25EmbeddingsInputEvidence(t *testing.T) {
+	value := embeddingsInstallation(t, false, func(fixture *embeddingsFixture) http.Handler {
+		return vectorUpstream(t, staticMode(0), knownUsage)
+	})
+	tenantPath := "tenants/" + value.tenant
+	keyPath := tenantPath + "/keys/" + value.embeddingsKeyID
+	cases := []struct {
+		name      string
+		body      string
+		wantCode  string
+		wantParam string
+	}{
+		{"missing_input", `{"model":"vector"}`, "invalid_request", "input"},
+		{"null_input", `{"model":"vector","input":null}`, "invalid_request", "input"},
+		{"empty_string_input", `{"model":"vector","input":""}`, "invalid_request", "input"},
+		{"empty_array_input", `{"model":"vector","input":[]}`, "invalid_request", "input"},
+		{"non_string_element", `{"model":"vector","input":["a",5]}`, "invalid_request", "input"},
+		{"token_array", `{"model":"vector","input":[[1,2]]}`, "invalid_request", "input"},
+		{"number_input", `{"model":"vector","input":5}`, "invalid_request", "input"},
+		{"object_input", `{"model":"vector","input":{}}`, "invalid_request", "input"},
+		{"missing_model", `{"input":"text"}`, "invalid_request", ""},
+		{"unknown_field", `{"model":"vector","input":"text","temperature":0.5}`, "unsupported_field", ""},
+	}
+	dispatched := value.hits.Load()
+	for _, item := range cases {
+		status, payload, header, id := value.gatewayHeaders("POST", "/v1/embeddings", json.RawMessage(item.body), "", value.embeddingsKey)
+		fields, bodyID := qa25Error(t, payload)
+		code, kind, param := qa25Text(fields["code"]), qa25Text(fields["type"]), qa25Text(fields["param"])
+		_, hasParam := fields["param"]
+		xrid := header.Get("X-Request-ID")
+		wait := header.Get("Retry-After")
+		t.Logf("QA25_INPUT case=%s status=%d code=%s type=%s param=%q has_param=%t id_match=%t xrid_set=%t retry_after=%q hits_delta=%d",
+			item.name, status, code, kind, param, hasParam, bodyID == id && id != "" && bodyID == xrid, xrid != "", wait, value.hits.Load()-dispatched)
+		if status != 400 || code != item.wantCode || kind != "relay_error" || bodyID != id || id == "" || bodyID != xrid {
+			t.Errorf("QA25_INPUT %s envelope mismatch: status=%d code=%q type=%q body_id=%q xrid=%q", item.name, status, code, kind, bodyID, xrid)
+		}
+		if item.wantParam == "" {
+			if hasParam {
+				t.Errorf("QA25_INPUT %s unexpected param %q", item.name, param)
+			}
+		} else if !hasParam || param != item.wantParam {
+			t.Errorf("QA25_INPUT %s param=%q has=%t want=%q", item.name, param, hasParam, item.wantParam)
+		}
+		if wait != "" {
+			t.Errorf("QA25_INPUT %s carried Retry-After %q", item.name, wait)
+		}
+	}
+	if value.hits.Load() != dispatched {
+		t.Errorf("QA25_INPUT rejected requests dispatched: %d", value.hits.Load()-dispatched)
+	}
+	if usage := resourceUsage(t, value.governedFixture, tenantPath); usage != (ResourceUsage{}) {
+		t.Errorf("QA25_INPUT tenant usage mutated: %+v", usage)
+	}
+	if usage := resourceUsage(t, value.governedFixture, keyPath); usage != (ResourceUsage{}) {
+		t.Errorf("QA25_INPUT key usage mutated: %+v", usage)
+	}
+
+	for _, valid := range []struct {
+		name  string
+		input any
+		want  int
+	}{
+		{"single", "qa25 single", 1},
+		{"batch", []string{"qa25 batch one", "qa25 batch two"}, 2},
+	} {
+		status, payload, header, id := value.embedHeaders(embeddingsBody(valid.input), "")
+		var body struct {
+			Data []struct {
+				Index int `json:"index"`
+			} `json:"data"`
+			Error map[string]json.RawMessage `json:"error"`
+		}
+		if err := json.Unmarshal(payload, &body); err != nil {
+			t.Fatalf("QA25_VALID %s body: %v %s", valid.name, err, payload)
+		}
+		indexes := make([]int, len(body.Data))
+		for position := range body.Data {
+			indexes[position] = body.Data[position].Index
+		}
+		t.Logf("QA25_VALID mode=%s status=%d id_set=%t data_count=%d indexes=%v retry_after=%q body_has_param=%t body_has_wait=%t",
+			valid.name, status, id != "", len(body.Data), indexes, header.Get("Retry-After"),
+			string(payload) != "" && containsToken(payload, `"param"`), containsToken(payload, "retry_after_seconds"))
+		if status != 200 || id == "" || len(body.Data) != valid.want || header.Get("Retry-After") != "" || containsToken(payload, "retry_after_seconds") || containsToken(payload, `"param"`) {
+			t.Errorf("QA25_VALID %s contract mismatch: status=%d data=%d", valid.name, status, len(body.Data))
+		}
+		for position, index := range indexes {
+			if index != position {
+				t.Errorf("QA25_VALID %s data[%d].index=%d", valid.name, position, index)
+			}
+		}
+	}
+	t.Logf("QA25_VALID_USAGE tenant=%+v key=%+v", resourceUsage(t, value.governedFixture, tenantPath), resourceUsage(t, value.governedFixture, keyPath))
+}
+
+func containsToken(payload []byte, token string) bool {
+	return len(token) > 0 && len(payload) >= len(token) && stringContains(string(payload), token)
+}
+
+func stringContains(haystack, needle string) bool {
+	for index := 0; index+len(needle) <= len(haystack); index++ {
+		if haystack[index:index+len(needle)] == needle {
+			return true
+		}
+	}
+	return false
+}
+
+func TestQA25RPMEvidence(t *testing.T) {
+	value := embeddingsInstallation(t, false, func(fixture *embeddingsFixture) http.Handler {
+		return vectorUpstream(t, staticMode(0), knownUsage)
+	})
+	fixture := value.governedFixture
+	tenantPath := "tenants/" + value.tenant
+	keyPath := tenantPath + "/keys/" + value.embeddingsKeyID
+	fixture.clock.Store(time.Date(2026, 10, 15, 8, 0, 30, 0, time.UTC).UnixNano())
+	if status, _ := fixture.admin.call("PUT", tenantPath+"/limits", ResourceLimits{Revision: 1, Hard: true, RPM: ptrInt64(1), TPM: ptrInt64(10000), Budget: ptrInt64(10000)}, ""); status != 200 {
+		t.Fatal("QA25_RPM tenant limits", status)
+	}
+	if status, _, _, id := value.embedHeaders(embeddingsBody("qa25 rpm warmup"), ""); status != 200 || id == "" {
+		t.Fatal("QA25_RPM warmup", status)
+	}
+	beforeTenant := resourceUsage(t, fixture, tenantPath)
+	beforeKey := resourceUsage(t, fixture, keyPath)
+	dispatched := fixture.hits.Load()
+	status, payload, header, id := value.embedHeaders(embeddingsBody("qa25 rpm rejection"), "")
+	fields, bodyID := qa25Error(t, payload)
+	code := qa25Text(fields["code"])
+	headerSeconds, headerErr := strconv.Atoi(header.Get("Retry-After"))
+	var bodySeconds int
+	bodyErr := json.Unmarshal(fields["retry_after_seconds"], &bodySeconds)
+	wall := fixture.store.wallTime()
+	effective := fixture.store.now()
+	windowEnd := effective.Truncate(time.Minute).Add(time.Minute)
+	t.Logf("QA25_RPM status=%d code=%s retry_after=%q header_err=%v body_seconds=%d body_err=%v wall=%s effective=%s window_end=%s wall_plus_wait=%s id_match=%t dispatch_delta=%d tenant_before=%+v tenant_after=%+v key_before=%+v key_after=%+v",
+		status, code, header.Get("Retry-After"), headerErr, bodySeconds, bodyErr,
+		wall.Format(time.RFC3339Nano), effective.Format(time.RFC3339Nano), windowEnd.Format(time.RFC3339Nano),
+		wall.Add(time.Duration(headerSeconds)*time.Second).Format(time.RFC3339Nano), bodyID == id && id != "",
+		fixture.hits.Load()-dispatched, beforeTenant, resourceUsage(t, fixture, tenantPath), beforeKey, resourceUsage(t, fixture, keyPath))
+	if status != 429 || code != "tenant_rpm_exceeded" || headerErr != nil || headerSeconds < 1 || bodyErr != nil || bodySeconds != headerSeconds {
+		t.Errorf("QA25_RPM envelope mismatch: status=%d code=%q header=%q body=%d", status, code, header.Get("Retry-After"), bodySeconds)
+	}
+	if !wall.Add(time.Duration(headerSeconds) * time.Second).Equal(windowEnd) {
+		t.Errorf("QA25_RPM wait %d from wall %s does not land on window end %s", headerSeconds, wall.Format(time.RFC3339Nano), windowEnd.Format(time.RFC3339Nano))
+	}
+	if fixture.hits.Load() != dispatched || resourceUsage(t, fixture, tenantPath) != beforeTenant || resourceUsage(t, fixture, keyPath) != beforeKey {
+		t.Errorf("QA25_RPM rejection dispatched or debited")
+	}
+	fixture.clock.Add(int64(headerSeconds) * int64(time.Second))
+	status, payload, header, id = value.embedHeaders(embeddingsBody("qa25 rpm retry"), "")
+	t.Logf("QA25_RPM_RECOVERY status=%d id_set=%t retry_after=%q body_has_wait=%t tenant=%+v key=%+v",
+		status, id != "", header.Get("Retry-After"), containsToken(payload, "retry_after_seconds"),
+		resourceUsage(t, fixture, tenantPath), resourceUsage(t, fixture, keyPath))
+	if status != 200 || id == "" || header.Get("Retry-After") != "" {
+		t.Errorf("QA25_RPM recovery status=%d", status)
+	}
+}
+
+func TestQA25RollbackEvidence(t *testing.T) {
+	value := embeddingsInstallation(t, false, func(fixture *embeddingsFixture) http.Handler {
+		return vectorUpstream(t, staticMode(0), knownUsage)
+	})
+	fixture := value.governedFixture
+	tenantPath := "tenants/" + value.tenant
+	keyPath := tenantPath + "/keys/" + value.embeddingsKeyID
+	status, issued := fixture.admin.call("POST", tenantPath+"/keys", KeyInput{Name: "qa25 isolation", Application: "qa25 isolation", Enabled: true, Models: []string{"governed", "vector"}}, "qa25-isolation-key")
+	if status != 201 {
+		t.Fatal("QA25_ROLLBACK second key", status)
+	}
+	secondKey, secondKeyID := issued["key"].(string), issued["id"].(string)
+	secondPath := tenantPath + "/keys/" + secondKeyID
+	if status, _ := fixture.admin.call("PUT", keyPath+"/limits", ResourceLimits{Revision: 1, Hard: true, RPM: ptrInt64(1), TPM: ptrInt64(10000)}, ""); status != 200 {
+		t.Fatal("QA25_ROLLBACK key limits", status)
+	}
+	fixture.clock.Store(time.Date(2026, 10, 15, 8, 0, 30, 0, time.UTC).UnixNano())
+	if status, _, id := value.chatCall(map[string]any{"model": "governed", "messages": []map[string]string{{"role": "user", "content": "qa25 shared warmup"}}}, "", value.embeddingsKey); status != 200 || id == "" {
+		t.Fatal("QA25_ROLLBACK shared warmup", status)
+	}
+	fixture.clock.Store(time.Date(2026, 10, 15, 7, 59, 30, 0, time.UTC).UnixNano())
+	status, payload, header, id := value.embedHeaders(embeddingsBody("qa25 rollback rejection"), "")
+	fields, _ := qa25Error(t, payload)
+	code := qa25Text(fields["code"])
+	seconds, err := strconv.Atoi(header.Get("Retry-After"))
+	var bodySeconds int
+	bodyErr := json.Unmarshal(fields["retry_after_seconds"], &bodySeconds)
+	wall := fixture.store.wallTime()
+	effective := fixture.store.now()
+	windowEnd := effective.Truncate(time.Minute).Add(time.Minute)
+	t.Logf("QA25_ROLLBACK status=%d code=%s retry_after=%q header_err=%v body_seconds=%d body_err=%v wall=%s effective=%s window_end=%s id_set=%t",
+		status, code, header.Get("Retry-After"), err, bodySeconds, bodyErr,
+		wall.Format(time.RFC3339Nano), effective.Format(time.RFC3339Nano), windowEnd.Format(time.RFC3339Nano), id != "")
+	if status != 429 || code != "key_rpm_exceeded" || err != nil || seconds != 90 || bodyErr != nil || bodySeconds != seconds {
+		t.Errorf("QA25_ROLLBACK envelope mismatch: status=%d code=%q retry_after=%q body=%d", status, code, header.Get("Retry-After"), bodySeconds)
+	}
+	if !wall.Add(time.Duration(seconds) * time.Second).Equal(windowEnd) {
+		t.Errorf("QA25_ROLLBACK wait %d from wall %s does not land on window end %s", seconds, wall.Format(time.RFC3339Nano), windowEnd.Format(time.RFC3339Nano))
+	}
+	keyBefore := resourceUsage(t, fixture, keyPath)
+	status, _, _, secondID := value.gatewayHeaders("POST", "/v1/embeddings", embeddingsBody("qa25 second key"), "", secondKey)
+	second := resourceUsage(t, fixture, secondPath)
+	first := resourceUsage(t, fixture, keyPath)
+	t.Logf("QA25_ROLLBACK_SECOND_KEY status=%d id_set=%t first_key=%+v unchanged=%t second_key=%+v", status, secondID != "", first, first == keyBefore, second)
+	if status != 200 || first != keyBefore || second != (ResourceUsage{Calls: 1, RPM: 1, TPM: 7, Fee: 7}) {
+		t.Errorf("QA25_ROLLBACK second key isolation mismatch: status=%d", status)
+	}
+	fixture.clock.Add(int64(seconds-1) * int64(time.Second))
+	status, payload, header, _ = value.embedHeaders(embeddingsBody("qa25 early retry"), "")
+	fields, _ = qa25Error(t, payload)
+	early, earlyErr := strconv.Atoi(header.Get("Retry-After"))
+	t.Logf("QA25_ROLLBACK_EARLY status=%d code=%s retry_after=%q err=%v key_unchanged=%t", status, qa25Text(fields["code"]), header.Get("Retry-After"), earlyErr, resourceUsage(t, fixture, keyPath) == keyBefore)
+	if status != 429 || earlyErr != nil || early != 1 {
+		t.Errorf("QA25_ROLLBACK early retry admitted or wait wrong: status=%d wait=%q", status, header.Get("Retry-After"))
+	}
+	fixture.clock.Add(int64(time.Second))
+	status, _, _, id = value.embedHeaders(embeddingsBody("qa25 full wait"), "")
+	t.Logf("QA25_ROLLBACK_FULL status=%d id_set=%t key=%+v tenant=%+v second=%+v", status, id != "",
+		resourceUsage(t, fixture, keyPath), resourceUsage(t, fixture, tenantPath), resourceUsage(t, fixture, secondPath))
+	if status != 200 || id == "" {
+		t.Errorf("QA25_ROLLBACK full wait status=%d", status)
+	}
+}

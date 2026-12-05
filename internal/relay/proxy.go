@@ -177,7 +177,7 @@ func (server *Server) serveGeneration(writer http.ResponseWriter, request *http.
 		server.mu.Unlock()
 		return true
 	}
-	reject := func(status int, code string) {
+	rejectWith := func(status int, code string, write func()) {
 		if server.Store.Start(record) != nil {
 			server.storageFailure()
 			failure(writer, 503, "storage_unavailable", id)
@@ -187,7 +187,10 @@ func (server *Server) serveGeneration(writer http.ResponseWriter, request *http.
 			failure(writer, 503, "storage_unavailable", id)
 			return
 		}
-		failure(writer, status, code, id)
+		write()
+	}
+	reject := func(status int, code string) {
+		rejectWith(status, code, func() { failure(writer, status, code, id) })
 	}
 	if !ok {
 		if keyID != "" {
@@ -196,7 +199,7 @@ func (server *Server) serveGeneration(writer http.ResponseWriter, request *http.
 			data, readErr := io.ReadAll(http.MaxBytesReader(writer, request.Body, 1<<20))
 			_ = controller.SetReadDeadline(time.Time{})
 			if readErr == nil {
-				_, alias, stream, code := contract.validateRequestBody(data)
+				_, alias, stream, code, _ := contract.validateRequestBody(data)
 				if code == "" && validAlias(alias) {
 					record.Alias, record.Stream = alias, stream
 					_ = server.Store.DB.QueryRow("SELECT remote_model FROM route_candidates WHERE alias=? ORDER BY upstream_id LIMIT 1", alias).Scan(&record.Model)
@@ -224,13 +227,17 @@ func (server *Server) serveGeneration(writer http.ResponseWriter, request *http.
 		}
 		return
 	}
-	payload, alias, stream, code := contract.validateRequestBody(data)
+	payload, alias, stream, code, param := contract.validateRequestBody(data)
 	if validAlias(alias) {
 		record.Alias = alias
 	}
 	record.Stream = stream
 	if code != "" {
-		reject(400, code)
+		if param != "" {
+			rejectWith(400, code, func() { paramFailure(writer, 400, code, id, param) })
+		} else {
+			reject(400, code)
+		}
 		return
 	}
 	if server.Store.Schema >= 3 {
@@ -278,13 +285,19 @@ func (server *Server) serveGeneration(writer http.ResponseWriter, request *http.
 	}
 	if server.Store.Schema >= 3 {
 		server.mu.Lock()
-		code, status, prior := server.Store.admitWith(record, snapshot, contract, payload, request, identity.Confirm)
+		code, status, prior, retryAfter := server.Store.admitWith(record, snapshot, contract, payload, request, identity.Confirm)
 		server.mu.Unlock()
 		if code != "" {
 			finish("rejected", code)
 			if prior != "" {
 				writer.Header().Set("X-Request-ID", prior)
 				failure(writer, status, code, prior)
+				return
+			}
+			// Only the tenant/key RPM rules report a recovery wait; every other
+			// admission rejection keeps the historical envelope.
+			if retryAfter > 0 {
+				retryFailure(writer, status, code, id, retryAfter)
 				return
 			}
 			failure(writer, status, code, id)

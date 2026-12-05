@@ -109,7 +109,9 @@ bin/model-relay serve --data-dir ../relay-restored --key-file ../relay.key --lis
 
 ## 协议与安全边界
 
-仅支持 `GET /v1/models` 和文本/函数工具子集的 `POST /v1/chat/completions`。协议清单、来源规则与错误契约以 `docs/workflow/design.md` 第 4–6 节为准：软/无限模式支持既有常见生成参数、function tools/choice、response_format、stream_options.include_usage，未知字段和多模态转发前拒绝。有限TPM/硬费用模式仅支持可证明有界的普通文本子集，拒绝tools、多模态、n>1及超过已声明输出上限的请求，默认发送显式安全输出上限。只替换请求 model；普通结果及合法 SSE chunk 原样返回，响应中的真实 model 不改写。不转发客户端 Cookie/自定义头或供应商 Set-Cookie；不会访问客户端指定目的地址。
+仅支持 `GET /v1/models`、文本/函数工具子集的 `POST /v1/chat/completions`（普通响应与 SSE）和 `POST /v1/embeddings`。协议清单、来源规则与错误契约以 `docs/workflow/design.md` 第 4–6 节为准：软/无限模式支持既有常见生成参数、function tools/choice、response_format、stream_options.include_usage，未知字段和多模态转发前拒绝。有限TPM/硬费用模式仅支持可证明有界的普通文本子集，拒绝tools、多模态、n>1及超过已声明输出上限的请求，默认发送显式安全输出上限。只替换请求 model；普通结果及合法 SSE chunk 原样返回，响应中的真实 model 不改写。不转发客户端 Cookie/自定义头或供应商 Set-Cookie；不会访问客户端指定目的地址。
+
+本地拒绝沿用 `{"error":{"message","type":"relay_error","code"},"request_id"}` 信封，并与 `X-Request-ID` 指向同一条记录；本期只在该信封上增量增加可被忽略的 `error.param`（仅 Embeddings 的 `input` 拒绝）与 RPM 429 的 `Retry-After`/`error.retry_after_seconds`，不改变任何既有状态码、错误码、`error.type` 或 `request_id`，也不新增错误码。
 
 默认拒绝 HTTP、私网/loopback/特殊地址、环境代理、所有重定向；配置和实际 Dial 均复验 DNS。管理写操作须精确 Origin，登录后的写操作还需会话 CSRF；管理会话与应用 Bearer 隔离。上游 token AES-GCM 加密，管理员密码 Argon2id，随机应用密钥仅存 SHA-256 摘要。本版只支持 loopback，无公网 TLS/生产部署承诺，同机特权进程不在秘密保护边界内。
 
@@ -128,11 +130,13 @@ bin/model-relay serve --data-dir ../relay-restored --key-file ../relay.key --lis
 | 该 API Key 的在途请求已达上限 | `key_concurrency_exceeded` |
 | 该租户全部 Key 合计在途请求已达上限 | `tenant_concurrency_exceeded` |
 
-拒绝响应与生成入口其他错误一致：`X-Request-ID` 响应头与响应体 `request_id` 指向同一条 `rejected` 记录；`usage.concurrency` 不因拒绝递增，上游尝试数为 0，也不计入 RPM、TPM 或费用。名额只在请求结束（成功、失败、超时、取消或连接中断）后归还；流式请求在整个流结束前持续占用。并发限额拒绝不排队、不自动重试，也不返回 `Retry-After`（名额释放时间不可承诺），客户端应自行退避后重试。该“不返回 `Retry-After`”仅适用于并发限额；上游冷却拒绝按上一节返回 `Retry-After`。管理台“调用测试”会显示中文原因、机器错误码与该 Request ID。
+拒绝响应与生成入口其他错误一致：`X-Request-ID` 响应头与响应体 `request_id` 指向同一条 `rejected` 记录；`usage.concurrency` 不因拒绝递增，上游尝试数为 0，也不计入 RPM、TPM 或费用。名额只在请求结束（成功、失败、超时、取消或连接中断）后归还；流式请求在整个流结束前持续占用。网关不排队、不自动重试。并发限额拒绝不返回 `Retry-After`（名额释放时间不可承诺），客户端应自行退避后重试；上游冷却拒绝按上一节返回 `Retry-After`；仅 tenant/key 的 RPM 超限 429 携带标准 `Retry-After` 头与同值的 `error.retry_after_seconds`，值为从响应发出到当前有效分钟窗口结束的整秒数（向上取整、最小 1 秒；服务器实际时钟回拨保护时可能超过 60 秒）；calls、TPM、预算与上游尝试中的 429 仍不返回等待字段。窗口结束后仍可能被其他维度拒绝。管理台“调用测试”会显示中文原因、机器错误码与该 Request ID。
 
 ### 向量 / Embeddings
 
-当前版本只提供 `GET /v1/models` 与 `POST /v1/chat/completions`（普通响应与 SSE），没有向量 / Embeddings 入口，因此该入口不在本版在途请求上限的保护范围内。主线新增向量入口时必须接入同一 Key 与租户额度，并补充真实 HTTP 回归；在此之前不以本节的并发限额覆盖未实现的入口。
+`POST /v1/embeddings` 接受 `model`、`input`（非空字符串或非空字符串数组）、`dimensions`、`encoding_format`（仅 `float`）与 `user`，并与聊天入口共用同一租户/API Key 的 calls、RPM、TPM、并发与费用账户。合法单条或批量请求透传上游响应，`data` 条数与输入一致且 `data[i].index` 等于输入位置。
+
+由 `input` 引起的本地拒绝（缺失、`null`、空字符串、空数组、数组含非字符串元素或 token 数组形状）返回 HTTP 400、`error.code=invalid_request`，并带 `error.param="input"`；`model`、未知字段与其他字段错误保持原错误码且不带 `param`。tenant/key RPM 超限的 429 与聊天入口一样携带 `Retry-After` 与 `error.retry_after_seconds`。拒绝都发生在上游派发前，不消耗 RPM/TPM 或费用，并留下 `rejected` 记录。
 
 ## 从旧安装升级
 

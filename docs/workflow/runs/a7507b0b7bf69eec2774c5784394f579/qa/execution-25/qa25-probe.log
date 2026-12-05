@@ -1,0 +1,27 @@
+=== RUN   TestQA25EmbeddingsInputEvidence
+    zz_qa25_probe_test.go:69: QA25_INPUT case=missing_input status=400 code=invalid_request type=relay_error param="input" has_param=true id_match=true xrid_set=true retry_after="" hits_delta=0
+    zz_qa25_probe_test.go:69: QA25_INPUT case=null_input status=400 code=invalid_request type=relay_error param="input" has_param=true id_match=true xrid_set=true retry_after="" hits_delta=0
+    zz_qa25_probe_test.go:69: QA25_INPUT case=empty_string_input status=400 code=invalid_request type=relay_error param="input" has_param=true id_match=true xrid_set=true retry_after="" hits_delta=0
+    zz_qa25_probe_test.go:69: QA25_INPUT case=empty_array_input status=400 code=invalid_request type=relay_error param="input" has_param=true id_match=true xrid_set=true retry_after="" hits_delta=0
+    zz_qa25_probe_test.go:69: QA25_INPUT case=non_string_element status=400 code=invalid_request type=relay_error param="input" has_param=true id_match=true xrid_set=true retry_after="" hits_delta=0
+    zz_qa25_probe_test.go:69: QA25_INPUT case=token_array status=400 code=invalid_request type=relay_error param="input" has_param=true id_match=true xrid_set=true retry_after="" hits_delta=0
+    zz_qa25_probe_test.go:69: QA25_INPUT case=number_input status=400 code=invalid_request type=relay_error param="input" has_param=true id_match=true xrid_set=true retry_after="" hits_delta=0
+    zz_qa25_probe_test.go:69: QA25_INPUT case=object_input status=400 code=invalid_request type=relay_error param="input" has_param=true id_match=true xrid_set=true retry_after="" hits_delta=0
+    zz_qa25_probe_test.go:69: QA25_INPUT case=missing_model status=400 code=invalid_request type=relay_error param="" has_param=false id_match=true xrid_set=true retry_after="" hits_delta=0
+    zz_qa25_probe_test.go:69: QA25_INPUT case=unknown_field status=400 code=unsupported_field type=relay_error param="" has_param=false id_match=true xrid_set=true retry_after="" hits_delta=0
+    zz_qa25_probe_test.go:117: QA25_VALID mode=single status=200 id_set=true data_count=1 indexes=[0] retry_after="" body_has_param=false body_has_wait=false
+    zz_qa25_probe_test.go:117: QA25_VALID mode=batch status=200 id_set=true data_count=2 indexes=[0 1] retry_after="" body_has_param=false body_has_wait=false
+    zz_qa25_probe_test.go:129: QA25_VALID_USAGE tenant={Calls:2 RPM:2 TPM:21 Concurrency:0 Fee:21 Reserved:0 Pending:0} key={Calls:2 RPM:2 TPM:21 Concurrency:0 Fee:21 Reserved:0 Pending:0}
+--- PASS: TestQA25EmbeddingsInputEvidence (0.31s)
+=== RUN   TestQA25RPMEvidence
+    zz_qa25_probe_test.go:171: QA25_RPM status=429 code=tenant_rpm_exceeded retry_after="30" header_err=<nil> body_seconds=30 body_err=<nil> wall=2026-10-15T08:00:30Z effective=2026-10-15T08:00:30Z window_end=2026-10-15T08:01:00Z wall_plus_wait=2026-10-15T08:01:00Z id_match=true dispatch_delta=0 tenant_before={Calls:1 RPM:1 TPM:7 Concurrency:0 Fee:7 Reserved:0 Pending:0} tenant_after={Calls:1 RPM:1 TPM:7 Concurrency:0 Fee:7 Reserved:0 Pending:0} key_before={Calls:1 RPM:1 TPM:7 Concurrency:0 Fee:7 Reserved:0 Pending:0} key_after={Calls:1 RPM:1 TPM:7 Concurrency:0 Fee:7 Reserved:0 Pending:0}
+    zz_qa25_probe_test.go:187: QA25_RPM_RECOVERY status=200 id_set=true retry_after="" body_has_wait=false tenant={Calls:2 RPM:1 TPM:7 Concurrency:0 Fee:14 Reserved:0 Pending:0} key={Calls:2 RPM:1 TPM:7 Concurrency:0 Fee:14 Reserved:0 Pending:0}
+--- PASS: TestQA25RPMEvidence (0.30s)
+=== RUN   TestQA25RollbackEvidence
+    zz_qa25_probe_test.go:225: QA25_ROLLBACK status=429 code=key_rpm_exceeded retry_after="90" header_err=<nil> body_seconds=90 body_err=<nil> wall=2026-10-15T07:59:30Z effective=2026-10-15T08:00:30Z window_end=2026-10-15T08:01:00Z id_set=true
+    zz_qa25_probe_test.go:238: QA25_ROLLBACK_SECOND_KEY status=200 id_set=true first_key={Calls:1 RPM:1 TPM:7 Concurrency:0 Fee:7 Reserved:0 Pending:0} unchanged=true second_key={Calls:1 RPM:1 TPM:7 Concurrency:0 Fee:7 Reserved:0 Pending:0}
+    zz_qa25_probe_test.go:246: QA25_ROLLBACK_EARLY status=429 code=key_rpm_exceeded retry_after="1" err=<nil> key_unchanged=true
+    zz_qa25_probe_test.go:252: QA25_ROLLBACK_FULL status=200 id_set=true key={Calls:2 RPM:1 TPM:7 Concurrency:0 Fee:14 Reserved:0 Pending:0} tenant={Calls:3 RPM:1 TPM:7 Concurrency:0 Fee:21 Reserved:0 Pending:0} second={Calls:1 RPM:0 TPM:0 Concurrency:0 Fee:7 Reserved:0 Pending:0}
+--- PASS: TestQA25RollbackEvidence (0.30s)
+PASS
+ok  	model-relay/internal/relay	1.417s

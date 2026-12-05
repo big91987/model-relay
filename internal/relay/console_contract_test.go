@@ -141,6 +141,15 @@ func governedInstallationWithHandler(test *testing.T, actual bool, controlled fu
 
 func (fixture *governedFixture) generate(body map[string]any, operation string) (int, string) {
 	fixture.test.Helper()
+	status, _, _, id := fixture.generateHeaders(body, operation)
+	return status, id
+}
+
+// generateHeaders is generate plus the response header and raw body, so
+// cases can inspect Retry-After and the error envelope. Both the in-process
+// recorder and the real HTTP client return the same response fields.
+func (fixture *governedFixture) generateHeaders(body map[string]any, operation string) (int, []byte, http.Header, string) {
+	fixture.test.Helper()
 	data, _ := json.Marshal(body)
 	request, _ := http.NewRequest("POST", fixture.origin+"/v1/chat/completions", bytes.NewReader(data))
 	request.Header.Set("Content-Type", "application/json")
@@ -159,8 +168,11 @@ func (fixture *governedFixture) generate(body map[string]any, operation string) 
 		}
 	}
 	defer response.Body.Close()
-	io.Copy(io.Discard, response.Body)
-	return response.StatusCode, response.Header.Get("X-Request-ID")
+	payload, err := io.ReadAll(response.Body)
+	if err != nil {
+		fixture.test.Fatal("controlled generation body", err)
+	}
+	return response.StatusCode, payload, response.Header, response.Header.Get("X-Request-ID")
 }
 
 func TestConsoleGovernanceActualHTTP(test *testing.T) {

@@ -131,7 +131,32 @@ func reply(writer http.ResponseWriter, status int, value any) {
 	_ = json.NewEncoder(writer).Encode(value)
 }
 func failure(writer http.ResponseWriter, status int, code, id string) {
-	reply(writer, status, map[string]any{"error": map[string]string{"message": "Request could not be completed: " + code, "type": "relay_error", "code": code}, "request_id": id})
+	failureFields(writer, status, code, id, nil)
+}
+
+// failureFields is the shared error envelope plus optional, ignorable fields on
+// the error object. It never changes the base keys, their types, the status or
+// the request id; callers that pass nil get exactly the historical body.
+func failureFields(writer http.ResponseWriter, status int, code, id string, extra map[string]any) {
+	value := map[string]any{"message": "Request could not be completed: " + code, "type": "relay_error", "code": code}
+	for key, entry := range extra {
+		value[key] = entry
+	}
+	reply(writer, status, map[string]any{"error": value, "request_id": id})
+}
+
+// paramFailure localises a local request rejection to one request field
+// (OpenAI-compatible error.param). The status and error code are unchanged.
+func paramFailure(writer http.ResponseWriter, status int, code, id, param string) {
+	failureFields(writer, status, code, id, map[string]any{"param": param})
+}
+
+// retryFailure reports when an RPM-limited client may retry. It sets the
+// standard Retry-After header and the same whole-second value in the body so
+// clients that only read the body can also compute the wait.
+func retryFailure(writer http.ResponseWriter, status int, code, id string, seconds int) {
+	writer.Header().Set("Retry-After", strconv.Itoa(seconds))
+	failureFields(writer, status, code, id, map[string]any{"retry_after_seconds": seconds})
 }
 func (server *Server) storageFailure() {
 	server.degraded.Store(true)

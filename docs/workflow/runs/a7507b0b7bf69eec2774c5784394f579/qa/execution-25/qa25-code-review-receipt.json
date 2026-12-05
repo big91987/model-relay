@@ -1,0 +1,29 @@
+{
+  "source": "code_review connector receipt, execution 24 (read back with read_command_output seq=24)",
+  "review_mode": "incremental",
+  "base": "f1b4105b6cadadb0f68eb8758dd300a6d46fb79c",
+  "candidate": "e9d6c8f88153daa08381ea59c7ace11557474043",
+  "candidate_tree_equals_tested_worktree": true,
+  "candidate_tree": "ad179900a1c109c469036559cae499fd6c5d3eb0",
+  "tested_worktree_diff_sha256": "22911e2eeeefa73231088eade62ae7dc05d9a1057181f98c0335ca48d62b0662",
+  "source_unchanged": true,
+  "source_inventory_sha256": "2dd2c9a7c02259fbd52c8d49340e3be47f3909a0816d61f188fb5efae0cb0b8c",
+  "tool_exit_codes": {"archcheck": 0},
+  "architecture_model_status": "no_findings",
+  "model_called": true,
+  "model_batches": {"planned": 1, "completed": 1},
+  "model_scope_sha256": "295ef6331d267ed0bd01183f7f3b4d5e045dd9ee0026dcf978b1a89e6bbcb17c",
+  "changed_paths": 4,
+  "baseline_findings": 0,
+  "regressions": 0,
+  "advisories": 0,
+  "unresolved": 0,
+  "errors": [],
+  "exit_code": 0,
+  "qa_notes": [
+    "The four changed production paths are internal/relay/{accounting,protocol,proxy,server}.go; tests and README are also in the candidate diff but are not production modules.",
+    "candidate_tree ad17990 equals the index/worktree tree reviewed here, and the tested worktree digest 22911e2 was recomputed from the current tree: the review, the fixed regression and this QA round are the same content.",
+    "baseline_findings=0 with model_batches 1/1 completed: the baseline inventory finished and there was no inherited finding to dispose; this is not the earlier execution-23 case where the isolated repository lacked the base commit (exit 20), which was re-run as execution 24.",
+    "Independent QA re-ran make architecture-check: status=conformant, exit 0 (qa25-architecture-check.log)."
+  ]
+}

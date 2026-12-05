@@ -1,0 +1,5 @@
+=== RUN   TestQANonRPMConcurrency429HasNoWait
+    zz_qa_probe_test.go:45: QA_NONRPM_429 code=tenant_concurrency_exceeded status=429 wait_fields=absent
+--- PASS: TestQANonRPMConcurrency429HasNoWait (0.32s)
+PASS
+ok  	model-relay/internal/relay	0.820s

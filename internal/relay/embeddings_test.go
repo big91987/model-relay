@@ -178,6 +178,15 @@ func embeddingsBody(input any) map[string]any {
 
 func (fixture *embeddingsFixture) gateway(method, path string, body any, operation, key string) (int, []byte, string) {
 	fixture.test.Helper()
+	status, payload, _, id := fixture.gatewayHeaders(method, path, body, operation, key)
+	return status, payload, id
+}
+
+// gatewayHeaders is gateway plus the response header, so vector cases can
+// assert Retry-After (and its absence) in both the in-process and real HTTP
+// modes.
+func (fixture *embeddingsFixture) gatewayHeaders(method, path string, body any, operation, key string) (int, []byte, http.Header, string) {
+	fixture.test.Helper()
 	var data []byte
 	if raw, ok := body.(json.RawMessage); ok {
 		data = raw
@@ -205,12 +214,17 @@ func (fixture *embeddingsFixture) gateway(method, path string, body any, operati
 	if err != nil {
 		fixture.test.Fatal("gateway response body", err)
 	}
-	return response.StatusCode, payload, response.Header.Get("X-Request-ID")
+	return response.StatusCode, payload, response.Header, response.Header.Get("X-Request-ID")
 }
 
 func (fixture *embeddingsFixture) embed(body any, operation string) (int, []byte, string) {
 	fixture.test.Helper()
 	return fixture.gateway("POST", "/v1/embeddings", body, operation, fixture.embeddingsKey)
+}
+
+func (fixture *embeddingsFixture) embedHeaders(body any, operation string) (int, []byte, http.Header, string) {
+	fixture.test.Helper()
+	return fixture.gatewayHeaders("POST", "/v1/embeddings", body, operation, fixture.embeddingsKey)
 }
 
 func (fixture *embeddingsFixture) chatCall(body map[string]any, operation, key string) (int, []byte, string) {
@@ -277,10 +291,11 @@ func vectorReject(test *testing.T, fixture *embeddingsFixture, body map[string]a
 	tenant, key := "tenants/"+fixture.tenant, "tenants/"+fixture.tenant+"/keys/"+fixture.embeddingsKeyID
 	beforeTenant, beforeKey := resourceUsage(test, fixture.governedFixture, tenant), resourceUsage(test, fixture.governedFixture, key)
 	beforeHits := fixture.hits.Load()
-	status, payload, id := fixture.embed(body, "")
+	status, payload, header, id := fixture.embedHeaders(body, "")
 	if status != 429 || id == "" || fixture.hits.Load() != beforeHits {
 		test.Fatal("vector rejection dispatched or wrong status", status, string(payload))
 	}
+	rejectWaitAssert(test, fixture.governedFixture, payload, header, wantCode)
 	var envelope struct {
 		Error struct{ Code string } `json:"error"`
 		ID    string                `json:"request_id"`
@@ -363,9 +378,13 @@ func embeddingsContract(test *testing.T, actual bool) {
 	value := embeddingsInstallation(test, actual, func(fixture *embeddingsFixture) http.Handler {
 		return vectorUpstream(test, staticMode(0), knownUsage)
 	})
-	status, payload, id := value.embed(embeddingsBody("inspect-sentinel"), "")
+	status, payload, header, id := value.embedHeaders(embeddingsBody("inspect-sentinel"), "")
 	if status != 200 || id == "" || string(payload) != vectorUpstreamSuccess(1, 7) {
 		test.Fatal("single embeddings passthrough", status, id == "", string(payload))
+	}
+	// AC-2: a successful call carries neither of the incremental fields.
+	if header.Get("Retry-After") != "" || bytes.Contains(payload, []byte("retry_after_seconds")) || bytes.Contains(payload, []byte(`"param"`)) {
+		test.Fatal("success carried rejection fields", header.Get("Retry-After"), string(payload))
 	}
 	record := lastGovernedRecord(test, value.governedFixture)
 	if record.State != "success" || record.Alias != "vector" || record.Model != "vector-remote" || record.Prompt == nil || *record.Prompt != 7 || record.Completion == nil || *record.Completion != 0 || record.Total == nil || *record.Total != 7 {
@@ -412,21 +431,25 @@ func embeddingsRejects(test *testing.T, actual bool) {
 		body  string
 		code  string
 		alias string
+		param string
 	}{
-		{"bad_json", `{`, "invalid_request", ""},
-		{"missing_model", `{"input":"text"}`, "invalid_request", ""},
-		{"missing_input", `{"model":"vector"}`, "invalid_request", "vector"},
-		{"empty_string_input", `{"model":"vector","input":""}`, "invalid_request", "vector"},
-		{"empty_array_input", `{"model":"vector","input":[]}`, "invalid_request", "vector"},
-		{"non_string_element", `{"model":"vector","input":["a",5]}`, "invalid_request", "vector"},
-		{"token_array", `{"model":"vector","input":[[1,2]]}`, "invalid_request", "vector"},
-		{"null_input", `{"model":"vector","input":null}`, "invalid_request", "vector"},
-		{"dimensions_zero", `{"model":"vector","input":"text","dimensions":0}`, "invalid_request", "vector"},
-		{"encoding_base64", `{"model":"vector","input":"text","encoding_format":"base64"}`, "invalid_request", "vector"},
-		{"user_number", `{"model":"vector","input":"text","user":7}`, "invalid_request", "vector"},
-		{"chat_only_field", `{"model":"vector","input":"text","temperature":0.5}`, "unsupported_field", ""},
-		{"stream_field", `{"model":"vector","input":"text","stream":true}`, "unsupported_field", ""},
+		{"bad_json", `{`, "invalid_request", "", ""},
+		{"missing_model", `{"input":"text"}`, "invalid_request", "", ""},
+		{"missing_input", `{"model":"vector"}`, "invalid_request", "vector", "input"},
+		{"empty_string_input", `{"model":"vector","input":""}`, "invalid_request", "vector", "input"},
+		{"empty_array_input", `{"model":"vector","input":[]}`, "invalid_request", "vector", "input"},
+		{"non_string_element", `{"model":"vector","input":["a",5]}`, "invalid_request", "vector", "input"},
+		{"token_array", `{"model":"vector","input":[[1,2]]}`, "invalid_request", "vector", "input"},
+		{"null_input", `{"model":"vector","input":null}`, "invalid_request", "vector", "input"},
+		{"number_input", `{"model":"vector","input":5}`, "invalid_request", "vector", "input"},
+		{"object_input", `{"model":"vector","input":{}}`, "invalid_request", "vector", "input"},
+		{"dimensions_zero", `{"model":"vector","input":"text","dimensions":0}`, "invalid_request", "vector", ""},
+		{"encoding_base64", `{"model":"vector","input":"text","encoding_format":"base64"}`, "invalid_request", "vector", ""},
+		{"user_number", `{"model":"vector","input":"text","user":7}`, "invalid_request", "vector", ""},
+		{"chat_only_field", `{"model":"vector","input":"text","temperature":0.5}`, "unsupported_field", "", ""},
+		{"stream_field", `{"model":"vector","input":"text","stream":true}`, "unsupported_field", "", ""},
 	}
+	tenantPath, keyPath := "tenants/"+value.tenant, "tenants/"+value.tenant+"/keys/"+value.embeddingsKeyID
 	before := value.hits.Load()
 	for _, item := range cases {
 		test.Run(item.name, func(test *testing.T) {
@@ -435,11 +458,31 @@ func embeddingsRejects(test *testing.T, actual bool) {
 				test.Fatal("rejection status", status, string(body))
 			}
 			var envelope struct {
-				Error struct{ Code string } `json:"error"`
-				ID    string                `json:"request_id"`
+				Error map[string]json.RawMessage `json:"error"`
+				ID    string                     `json:"request_id"`
 			}
-			if json.Unmarshal(body, &envelope) != nil || envelope.Error.Code != item.code || envelope.ID == "" || envelope.ID != id {
-				test.Fatal("rejection envelope", envelope.Error.Code, envelope.ID, id, string(body))
+			if json.Unmarshal(body, &envelope) != nil || envelope.ID == "" || envelope.ID != id {
+				test.Fatal("rejection envelope", envelope.ID, id, string(body))
+			}
+			var code, kind string
+			if json.Unmarshal(envelope.Error["code"], &code) != nil || code != item.code || json.Unmarshal(envelope.Error["type"], &kind) != nil || kind != "relay_error" {
+				test.Fatal("rejection code/type", code, kind, item.code, string(body))
+			}
+			// AC-5: a client structure that knows only the historical keys
+			// still parses the 400 with the input.param addition.
+			assertLegacyEnvelope(test, body, id, item.code)
+			// AC-1: only rejections caused by input carry error.param; every
+			// other field and every non-input rejection omits the key.
+			rawParam, hasParam := envelope.Error["param"]
+			if item.param == "" {
+				if hasParam {
+					test.Fatal("unexpected param", string(rawParam), string(body))
+				}
+			} else {
+				var param string
+				if !hasParam || json.Unmarshal(rawParam, &param) != nil || param != item.param {
+					test.Fatal("input rejection param", string(rawParam), hasParam, string(body))
+				}
 			}
 			detail := requestDetail(test, value.governedFixture, id)
 			if item.alias != "" && detail["alias"] != item.alias {
@@ -448,6 +491,13 @@ func embeddingsRejects(test *testing.T, actual bool) {
 			rejectEvidence(test, value.governedFixture, id, item.code)
 			if value.hits.Load() != before {
 				test.Fatal("rejected request dispatched")
+			}
+			// A local rejection never consumes RPM/TPM or fee in either scope.
+			if usage := resourceUsage(test, value.governedFixture, tenantPath); usage != (ResourceUsage{}) {
+				test.Fatal("tenant rejection usage", usage)
+			}
+			if usage := resourceUsage(test, value.governedFixture, keyPath); usage != (ResourceUsage{}) {
+				test.Fatal("key rejection usage", usage)
 			}
 		})
 	}
@@ -688,10 +738,11 @@ func embeddingsLimitsMixed(test *testing.T, actual bool) {
 	}
 	// AC-2.2: both endpoint kinds debit the same tenant RPM window.
 	dispatched := value.hits.Load()
-	status, body, id := value.embed(embeddingsBody("over the window"), "")
+	status, body, header, id := value.embedHeaders(embeddingsBody("over the window"), "")
 	if status != 429 || !bytes.Contains(body, []byte(`"tenant_rpm_exceeded"`)) {
 		test.Fatal("shared rpm window", status, string(body))
 	}
+	rejectWaitAssert(test, value.governedFixture, body, header, "tenant_rpm_exceeded")
 	rejectEvidence(test, value.governedFixture, id, "tenant_rpm_exceeded")
 	if value.hits.Load() != dispatched {
 		test.Fatal("mixed rejection dispatched", value.hits.Load(), dispatched)
