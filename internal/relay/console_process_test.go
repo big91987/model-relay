@@ -738,7 +738,7 @@ func TestConsoleUnsettledAdmissionRecovery(test *testing.T) {
 	if err != nil || store.Start(record) != nil {
 		test.Fatal("undispatched start", err)
 	}
-	if code, status, _ := store.admit(record, snapshot, contractFor(endpointChat), payload, request); status != 200 || code != "" {
+	if code, status, _, _ := store.admit(record, snapshot, contractFor(endpointChat), payload, request); status != 200 || code != "" {
 		test.Fatal("undispatched admission", status, code)
 	}
 	if usage := recoveryUsage(test, &admin, "tenants/"+tenantID+"/limits"); usage != (ResourceUsage{Calls: 1, RPM: 1, TPM: 200, Concurrency: 1, Reserved: 200}) {

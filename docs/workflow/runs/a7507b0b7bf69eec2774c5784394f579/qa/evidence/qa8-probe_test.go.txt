@@ -1,0 +1,129 @@
+package relay
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"testing"
+	"time"
+)
+
+// QA probes (not part of the product test suite) record redacted, concrete
+// response facts for the acceptance report on the production handler.
+
+func TestQAEvidenceEmbeddingsEnvelope(t *testing.T) {
+	value := embeddingsInstallation(t, false, func(f *embeddingsFixture) http.Handler {
+		return vectorUpstream(t, staticMode(0), knownUsage)
+	})
+	cases := []struct{ name, body string }{
+		{"missing_input", `{"model":"vector"}`},
+		{"null_input", `{"model":"vector","input":null}`},
+		{"empty_string_input", `{"model":"vector","input":""}`},
+		{"empty_array_input", `{"model":"vector","input":[]}`},
+		{"non_string_element", `{"model":"vector","input":["a",5]}`},
+		{"token_array", `{"model":"vector","input":[[1,2]]}`},
+		{"bad_json", `{`},
+		{"chat_only_field", `{"model":"vector","input":"text","temperature":0.5}`},
+	}
+	for _, item := range cases {
+		status, payload, header, id := value.gatewayHeaders("POST", "/v1/embeddings", json.RawMessage(item.body), "", value.embeddingsKey)
+		var envelope struct {
+			Error map[string]json.RawMessage `json:"error"`
+			ID    string                     `json:"request_id"`
+		}
+		_ = json.Unmarshal(payload, &envelope)
+		t.Logf("QA_AC1 case=%s status=%d error=%s request_id_matches=%t x_request_id=%q retry_after=%q",
+			item.name, status, string(mustJSON(envelope.Error)), envelope.ID == id && id != "", header.Get("X-Request-ID"), header.Get("Retry-After"))
+	}
+	status, payload, header, id := value.embedHeaders(embeddingsBody("qa valid input"), "")
+	t.Logf("QA_AC2 case=valid_single status=%d body_matches_upstream=%t request_id_set=%t param_present=%t retry_after=%q",
+		status, string(payload) == vectorUpstreamSuccess(1, 7), id != "", json.Valid([]byte(`"param"`)) && containsKey(payload, "param"), header.Get("Retry-After"))
+}
+
+func TestQAEvidenceRPMEnvelope(t *testing.T) {
+	value := rpmRetryScenarioFor(t, false, "embeddings")
+	fixture := value.fixture
+	fixture.clock.Store(time.Date(2026, 10, 15, 8, 0, 30, 0, time.UTC).UnixNano())
+	if status, _ := fixture.admin.call("PUT", value.tenantPath+"/limits", ResourceLimits{Revision: 1, Hard: true, RPM: ptrInt64(1), TPM: ptrInt64(10000), Budget: ptrInt64(10000)}, ""); status != 200 {
+		t.Fatal("qa rpm limits", status)
+	}
+	if status, _, _, _ := value.call(""); status != 200 {
+		t.Fatal("qa warmup", status)
+	}
+	status, payload, header, id := value.call("")
+	var envelope struct {
+		Error map[string]json.RawMessage `json:"error"`
+		ID    string                     `json:"request_id"`
+	}
+	_ = json.Unmarshal(payload, &envelope)
+	var seconds int
+	_ = json.Unmarshal(envelope.Error["retry_after_seconds"], &seconds)
+	wall := fixture.store.wallTime()
+	effective := fixture.store.now()
+	windowEnd := effective.Truncate(time.Minute).Add(time.Minute)
+	t.Logf("QA_AC3 status=%d error=%s retry_after_header=%q retry_after_seconds=%d header_body_equal=%t wall=%s effective=%s window_end=%s ceiling_exact=%t request_id_matches=%t",
+		status, string(mustJSON(envelope.Error)), header.Get("Retry-After"), seconds, fmt.Sprint(seconds) == header.Get("Retry-After"),
+		wall.Format(time.RFC3339Nano), effective.Format(time.RFC3339Nano), windowEnd.Format(time.RFC3339Nano),
+		wall.Add(time.Duration(seconds)*time.Second).Equal(windowEnd), envelope.ID == id && id != "")
+}
+
+func containsKey(payload []byte, key string) bool {
+	var value map[string]json.RawMessage
+	if json.Unmarshal(payload, &value) != nil {
+		return false
+	}
+	_, ok := value[key]
+	return ok
+}
+
+func mustJSON(value any) []byte {
+	encoded, _ := json.Marshal(value)
+	return encoded
+}
+
+// TestQANonRPMConcurrency429HasNoWait pins the negative side for a
+// concurrency-limit 429: only the two RPM codes may advertise a wait.
+func TestQANonRPMConcurrency429HasNoWait(t *testing.T) {
+	value := embeddingsInstallation(t, false, func(f *embeddingsFixture) http.Handler {
+		return vectorUpstream(t, staticMode(0), knownUsage)
+	})
+	if status, _ := value.admin.call("PUT", "tenants/"+value.tenant+"/limits", ResourceLimits{Revision: 1, Hard: true, TPM: ptrInt64(10000), Budget: ptrInt64(10000), Concurrency: ptrInt64(1)}, ""); status != 200 {
+		t.Fatal("qa concurrency limit", status)
+	}
+	value.block = make(chan struct{})
+	value.entered = make(chan struct{}, 1)
+	defer func() {
+		select {
+		case <-value.block:
+		default:
+			close(value.block)
+		}
+	}()
+	finished := make(chan int, 1)
+	go func() {
+		status, _, _ := value.embed(embeddingsBody("qa in flight"), "")
+		finished <- status
+	}()
+	select {
+	case <-value.entered:
+	case <-time.After(5 * time.Second):
+		t.Fatal("qa dispatch missing")
+	}
+	status, payload, header, id := value.embedHeaders(embeddingsBody("qa over concurrency"), "")
+	if status != 429 || id == "" || !bytes.Contains(payload, []byte(`"tenant_concurrency_exceeded"`)) {
+		t.Fatal("qa concurrency rejection", status, string(payload))
+	}
+	assertNoWait(t, payload, header)
+	assertLegacyEnvelope(t, payload, id, "tenant_concurrency_exceeded")
+	t.Logf("QA_NONRPM_429 code=tenant_concurrency_exceeded status=%d wait_fields=absent", status)
+	close(value.block)
+	select {
+	case status := <-finished:
+		if status != 200 {
+			t.Fatal("qa bounded completion", status)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("qa bounded completion missing")
+	}
+}

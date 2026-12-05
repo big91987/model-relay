@@ -261,6 +261,24 @@ func claimGenerationOperation(transaction *sql.Tx, keyID, operation string, fing
 	return err
 }
 
+// rpmRetryAfter converts the acceptance clock's minute window into a client
+// wait measured on the server's actual wall clock. The window end comes from
+// the effective clock used by admission (which the clock hold-forward rule can
+// push ahead of wall time); the remaining duration is measured against wall
+// time so that a client waiting this many seconds never lands before the
+// window actually ends. It rounds up and never returns less than one second.
+func rpmRetryAfter(accepted, wall time.Time) int {
+	windowEnd := accepted.UTC().Truncate(time.Minute).Add(time.Minute)
+	if !wall.Before(windowEnd) {
+		return 1
+	}
+	seconds := int((windowEnd.Sub(wall) + time.Second - 1) / time.Second)
+	if seconds < 1 {
+		return 1
+	}
+	return seconds
+}
+
 func admissionClock(transaction *sql.Tx, now time.Time) time.Time {
 	var latest sql.NullString
 	if transaction.QueryRow("SELECT accepted FROM admissions ORDER BY julianday(accepted) DESC LIMIT 1").Scan(&latest) == nil && latest.Valid {
@@ -276,7 +294,7 @@ func admissionClock(transaction *sql.Tx, now time.Time) time.Time {
 // re-derived inside the admission transaction and must still resolve to the
 // same key. The console playground path supplies its own transaction-scoped
 // confirmation through admitWith instead.
-func (store *Store) admit(record Record, snapshot routeSnapshot, contract endpointContract, payload map[string]json.RawMessage, request *http.Request) (string, int, string) {
+func (store *Store) admit(record Record, snapshot routeSnapshot, contract endpointContract, payload map[string]json.RawMessage, request *http.Request) (string, int, string, int) {
 	credential := strings.TrimPrefix(request.Header.Get("Authorization"), "Bearer ")
 	return store.admitWith(record, snapshot, contract, payload, request, func(transaction *sql.Tx) bool {
 		keyID, valid := generationIdentity(transaction, credential, store.now())
@@ -284,77 +302,77 @@ func (store *Store) admit(record Record, snapshot routeSnapshot, contract endpoi
 	})
 }
 
-func (store *Store) admitWith(record Record, snapshot routeSnapshot, contract endpointContract, payload map[string]json.RawMessage, request *http.Request, confirm func(*sql.Tx) bool) (string, int, string) {
+func (store *Store) admitWith(record Record, snapshot routeSnapshot, contract endpointContract, payload map[string]json.RawMessage, request *http.Request, confirm func(*sql.Tx) bool) (string, int, string, int) {
 	if store.advanceClock() != nil {
-		return "storage_unavailable", 503, ""
+		return "storage_unavailable", 503, "", 0
 	}
 	transaction, err := store.DB.Begin()
 	if err != nil {
-		return "storage_unavailable", 503, ""
+		return "storage_unavailable", 503, "", 0
 	}
 	defer transaction.Rollback()
 	var currentlyAuthorized int
 	if confirm == nil || !confirm(transaction) {
-		return "unauthorized", 401, ""
+		return "unauthorized", 401, "", 0
 	}
 	if transaction.QueryRow("SELECT count(*) FROM "+modelGrantJoin+" WHERE k.key_id=? AND k.alias=?", record.KeyID, record.Alias).Scan(&currentlyAuthorized) != nil {
-		return "storage_unavailable", 503, ""
+		return "storage_unavailable", 503, "", 0
 	}
 	if currentlyAuthorized != 1 {
-		return "model_forbidden", 403, ""
+		return "model_forbidden", 403, "", 0
 	}
 	operation := request.Header.Get("Idempotency-Key")
 	var fingerprint []byte
 	if operation != "" {
 		if !validName(operation) {
-			return "invalid_idempotency_key", 400, ""
+			return "invalid_idempotency_key", 400, "", 0
 		}
 		encoded, err := json.Marshal(payload)
 		if err != nil {
-			return "invalid_request", 400, ""
+			return "invalid_request", 400, "", 0
 		}
 		fingerprint = digest(string(encoded))
 		prior, err := generationOperation(transaction, record.KeyID, operation, fingerprint)
 		if err != nil {
 			if err.Error() == "idempotency_conflict" {
-				return "idempotency_conflict", 409, ""
+				return "idempotency_conflict", 409, "", 0
 			}
-			return "storage_unavailable", 503, ""
+			return "storage_unavailable", 503, "", 0
 		}
 		if prior != "" {
-			return "logical_call_already_exists", 409, prior
+			return "logical_call_already_exists", 409, prior, 0
 		}
 	}
 	var tenantID string
 	tenantID, active, err := admissionTenant(transaction, record.KeyID)
 	if err != nil {
-		return "storage_unavailable", 503, ""
+		return "storage_unavailable", 503, "", 0
 	}
 	if !active {
-		return "tenant_paused", 403, ""
+		return "tenant_paused", 403, "", 0
 	}
 	tenantLimit, err := limitsFor(transaction, "tenant", tenantID)
 	if err != nil {
-		return "storage_unavailable", 503, ""
+		return "storage_unavailable", 503, "", 0
 	}
 	keyLimit, err := limitsFor(transaction, "key", record.KeyID)
 	if err != nil {
-		return "storage_unavailable", 503, ""
+		return "storage_unavailable", 503, "", 0
 	}
 	bounded := tenantLimit.TPM != nil || keyLimit.TPM != nil || tenantLimit.Hard && tenantLimit.Budget != nil || keyLimit.Hard && keyLimit.Budget != nil
 	if bounded {
 		var pending int
 		if transaction.QueryRow("SELECT count(*) FROM legacy_pending l WHERE l.tenant_id=? AND l.resolved=0", tenantID).Scan(&pending) != nil {
-			return "storage_unavailable", 503, ""
+			return "storage_unavailable", 503, "", 0
 		}
 		if pending > 0 {
-			return "historical_usage_pending", 503, ""
+			return "historical_usage_pending", 503, "", 0
 		}
 		if transaction.QueryRow("SELECT count(*) FROM admissions a JOIN request_prices p ON p.request_id=a.request_id WHERE a.tenant_id=? AND a.pending>0 AND (p.max_input=0 OR p.max_output=0)", tenantID).Scan(&pending) != nil {
-			return "storage_unavailable", 503, ""
+			return "storage_unavailable", 503, "", 0
 		}
 		if pending > 0 {
-			return "unbounded_usage_pending", 503, ""
+			return "unbounded_usage_pending", 503, "", 0
 		}
 	}
 	now := admissionClock(transaction, store.now())
@@ -368,33 +386,33 @@ func (store *Store) admitWith(record Record, snapshot routeSnapshot, contract en
 		err := transaction.QueryRow("SELECT id,cost_input,cost_output,tenant_input,tenant_output FROM prices WHERE alias=? AND upstream_id=? AND upstream_execution=? AND candidate_execution=? AND julianday(effective)<=julianday(?) ORDER BY julianday(effective) DESC,id DESC LIMIT 1", record.Alias, candidate.UpstreamID, upstream.ExecutionRevision, candidate.ExecutionRevision, now.Format(time.RFC3339Nano)).Scan(&value.ID, &value.CostIn, &value.CostOut, &value.FeeIn, &value.FeeOut)
 		var legacy bool
 		if transaction.QueryRow("SELECT legacy FROM key_controls WHERE key_id=?", record.KeyID).Scan(&legacy) != nil {
-			return "storage_unavailable", 503, ""
+			return "storage_unavailable", 503, "", 0
 		}
 		if errors.Is(err, sql.ErrNoRows) && legacy && !bounded {
 			value.ID = "legacy_unpriced"
 		} else if err != nil {
-			return "price_not_ready", 503, ""
+			return "price_not_ready", 503, "", 0
 		}
 		var evidence string
 		err = transaction.QueryRow("SELECT max_input,max_output,evidence FROM model_bounds WHERE alias=? AND upstream_id=? AND upstream_execution=? AND candidate_execution=?", record.Alias, candidate.UpstreamID, upstream.ExecutionRevision, candidate.ExecutionRevision).Scan(&value.Input, &value.Output, &evidence)
 		if err != nil && (!errors.Is(err, sql.ErrNoRows) || bounded) {
-			return "trusted_bound_required", 503, ""
+			return "trusted_bound_required", 503, "", 0
 		}
 		if bounded {
 			if evidence == "" || value.Input <= 0 || value.Output <= 0 {
-				return "trusted_bound_required", 503, ""
+				return "trusted_bound_required", 503, "", 0
 			}
 			var alternatives int64 = 1
 			if raw := payload["n"]; raw != nil {
 				if json.Unmarshal(raw, &alternatives) != nil || alternatives != 1 {
-					return "unsupported_bounded_request", 400, ""
+					return "unsupported_bounded_request", 400, "", 0
 				}
 			}
 		}
 		prices = append(prices, value)
 	}
 	if len(prices) == 0 {
-		return "upstream_unavailable", 503, ""
+		return "upstream_unavailable", 503, "", 0
 	}
 	if bounded {
 		// The endpoint contract owns the bounded request rule: chat enforces a
@@ -404,7 +422,7 @@ func (store *Store) admitWith(record Record, snapshot routeSnapshot, contract en
 			maximumOutput = min(maximumOutput, price.Output)
 		}
 		if !contract.boundedInput(payload, maximumOutput) {
-			return "unsupported_bounded_request", 400, ""
+			return "unsupported_bounded_request", 400, "", 0
 		}
 	}
 	tokenBounds, feeBounds := []int64{}, []int64{}
@@ -415,14 +433,14 @@ func (store *Store) admitWith(record Record, snapshot routeSnapshot, contract en
 		reservedOutput := contract.reserveOutput(price.Output)
 		fee, err := reservationFee(price.Input, reservedOutput, price.FeeIn, price.FeeOut)
 		if err != nil || price.Input > 1000000000 || price.Output > 1000000000 {
-			return "amount_overflow", 503, ""
+			return "amount_overflow", 503, "", 0
 		}
 		tokenBounds = append(tokenBounds, price.Input+reservedOutput)
 		feeBounds = append(feeBounds, fee)
 	}
 	if operation != "" {
 		if claimGenerationOperation(transaction, record.KeyID, operation, fingerprint, record.ID) != nil {
-			return "storage_unavailable", 503, ""
+			return "storage_unavailable", 503, "", 0
 		}
 	}
 	sort.Slice(tokenBounds, func(left, right int) bool { return tokenBounds[left] > tokenBounds[right] })
@@ -440,17 +458,22 @@ func (store *Store) admitWith(record Record, snapshot routeSnapshot, contract en
 		Fee:       feeReserved,
 		Accepted:  now,
 	}); code != "" {
-		return code, status, ""
+		retryAfter := 0
+		switch code {
+		case "tenant_rpm_exceeded", "key_rpm_exceeded":
+			retryAfter = rpmRetryAfter(now, store.wallTime())
+		}
+		return code, status, "", retryAfter
 	}
 	for _, price := range prices {
 		if _, err := transaction.Exec("INSERT INTO request_prices(request_id,upstream_id,price_id,cost_input,cost_output,tenant_input,tenant_output,max_input,max_output,cost_characters,tenant_characters) VALUES(?,?,?,?,?,?,?,?,?,NULL,NULL)", record.ID, price.Upstream, price.ID, price.CostIn, price.CostOut, price.FeeIn, price.FeeOut, price.Input, price.Output); err != nil {
-			return "storage_unavailable", 503, ""
+			return "storage_unavailable", 503, "", 0
 		}
 	}
 	if transaction.Commit() != nil {
-		return "storage_unavailable", 503, ""
+		return "storage_unavailable", 503, "", 0
 	}
-	return "", 200, ""
+	return "", 200, "", 0
 }
 
 func boundedPayload(payload map[string]json.RawMessage, maximumOutput int64) bool {

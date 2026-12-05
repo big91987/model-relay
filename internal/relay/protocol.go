@@ -349,8 +349,10 @@ const embeddingsRequestFields = "model input dimensions encoding_format user"
 // policy from the model kind.
 type endpointContract struct {
 	// validateRequestBody enforces the endpoint request contract and reports
-	// whether streaming applies (always false for embeddings).
-	validateRequestBody func(data []byte) (map[string]json.RawMessage, string, bool, string)
+	// whether streaming applies (always false for embeddings), the rejection
+	// code, and the request field the rejection localises (empty when the
+	// rejection is not attributable to one field).
+	validateRequestBody func(data []byte) (map[string]json.RawMessage, string, bool, string, string)
 	// boundedInput judges a bounded admission against the endpoint's request
 	// rule; maximumOutput is chat's trusted output bound, ignored by
 	// embeddings.
@@ -370,6 +372,14 @@ type endpointContract struct {
 	kindMismatch string
 }
 
+// chatRequestBody adapts the chat validator to the contract's field-carrying
+// signature. The chat endpoint keeps its historical rejection set and does not
+// localise a field in this version, so param is always empty.
+func chatRequestBody(data []byte) (map[string]json.RawMessage, string, bool, string, string) {
+	payload, alias, stream, code := validateRequest(data)
+	return payload, alias, stream, code, ""
+}
+
 // contractFor returns the contract owning a gateway route. Routes only pass
 // endpointChat or endpointEmbeddings; anything else is handled by the chat
 // contract, which preserves the historical behavior of every non-embeddings
@@ -378,9 +388,9 @@ func contractFor(endpoint string) endpointContract {
 	switch endpoint {
 	case endpointEmbeddings:
 		return endpointContract{
-			validateRequestBody: func(data []byte) (map[string]json.RawMessage, string, bool, string) {
-				payload, alias, code := validateEmbeddingsRequest(data)
-				return payload, alias, false, code
+			validateRequestBody: func(data []byte) (map[string]json.RawMessage, string, bool, string, string) {
+				payload, alias, code, param := validateEmbeddingsRequest(data)
+				return payload, alias, false, code, param
 			},
 			boundedInput: func(payload map[string]json.RawMessage, _ int64) bool {
 				// Bounded embeddings carry no output cap parameter, so the
@@ -395,7 +405,7 @@ func contractFor(endpoint string) endpointContract {
 		}
 	default:
 		return endpointContract{
-			validateRequestBody: validateRequest,
+			validateRequestBody: chatRequestBody,
 			boundedInput:        boundedPayload,
 			reserveOutput:       func(output int64) int64 { return output },
 			path:                "/chat/completions",
@@ -410,58 +420,60 @@ func contractFor(endpoint string) endpointContract {
 
 // validateEmbeddingsRequest enforces the explicit v1 whitelist: model, input,
 // dimensions, encoding_format (float only) and user. Anything else is a local
-// rejection; the request never reaches an upstream.
-func validateEmbeddingsRequest(data []byte) (map[string]json.RawMessage, string, string) {
+// rejection; the request never reaches an upstream. The fourth result localises
+// rejections caused by input (missing, null, empty, wrong element type or token
+// arrays) to the "input" field; other rejections return an empty field.
+func validateEmbeddingsRequest(data []byte) (map[string]json.RawMessage, string, string, string) {
 	if !uniqueJSON(data) {
-		return nil, "", "invalid_request"
+		return nil, "", "invalid_request", ""
 	}
 	value, ok := object(data)
 	if !ok {
-		return nil, "", "invalid_request"
+		return nil, "", "invalid_request", ""
 	}
 	if !onlyKeys(value, embeddingsRequestFields) {
-		return nil, "", "unsupported_field"
+		return nil, "", "unsupported_field", ""
 	}
 	alias, ok := stringValue(value["model"])
 	if !ok || !validAlias(alias) {
-		return nil, "", "invalid_request"
+		return nil, "", "invalid_request", ""
 	}
 	raw, exists := value["input"]
 	if !exists {
-		return nil, alias, "invalid_request"
+		return nil, alias, "invalid_request", "input"
 	}
 	if text, valid := stringValue(raw); valid {
 		if text == "" {
-			return nil, alias, "invalid_request"
+			return nil, alias, "invalid_request", "input"
 		}
 	} else {
 		// Token arrays (nested arrays) fail the string element check below,
 		// which is the OpenAI-compatible boundary this gateway forwards.
 		items, isArray := array(raw)
 		if !isArray || len(items) == 0 {
-			return nil, alias, "invalid_request"
+			return nil, alias, "invalid_request", "input"
 		}
 		for _, item := range items {
 			if _, isString := stringValue(item); !isString {
-				return nil, alias, "invalid_request"
+				return nil, alias, "invalid_request", "input"
 			}
 		}
 	}
 	if dimensions, exists := value["dimensions"]; exists && !positiveInteger(dimensions) {
-		return nil, alias, "invalid_request"
+		return nil, alias, "invalid_request", ""
 	}
 	if format, exists := value["encoding_format"]; exists {
 		encoding, valid := stringValue(format)
 		if !valid || encoding != "float" {
-			return nil, alias, "invalid_request"
+			return nil, alias, "invalid_request", ""
 		}
 	}
 	if owner, exists := value["user"]; exists {
 		if _, valid := stringValue(owner); !valid {
-			return nil, alias, "invalid_request"
+			return nil, alias, "invalid_request", ""
 		}
 	}
-	return value, alias, ""
+	return value, alias, "", ""
 }
 
 func embeddingInputCount(payload map[string]json.RawMessage) int {

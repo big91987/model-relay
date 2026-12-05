@@ -1,0 +1,16 @@
+=== RUN   TestQAEvidenceEmbeddingsEnvelope
+    zz_qa_probe_test.go:35: QA_AC1 case=missing_input status=400 error={"code":"invalid_request","message":"Request could not be completed: invalid_request","param":"input","type":"relay_error"} request_id_matches=true x_request_id="sBIEvncnSavUiWbJMPlxnA" retry_after=""
+    zz_qa_probe_test.go:35: QA_AC1 case=null_input status=400 error={"code":"invalid_request","message":"Request could not be completed: invalid_request","param":"input","type":"relay_error"} request_id_matches=true x_request_id="ei2IeJ7hEvvhXq0BM_B-og" retry_after=""
+    zz_qa_probe_test.go:35: QA_AC1 case=empty_string_input status=400 error={"code":"invalid_request","message":"Request could not be completed: invalid_request","param":"input","type":"relay_error"} request_id_matches=true x_request_id="TRujhWfWEh4krvx07nARbA" retry_after=""
+    zz_qa_probe_test.go:35: QA_AC1 case=empty_array_input status=400 error={"code":"invalid_request","message":"Request could not be completed: invalid_request","param":"input","type":"relay_error"} request_id_matches=true x_request_id="9cZby9p3ataLBG0eOJfMnw" retry_after=""
+    zz_qa_probe_test.go:35: QA_AC1 case=non_string_element status=400 error={"code":"invalid_request","message":"Request could not be completed: invalid_request","param":"input","type":"relay_error"} request_id_matches=true x_request_id="H1FdYafv0HqQdQ3Rh3tBjQ" retry_after=""
+    zz_qa_probe_test.go:35: QA_AC1 case=token_array status=400 error={"code":"invalid_request","message":"Request could not be completed: invalid_request","param":"input","type":"relay_error"} request_id_matches=true x_request_id="PL8EwwM2qwZ4gSRnS9-naA" retry_after=""
+    zz_qa_probe_test.go:35: QA_AC1 case=bad_json status=400 error={"code":"invalid_request","message":"Request could not be completed: invalid_request","type":"relay_error"} request_id_matches=true x_request_id="qGQGV7_k7DIyN_y_bZpQmA" retry_after=""
+    zz_qa_probe_test.go:35: QA_AC1 case=chat_only_field status=400 error={"code":"unsupported_field","message":"Request could not be completed: unsupported_field","type":"relay_error"} request_id_matches=true x_request_id="zjbxmXgLRod36A3zv4f0nw" retry_after=""
+    zz_qa_probe_test.go:39: QA_AC2 case=valid_single status=200 body_matches_upstream=true request_id_set=true param_present=false retry_after=""
+--- PASS: TestQAEvidenceEmbeddingsEnvelope (0.31s)
+=== RUN   TestQAEvidenceRPMEnvelope
+    zz_qa_probe_test.go:64: QA_AC3 status=429 error={"code":"tenant_rpm_exceeded","message":"Request could not be completed: tenant_rpm_exceeded","retry_after_seconds":30,"type":"relay_error"} retry_after_header="30" retry_after_seconds=30 header_body_equal=true wall=2026-10-15T08:00:30Z effective=2026-10-15T08:00:30Z window_end=2026-10-15T08:01:00Z ceiling_exact=true request_id_matches=true
+--- PASS: TestQAEvidenceRPMEnvelope (0.30s)
+PASS
+ok  	model-relay/internal/relay	1.122s

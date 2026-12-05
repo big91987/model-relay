@@ -173,10 +173,11 @@ func meteringReject(test *testing.T, fixture *governedFixture, body map[string]a
 	tenant, key := meteringPaths(fixture)
 	beforeTenant, beforeKey := resourceUsage(test, fixture, tenant), resourceUsage(test, fixture, key)
 	beforeHits := fixture.hits.Load()
-	status, id := fixture.generate(body, "")
+	status, payload, header, id := fixture.generateHeaders(body, "")
 	if status != wantStatus || id == "" || fixture.hits.Load() != beforeHits {
-		test.Fatal("rejection dispatched or wrong status", status, wantStatus)
+		test.Fatal("rejection dispatched or wrong status", status, wantStatus, string(payload))
 	}
+	rejectWaitAssert(test, fixture, payload, header, wantCode)
 	status, detail := fixture.admin.call("GET", "workspace/requests/"+id, nil, "")
 	if status != 200 || detail["error_code"] != wantCode || len(detail["attempts"].([]any)) != 0 {
 		test.Fatal("same-id rejection evidence", status, detail["error_code"])
@@ -591,7 +592,7 @@ func TestMeteringUndispatchedInProcess(test *testing.T) {
 	if err != nil || fixture.store.Start(record) != nil {
 		test.Fatal("undispatched snapshot/start", err)
 	}
-	if code, status, _ := fixture.store.admit(record, snapshot, contractFor(endpointChat), payload, request); status != 200 || code != "" {
+	if code, status, _, _ := fixture.store.admit(record, snapshot, contractFor(endpointChat), payload, request); status != 200 || code != "" {
 		test.Fatal("undispatched admission", status, code)
 	}
 	meteringAssert(test, fixture.governedFixture, "admitted_before_dispatch", ResourceUsage{Calls: 1, RPM: 1, TPM: 200, Concurrency: 1, Reserved: 200})

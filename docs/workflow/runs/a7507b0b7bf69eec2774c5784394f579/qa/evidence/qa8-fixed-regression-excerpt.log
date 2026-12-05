@@ -1,0 +1,33 @@
+CHANGE_SELECTION {"status":"ok","groups":[{"id":"core","reason":"always selected: toolchain integrity","commands":[["make","format-check"],["make","vet"],["make","build"]],"budget_ms":300000},{"id":"browser-console-quick","reason":"rule relay-go-shared via internal/relay/accounting.go (+3 more trigger paths)","commands":[["go","run","./tests/browser","-quick"]],"needs_node_deps":true,"budget_ms":720000},{"id":"go-relay","reason":"rule relay-go-shared via internal/relay/accounting.go (+8 more trigger paths)","commands":[["go","test","-race","-count=1","-v","-timeout=0","./internal/relay","-parallel=4"]],"uncapped":true,"budget_ms":0}],"outside_rules":[],"test_group_count":2}
+COMMAND_END stage=core: make format-check exit=0 cancelled=false execute_ms=63 group_check_ms=0
+COMMAND_END stage=core: make vet exit=0 cancelled=false execute_ms=21375 group_check_ms=0
+COMMAND_END stage=core: make build exit=0 cancelled=false execute_ms=34048 group_check_ms=0
+BROWSER_CONSOLE width=1280 result=passed provider=controlled_http_not_supplier
+BROWSER_CONSOLE width=1440 result=passed provider=controlled_http_not_supplier
+BROWSER_CONSOLE width=390 result=passed provider=controlled_http_not_supplier
+COMMAND_END stage=browser-console-quick: go run ./tests/browser -quick exit=0 cancelled=false execute_ms=329296 group_check_ms=0
+--- SKIP: TestConsoleClockRecoveryWorker (0.00s)
+COMMAND_END stage=go-relay: go test -race -count=1 -v -timeout=0 ./internal/relay -parallel=4 exit=0 cancelled=false execute_ms=1734548 group_check_ms=0
+GATE_END exit=0 cancelled=false failed_commands=0 finished_utc=2026-12-05T09:13:15.883445Z
+rpm_retry_test.go:242: RPM_RETRY endpoint=chat scope=tenant code=tenant_rpm_exceeded wall=2026-10-15T08:00:30Z effective=2026-10-15T08:00:30Z window_end=2026-10-15T08:01:00Z seconds=30 retry_succeeded=true real_http=false
+rpm_retry_test.go:242: RPM_RETRY endpoint=chat scope=key code=key_rpm_exceeded wall=2026-10-15T08:00:30Z effective=2026-10-15T08:00:30Z window_end=2026-10-15T08:01:00Z seconds=30 retry_succeeded=true real_http=false
+rpm_retry_test.go:242: RPM_RETRY endpoint=embeddings scope=tenant code=tenant_rpm_exceeded wall=2026-10-15T08:00:30Z effective=2026-10-15T08:00:30Z window_end=2026-10-15T08:01:00Z seconds=30 retry_succeeded=true real_http=false
+rpm_retry_test.go:242: RPM_RETRY endpoint=embeddings scope=key code=key_rpm_exceeded wall=2026-10-15T08:00:30Z effective=2026-10-15T08:00:30Z window_end=2026-10-15T08:01:00Z seconds=30 retry_succeeded=true real_http=false
+rpm_retry_test.go:242: RPM_RETRY endpoint=chat scope=tenant code=tenant_rpm_exceeded wall=2026-10-15T08:00:30Z effective=2026-10-15T08:00:30Z window_end=2026-10-15T08:01:00Z seconds=30 retry_succeeded=true real_http=true
+rpm_retry_test.go:242: RPM_RETRY endpoint=chat scope=key code=key_rpm_exceeded wall=2026-10-15T08:00:30Z effective=2026-10-15T08:00:30Z window_end=2026-10-15T08:01:00Z seconds=30 retry_succeeded=true real_http=true
+rpm_retry_test.go:242: RPM_RETRY endpoint=embeddings scope=tenant code=tenant_rpm_exceeded wall=2026-10-15T08:00:30Z effective=2026-10-15T08:00:30Z window_end=2026-10-15T08:01:00Z seconds=30 retry_succeeded=true real_http=true
+rpm_retry_test.go:242: RPM_RETRY endpoint=embeddings scope=key code=key_rpm_exceeded wall=2026-10-15T08:00:30Z effective=2026-10-15T08:00:30Z window_end=2026-10-15T08:01:00Z seconds=30 retry_succeeded=true real_http=true
+rpm_retry_test.go:345: RPM_RETRY_ROLLBACK code=key_rpm_exceeded seconds=90 early_retry=429 full_wait=200 second_key_isolated=true real_http=false
+rpm_retry_test.go:345: RPM_RETRY_ROLLBACK code=key_rpm_exceeded seconds=90 early_retry=429 full_wait=200 second_key_isolated=true real_http=true
+rpm_retry_test.go:374: RPM_UPSTREAM_429 status=502 code=upstream_attempts_exhausted wait_fields=absent real_http=false
+rpm_retry_test.go:374: RPM_UPSTREAM_429 status=502 code=upstream_attempts_exhausted wait_fields=absent real_http=true
+--- PASS: TestRPMRetryWindowActualHTTP (10.89s)
+--- PASS: TestRPMRetryRollbackActualHTTP (2.99s)
+--- PASS: TestRPMUpstreamRateLimitNoWaitActualHTTP (2.83s)
+--- PASS: TestEmbeddingsRejectsActualHTTP (4.57s)
+--- PASS: TestEmbeddingsContractActualHTTP (4.92s)
+--- PASS: TestEmbeddingsLimitsMixedActualHTTP (4.70s)
+--- PASS: TestEmbeddingsWindowRecoveryActualHTTP (9.11s)
+--- PASS: TestMeteringWindowsActualHTTP (18.15s)
+PASS
+ok  	model-relay/internal/relay	1683.297s

@@ -1,0 +1,59 @@
+# QA snapshot identity (independent QA execution 8)
+recorded_utc=2026-12-05T09:16:11Z
+branch=workflow/a7507b0b7bf69eec2774c5784394f579
+head=1a7dce999829f6f65160acab1fd07d1e927a753e
+base=1a7dce999829f6f65160acab1fd07d1e927a753e
+candidate=working tree (uncommitted changes on head)
+
+## git status --porcelain
+ M README.md
+ M internal/relay/accounting.go
+ M internal/relay/console_contract_test.go
+ M internal/relay/console_process_test.go
+ M internal/relay/embeddings_test.go
+ M internal/relay/metering_regression_test.go
+ M internal/relay/protocol.go
+ M internal/relay/proxy.go
+ M internal/relay/server.go
+?? docs/workflow/runs/a7507b0b7bf69eec2774c5784394f579/
+?? internal/relay/rpm_retry_test.go
+
+## diff stat vs base
+ README.md                                  | 10 +++-
+ internal/relay/accounting.go               | 89 +++++++++++++++++-----------
+ internal/relay/console_contract_test.go    | 16 ++++-
+ internal/relay/console_process_test.go     |  2 +-
+ internal/relay/embeddings_test.go          | 95 +++++++++++++++++++++++-------
+ internal/relay/metering_regression_test.go |  7 ++-
+ internal/relay/protocol.go                 | 52 +++++++++-------
+ internal/relay/proxy.go                    | 25 ++++++--
+ internal/relay/server.go                   | 27 ++++++++-
+ 9 files changed, 232 insertions(+), 91 deletions(-)
+
+## changed file sha256
+21d5ecd3c3336d83283bb705447049d1bd393a07892439a293d8c40516edefc8  README.md
+249e337768b0a196888bd0dccb61a8bc5bbb37bc66fd5a453f357701401ae345  internal/relay/accounting.go
+1e6b96a1fda107197ae4b97e9f022f9663cc00c5515283cc04f3b3d0bbf78294  internal/relay/protocol.go
+3962cfe753135062bbe84c15794244210faf330dc8963b37873865b6fa68a630  internal/relay/proxy.go
+e4854727dade3f40454fa5aadca532690b92d8eb218629cced45d38d8902d886  internal/relay/server.go
+5b1b53f26044dbbdb9a441d2ed8e53c3ecf69399c54c6f5d45a3a1c01c6650fe  internal/relay/embeddings_test.go
+06ac169f79105531fd354f3a86820f6f48a3ad2dc90bbd35045b06e1672d5666  internal/relay/metering_regression_test.go
+a699e539ece89729fc0109e72e6b0a3999d236fa6f6ba104ee026088e087b3f4  internal/relay/console_contract_test.go
+c472223d020012b0d2b63da6ae77f7c08481cecdd4061113c1738ece1e8171d0  internal/relay/console_process_test.go
+9b0e66f6d14dcbf4b4fd9ceddf6e3344ec9f761279f498ce6f01e86566bc2a1e  internal/relay/rpm_retry_test.go
+
+## fixed regression receipt (tests node execution 6)
+receipt=test-results/verification/20261205T083738Z-3498159305
+fixed_test_input=cb966a3904e6cda23e6c7e95e8d46740ec56e488ab5024d391fa156f28457dea
+base_commit=1a7dce999829f6f65160acab1fd07d1e927a753e
+test_scope=incremental; mode=executed
+source_before.working_tree_sha256=e94fcc9e2f094160a8b5f028c7b5e1be70534c0e8aefca9d5f1cf857e24f03ea
+source_after.working_tree_sha256=e94fcc9e2f094160a8b5f028c7b5e1be70534c0e8aefca9d5f1cf857e24f03ea
+candidate_unchanged=true; source_unchanged=true; gate_exit=0
+
+## architecture review receipt (code_review node execution 7)
+base=1a7dce999829f6f65160acab1fd07d1e927a753e
+candidate=97ef2ed2f461bf97a261f8c91fd8e36744b4edf9
+review_mode=incremental; changed_paths=4; model_called=true; model_batches=1/1
+source_unchanged=true; tool_exit_codes.archcheck=0
+baseline_findings=0; regressions=0; advisories=0; unresolved=0; architecture_model_status=no_findings
