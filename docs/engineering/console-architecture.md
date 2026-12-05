@@ -36,6 +36,8 @@ make console-test     tests/errorcodes → tsc --noEmit → vitest run
 
 任何页面不得直接 `fetch`，统一走 `ApiClient`；`shared` 不得引用 `app`/`features`；`app` 只做组装。调用测试页的两个网关来源也遵守这条规则：流式读取、逐帧渲染与本地中止经 `ApiClient.stream` 打开响应（`shared/api.ts` 的共享传输方法），不直接调用 `fetch`，也不走 `request()` 的 JSON 包装。
 
+控制台媒体元素（语音试听 `<audio>` 与视频成品 `<video>`）只使用 `ApiClient.url` 生成的同源授权路径，例如 `/admin/api/video-tasks/{id}/artifact?tenant=…`；媒体请求天然携带会话 Cookie，服务端仍按会话与租户范围校验。控制台 CSP 不放宽 `media-src`、不接受 `blob:`、`data:` 或外部媒体来源，`default-src 'self'` 即可覆盖这些同源播放地址。需要用户点击才开始播放的媒体不得自动播放，卸载媒体组件时移除 `src` 中止请求。
+
 ## 4. 路由、会话与失效链
 
 - 路由为 `#/<page>?tenant=<id>`，十二个稳定页面 id：`overview`、`models`、`services`、`playground`、`videos`、`speech`、`keys`、`tenants`、`limits`、`usage`、`billing`、`records`。

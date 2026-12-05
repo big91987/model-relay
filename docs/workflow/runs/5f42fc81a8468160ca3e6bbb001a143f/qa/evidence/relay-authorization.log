@@ -1,0 +1,12 @@
+=== RUN   TestVideoTextJourneyIdempotencyArtifactAndFees
+=== PAUSE TestVideoTextJourneyIdempotencyArtifactAndFees
+=== RUN   TestVideoTenantIsolation
+=== PAUSE TestVideoTenantIsolation
+=== RUN   TestVideoStorageOwnershipContract
+--- PASS: TestVideoStorageOwnershipContract (0.00s)
+=== CONT  TestVideoTextJourneyIdempotencyArtifactAndFees
+=== CONT  TestVideoTenantIsolation
+--- PASS: TestVideoTextJourneyIdempotencyArtifactAndFees (0.31s)
+--- PASS: TestVideoTenantIsolation (0.52s)
+PASS
+ok  	model-relay/internal/relay	0.997s

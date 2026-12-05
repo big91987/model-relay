@@ -28,7 +28,7 @@ function consoleStub({ list = catalog, tasks = [] as any[] } = {}) {
   const value = {
     collection: vi.fn(async () => list),
     scoped: vi.fn((path: string) => `scoped:${path}`),
-    api: { request: vi.fn(), upload: vi.fn(), download: vi.fn() },
+    api: { request: vi.fn(), upload: vi.fn(), download: vi.fn(), url: vi.fn((path: string) => '/admin/api/' + path) },
     notice: vi.fn(),
     closeDetail: vi.fn(),
     detail: vi.fn(),
@@ -311,6 +311,71 @@ describe('任务列表与详情呈现', () => {
     stub.value.closeDetail();
     fireEvent.click(rows[1]);
     await screen.findByText(/已超出供应商查询窗口，无法再查询/);
+  });
+
+  it('预览使用同源授权成品地址，不经 Blob', async () => {
+    const stub = consoleStub({ tasks: [{ data: [doneTask] }] });
+    attachDetailHost(stub.value);
+    await readyVideos(stub);
+    await screen.findByText('成功');
+    fireEvent.click(screen.getByRole('button', { name: '查看' }));
+    await screen.findByRole('button', { name: '预览' });
+    fireEvent.click(screen.getByRole('button', { name: '预览' }));
+    await waitFor(() => {
+      const player = document.getElementById('video-artifact-player') as HTMLVideoElement;
+      expect(player).toBeTruthy();
+      // 同源相对地址由共享传输生成；媒体元素请求天然携带会话 Cookie，
+      // 服务端仍按会话与租户范围校验（控制台 CSP 只放行 'self'）。
+      expect(player.getAttribute('src')).toBe('/admin/api/scoped:video-tasks/task-d/artifact');
+      expect(stub.value.api.url).toHaveBeenCalledWith('scoped:video-tasks/task-d/artifact');
+      expect(player.hidden).toBe(false);
+    });
+    expect(stub.value.api.download).not.toHaveBeenCalled();
+    stub.value.closeDetail();
+  });
+
+  it('媒体加载失败给出明确提示并隐藏播放器，不伪造成功', async () => {
+    const stub = consoleStub({ tasks: [{ data: [doneTask] }] });
+    attachDetailHost(stub.value);
+    await readyVideos(stub);
+    await screen.findByText('成功');
+    fireEvent.click(screen.getByRole('button', { name: '查看' }));
+    await screen.findByRole('button', { name: '预览' });
+    fireEvent.click(screen.getByRole('button', { name: '预览' }));
+    const player = await waitFor(() => {
+      const element = document.getElementById('video-artifact-player') as HTMLVideoElement;
+      expect(element.getAttribute('src')).toBeTruthy();
+      return element;
+    });
+    fireEvent.error(player);
+    await waitFor(() => expect((stub.value.notice as ReturnType<typeof vi.fn>).mock.calls.some(call => String(call[0]).includes('预览不可用：成品可能已失效或会话已过期'))).toBe(true));
+    await waitFor(() => {
+      const current = document.getElementById('video-artifact-player') as HTMLVideoElement | null;
+      expect(current).toBeTruthy();
+      expect(current!.hidden).toBe(true);
+      expect(current!.getAttribute('src')).toBeNull();
+    });
+    stub.value.closeDetail();
+  });
+
+  it('产物未就绪时不显示预览与下载入口', async () => {
+    const pending = { ...doneTask, id: 'task-p', artifact_state: 'pending' };
+    const unavailable = { ...doneTask, id: 'task-u2', artifact_state: 'unavailable' };
+    const stub = consoleStub({ tasks: [{ data: [pending, unavailable] }] });
+    attachDetailHost(stub.value);
+    await readyVideos(stub);
+    await screen.findAllByText('成功');
+    const rows = screen.getAllByRole('button', { name: '查看' });
+    fireEvent.click(rows[0]);
+    await screen.findByText('获取中');
+    expect(screen.queryByRole('button', { name: '预览' })).toBeNull();
+    expect(screen.queryByRole('button', { name: '下载视频' })).toBeNull();
+    stub.value.closeDetail();
+    fireEvent.click(screen.getAllByRole('button', { name: '查看' })[1]);
+    await screen.findByText('已无法取回');
+    expect(screen.queryByRole('button', { name: '预览' })).toBeNull();
+    expect(screen.queryByRole('button', { name: '下载视频' })).toBeNull();
+    stub.value.closeDetail();
   });
 
   it('存在非终态行时按 10 秒节拍注册轮询，卸载时清理', async () => {

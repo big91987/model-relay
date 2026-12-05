@@ -85,6 +85,79 @@ function usageLabel(task: any): string {
   return '未知';
 }
 
+// VideoArtifactPreview renders the shared preview/download actions for a ready
+// artifact. Preview assigns the same-origin authorized artifact URL to the
+// media element (the console CSP allows `'self'`, not `blob:`); the server
+// still checks the session and tenant scope on every media request. Props are
+// injected so the detail host tests need no extra context provider.
+function VideoArtifactPreview({ previewUrl, downloadName, onDownload, notice }: {
+  previewUrl: string;
+  downloadName: string;
+  onDownload: () => Promise<Blob>;
+  notice: (text: string) => void;
+}) {
+  const player = useRef<HTMLVideoElement | null>(null);
+  const [source, setSource] = useState('');
+
+  // Closing the detail (or switching to another task via the parent key)
+  // unmounts this component: stop playback and drop the media source so the
+  // browser cancels the artifact request. There is no object URL to revoke.
+  useEffect(() => () => {
+    const element = player.current;
+    if (!element) return;
+    try {
+      element.pause();
+    } catch {
+      // jsdom or policy may refuse pause; the source is still removed.
+    }
+    element.removeAttribute('src');
+    try {
+      element.load();
+    } catch {
+      // Environments without media loading ignore it.
+    }
+  }, []);
+
+  return (
+    <>
+      <div className="actions">
+        <button type="button" className="primary" data-video-preview onClick={() => setSource(previewUrl)}>
+          预览
+        </button>
+        <button
+          type="button"
+          data-video-download
+          onClick={() => {
+            onDownload().then(blob => {
+              const address = URL.createObjectURL(blob);
+              const anchor = document.createElement('a');
+              anchor.href = address;
+              anchor.download = downloadName;
+              anchor.click();
+              window.setTimeout(() => URL.revokeObjectURL(address), 1000);
+            }).catch(error => notice(`下载失败：${error instanceof Error ? error.message : String(error)}`));
+          }}
+        >
+          下载视频
+        </button>
+      </div>
+      <video
+        id="video-artifact-player"
+        ref={player}
+        controls
+        hidden={!source}
+        src={source || undefined}
+        onError={() => {
+          // A media element cannot read the 401/404/409 JSON body; report an
+          // actionable message and never fake a successful preview.
+          setSource('');
+          notice('预览不可用：成品可能已失效或会话已过期，请刷新任务详情后重试。');
+        }}
+      />
+    </>
+  );
+}
+
 const terminalStates = new Set(['succeeded', 'failed', 'cancelled']);
 
 function needsPolling(values: any[]): boolean {
@@ -329,43 +402,14 @@ export function VideosPage() {
           ) : null}
         </dl>
         {artifactReady(value) ? (
-          <div className="actions">
-            <button
-              type="button"
-              className="primary"
-              data-video-preview
-              onClick={() => {
-                c.api.download(c.scoped(`video-tasks/${encodeURIComponent(value.id)}/artifact`)).then(blob => {
-                  const address = URL.createObjectURL(blob);
-                  const player = document.getElementById('video-artifact-player') as HTMLVideoElement | null;
-                  if (player) {
-                    player.src = address;
-                    player.hidden = false;
-                  }
-                }).catch(error => c.notice(`预览读取失败：${error instanceof Error ? error.message : String(error)}`));
-              }}
-            >
-              预览
-            </button>
-            <button
-              type="button"
-              data-video-download
-              onClick={() => {
-                c.api.download(c.scoped(`video-tasks/${encodeURIComponent(value.id)}/artifact?download=1`)).then(blob => {
-                  const address = URL.createObjectURL(blob);
-                  const anchor = document.createElement('a');
-                  anchor.href = address;
-                  anchor.download = `${value.alias}-${String(value.id).slice(0, 8)}.mp4`;
-                  anchor.click();
-                  window.setTimeout(() => URL.revokeObjectURL(address), 1000);
-                }).catch(error => c.notice(`下载失败：${error instanceof Error ? error.message : String(error)}`));
-              }}
-            >
-              下载视频
-            </button>
-          </div>
+          <VideoArtifactPreview
+            key={value.id}
+            previewUrl={c.api.url(c.scoped(`video-tasks/${encodeURIComponent(value.id)}/artifact`))}
+            downloadName={`${value.alias}-${String(value.id).slice(0, 8)}.mp4`}
+            onDownload={() => c.api.download(c.scoped(`video-tasks/${encodeURIComponent(value.id)}/artifact?download=1`))}
+            notice={c.notice}
+          />
         ) : null}
-        <video id="video-artifact-player" controls hidden />
       </div>
     );
     const refresh = async () => {
