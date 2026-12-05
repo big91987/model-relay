@@ -171,6 +171,8 @@ const FACT_LABELS: Record<string, string> = {
   url: '基础地址',
   enabled: '启用',
   state: '状态',
+  operation_type: '操作类型',
+  usage_unit: '计量单位',
   revision: '版本',
   expires_at: '期限',
   created_at: '创建时间',

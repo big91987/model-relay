@@ -59,6 +59,17 @@ const labels: Record<string, Record<string, string>> = {
   },
   role: { administrator: '租户管理员', developer: '开发者', finance: '财务观察者' },
   source_kind: { provider: '供应商API', self_hosted: '已有自托管', unspecified: '待确认' },
+  usage_unit: { tokens: 'Token', characters: '字符' },
+  // Operation labels mirror the durable machine values written by the ledger
+  // projection. A request with no speech capability row is a Token request; an
+  // unrecognised or absent value stays visibly unknown instead of guessing.
+  operation_type: {
+    token_request: 'Token 请求',
+    speech_synthesis: '语音合成',
+    speech_async_synthesis: '后台长文本配音',
+    speech_clone_create: '声音复刻（创建音色）',
+    speech_design_create: '音色设计（创建音色）',
+  },
 };
 
 const calls: Record<string, string> = {

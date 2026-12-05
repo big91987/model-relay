@@ -173,6 +173,20 @@ func requestIDQueryScenario(test *testing.T, actual bool) {
 		if status != 200 || detail["id"] != expected.id || detail["state"] != expected.state || detail["error_code"] != expected.errorCode || detail["stream"] != expected.stream {
 			test.Fatal("per-ID detail shape", expected.id, status, detail["state"], detail["error_code"], detail["stream"])
 		}
+		// A gateway chat request is a Token request in the shared projection: it
+		// must never claim a speech operation and must not carry speech fields.
+		if detail["operation_type"] != "token_request" || detail["usage_unit"] != "tokens" {
+			test.Fatal("chat operation type", expected.id, detail["operation_type"], detail["usage_unit"])
+		}
+		listed := records["items"].([]any)[0].(map[string]any)
+		if listed["operation_type"] != "token_request" || listed["usage_unit"] != "tokens" || listed["confirmed_characters"] != nil {
+			test.Fatal("chat list operation projection", expected.id, listed["operation_type"], listed["usage_unit"], listed["confirmed_characters"])
+		}
+		for _, field := range []string{"voice_id", "voice_source", "audio_state", "speech_params"} {
+			if detail[field] != nil {
+				test.Fatal("chat detail must not carry a speech field", expected.id, field, detail[field])
+			}
+		}
 		attempts := detail["attempts"].([]any)
 		if len(attempts) != expected.attempts {
 			test.Fatal("attempt count", expected.id, len(attempts), expected.attempts)
@@ -328,6 +342,19 @@ func requestIDQueryScenario(test *testing.T, actual bool) {
 		rows, csvErr := csv.NewReader(strings.NewReader(body)).ReadAll()
 		if status != 200 || csvErr != nil || len(rows) != 2 || rows[1][0] != plainID {
 			test.Fatal("export by exact ID", status, csvErr, len(rows))
+		}
+		header := rows[0]
+		if header[len(header)-1] != "fee_status" {
+			test.Fatal("fee_status must stay the final export column", header[len(header)-1])
+		}
+		operationColumn := -1
+		for index, name := range header {
+			if name == "operation_type" {
+				operationColumn = index
+			}
+		}
+		if operationColumn < 0 || rows[1][operationColumn] != "token_request" {
+			test.Fatal("export chat operation type", operationColumn, rows[1][operationColumn])
 		}
 	}
 }

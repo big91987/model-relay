@@ -18,6 +18,20 @@ describe('enum labels', () => {
     expect(enumLabel('state', 'success', {})).toBe('成功');
     expect(enumLabel('state', 'weird', {})).toBe('未知（weird）');
   });
+
+  it('labels token and speech operation types without hiding unknown ones', () => {
+    expect(enumLabel('operation_type', 'token_request')).toBe('Token 请求');
+    expect(enumLabel('operation_type', 'speech_synthesis')).toBe('语音合成');
+    expect(enumLabel('operation_type', 'speech_async_synthesis')).toBe('后台长文本配音');
+    expect(enumLabel('operation_type', 'speech_clone_create')).toBe('声音复刻（创建音色）');
+    expect(enumLabel('operation_type', 'speech_design_create')).toBe('音色设计（创建音色）');
+    expect(enumLabel('operation_type', 'future_operation')).toBe('未知（future_operation）');
+    // A characters row with no capability table keeps its type unknown instead
+    // of being reported as a Token request.
+    expect(enumLabel('operation_type', undefined)).toBe('未知');
+    expect(enumLabel('usage_unit', 'tokens')).toBe('Token');
+    expect(enumLabel('usage_unit', 'characters')).toBe('字符');
+  });
 });
 
 describe('key status', () => {

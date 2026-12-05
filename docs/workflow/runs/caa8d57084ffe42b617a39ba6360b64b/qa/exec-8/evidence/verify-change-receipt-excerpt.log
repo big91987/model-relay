@@ -1,0 +1,46 @@
+# make verify-change receipt excerpt (automation regression node, exec 6)
+# source receipt: test-results/verification/20261205T085019Z-4112616035/state.json + verify.log
+command = make verify-change -> isolated change selection
+isolation = new private candidate; git history read-only
+gate_started_utc = 2026-12-05T08:50:46.632306Z
+gate_finished_utc = 2026-12-05T09:22:18.608091Z
+gate_exit = 0
+exit_code = 0
+source_unchanged = True
+candidate_unchanged = True
+npm_cache_after = True
+node_modules_after = True
+NODE_PATH = unset
+log_sha256 = 183046938f1ee76c0b3e6371b18d932caba21fc62a5408e0d693b0ac389a9e06
+log_bytes = 1136969
+cleanup = not_started; candidate_removed
+source_before.head = 1a7dce999829f6f65160acab1fd07d1e927a753e
+source_before.files = 314
+source_after.working_tree_sha256 = ec1f63e79d901c6f82b68549263212c7410c37bd7845505b94580e7ce1068bfe
+versions = {'go': 'go version go1.27.4 darwin/arm64', 'node': 'v26.13.0', 'npm': '11.20.0'}
+dependency_receipt = playwright=1.59.1; resolution=candidate/node_modules; playwright-core=1.59.1; resolution=candidate/node_modules; react=19.3.1; resolution=candidate/node_modules; react-dom=19.3.1; resolution=candidate/node_modules; vite=7.3.8; resolution=candidate/node_modules; typescript=5.9.3; resolution=candidate/node_modules; esbuild=0.28.2; rollup=4.68.8; platform binaries=candidate/node_modules; chromium=Google Chrome for Testing 147.0.7727.15
+
+CHANGE_SELECTION {"status":"ok","groups":[{"id":"core","reason":"always selected: toolchain integrity","commands":[["make","format-check"],["make","vet"],["make","build"]],"budget_ms":300000},{"id":"node-frontend","reason":"rule browser-harness-mjs via tests/browser/console-visual.mjs (+2 more trigger paths)","commands":[["node","--test","tests/browser/*.test.mjs"]],"needs_node_deps":true,"budget_ms":600000},{"id":"node-react-components","reason":"rule react-features via web/src/features/records.tsx (+4 more trigger paths)","commands":[["make","console-test"]],"needs_node_deps":true,"budget_ms":600000},{"id":"browser-console-quick","reason":"rule relay-reports via internal/relay/console_request_id_query_test.go (+7 more trigger paths)","commands":[["go","run","./tests/browser","-quick"]],"needs_node_deps":true,"budget_ms":720000},{"id":"go-relay","reason":"rule relay-go-tests via internal/relay/console_operation_type_test.go (+2 more trigger paths)","commands":[["go","test","-race","-count=1","-v","-timeout=0","./internal/relay","-parallel=4"]],"uncapped":true,"budget_ms":0}],"outside_rules":[],"test_group_count":4}
+GATE_START timeout_ms=0 started_utc=2026-12-05T08:50:46.632306Z groups=5 uncapped=1 commands=change-selection
+COMMAND_END stage=core: make format-check exit=0 cancelled=false execute_ms=158 group_check_ms=0
+COMMAND_END stage=core: make vet exit=0 cancelled=false execute_ms=31046 group_check_ms=0
+COMMAND_END stage=core: make build exit=0 cancelled=false execute_ms=40076 group_check_ms=0
+COMMAND_END stage=node-frontend: node --test tests/browser/*.test.mjs exit=0 cancelled=false execute_ms=308 group_check_ms=0
+COMMAND_END stage=node-react-components: make console-test exit=0 cancelled=false execute_ms=12424 group_check_ms=0
+COMMAND_END stage=browser-console-quick: go run ./tests/browser -quick exit=0 cancelled=false execute_ms=341108 group_check_ms=0
+COMMAND_END stage=go-relay: go test -race -count=1 -v -timeout=0 ./internal/relay -parallel=4 exit=0 cancelled=false execute_ms=1460609 group_check_ms=0
+REAL_SEEDANCE status=not_run reason=private_config_absent group=real-seedance-private
+REAL_SPEECH_ASYNC status=not_run reason=private_config_absent group=real-speech-async-private
+REAL_SPEECH_CLONE status=not_run reason=private_config_absent group=real-speech-clone-private
+REAL_SPEECH_DESIGN status=not_run reason=private_config_absent group=real-speech-design-private
+REAL_SPEECH status=not_run reason=private_config_absent group=real-speech-private
+REAL_SPEECH_STREAM status=not_run reason=private_config_absent group=real-speech-stream-private
+GATE_END exit=0 cancelled=false failed_commands=0 finished_utc=2026-12-05T09:22:18.608091Z
+
+error code coverage: 133 codes
+BROWSER_CONSOLE width=1280 result=passed provider=controlled_http_not_supplier
+BROWSER_CONSOLE width=1440 result=passed provider=controlled_http_not_supplier
+BROWSER_CONSOLE width=390 result=passed provider=controlled_http_not_supplier
+--- SKIP: TestConsoleClockRecoveryWorker (0.00s)
+--- PASS: TestConsoleOperationTypeProjection (6.16s)
+--- PASS: TestConsoleRequestIDQueryActualHTTP (15.56s)

@@ -15,7 +15,7 @@ export const visualPages = [
   {id:'limits',title:'配额与预算',columns:['独立维度','有效上限','已用 / 含预留','剩余','平台上界'],text:['租户共享资源','本周期次数','每分钟请求 RPM','每分钟收费Token TPM（含预留）','当前在途请求','在途请求上限',' / 当前在途 ','费用预算（USD）'],actions:['调整租户限额','调整Key限额'],editor:{location:'heading',action:'调整租户限额',labels:['本周期次数','每分钟请求 RPM','每分钟收费Token TPM','在途请求上限','费用预算（微美元）','硬费用预算（需要供应商可信收费Token上界）']}},
   {id:'usage',title:'用量分析',columns:['模型','请求','已确认输入Tokens','已确认输出Tokens','已确认租户费','已确认供应商成本','待确认','保守预留'],actions:['筛选','导出当前筛选'],filters:true},
   {id:'billing',title:'定价与账单',columns:['模型','租户输入 USD/百万Token','租户输出 USD/百万Token','周期','原 / 已确认费用','成本','待确认'],text:['模型价格（USD测试价）','租户周期账单 · 外部支付未接通'],row:'model',rowActions:['版本','发布新价'],detail:{action:'版本',text:['供应商输入成本（微美元 / 百万Token）','供应商输出成本（微美元 / 百万Token）','租户输入价格（微美元 / 百万Token）','租户输出价格（微美元 / 百万Token）']},editor:{action:'发布新价',labels:['服务ID','供应商输入成本（微美元 / 百万Token）','供应商输出成本（微美元 / 百万Token）','租户输入价格（微美元 / 百万Token）','租户输出价格（微美元 / 百万Token）']}},
-  {id:'records',title:'调用日志',columns:['时间','Request ID','公共模型','状态','Token总量','已确认租户费','已确认供应商成本','耗时ms','待确认'],actions:['筛选','管理审计','导出筛选','上一页','下一页'],filters:true,row:'request',detail:{action:'详情 / 核对',text:['调用尝试','受理价格快照','追加计费明细']}},
+  {id:'records',title:'调用日志',columns:['时间','Request ID','公共模型','状态','操作类型','Token总量','已确认租户费','已确认供应商成本','耗时ms','待确认'],actions:['筛选','管理审计','导出筛选','上一页','下一页'],filters:true,row:'request',detail:{action:'详情 / 核对',text:['操作类型','调用尝试','受理价格快照','追加计费明细']}},
   {id:'playground',title:'调用测试',actions:['发送','停止本地接收（费用可能待确认）','查看同Request ID日志'],labels:['应用API Key（不会保存）','公共模型名','消息','SSE流式']}
 ];
 
