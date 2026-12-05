@@ -1,0 +1,9 @@
+=== RUN   TestStreamCooldownRealHTTPRetryContract
+    stream_cooldown_regression_test.go:79: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+--- FAIL: TestStreamCooldownRealHTTPRetryContract (2.77s)
+=== RUN   TestStreamCooldownClientCancelDoesNotCool
+    stream_cooldown_regression_test.go:303: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+--- FAIL: TestStreamCooldownClientCancelDoesNotCool (2.66s)
+FAIL
+FAIL	model-relay/internal/relay	5.995s
+FAIL

@@ -120,6 +120,50 @@ func usageFor(transaction *sql.Tx, ownerType, ownerID, period, minute string) (R
 	return value, err
 }
 
+// feeBudgetScope reports the one scope whose hard fee budget the unresolved
+// unknown fees can actually exhaust: the shared tenant budget first, then this
+// key's own budget. Soft budgets and TPM never own the pending block.
+func feeBudgetScope(tenant, key ResourceLimits) string {
+	switch {
+	case tenant.Hard && tenant.Budget != nil:
+		return "tenant"
+	case key.Hard && key.Budget != nil:
+		return "key"
+	default:
+		return ""
+	}
+}
+
+// pendingFeeBlock reports the scope-qualified rejection code when an
+// unresolved unknown fee exists inside the scope that would have to pay for
+// it. It reads the same ownership `usageFor` exposes: admissions rows carry
+// their own tenant_id/key_id, and historical pending rows are attributed by
+// the request key's current key_controls ownership, never by the migration
+// placeholder in legacy_pending.tenant_id.
+func pendingFeeBlock(transaction *sql.Tx, scope, tenantID, keyID string) (string, error) {
+	if scope == "" {
+		return "", nil
+	}
+	legacyColumn, admissionColumn, id := "c.key_id", "a.key_id", keyID
+	if scope == "tenant" {
+		legacyColumn, admissionColumn, id = "c.tenant_id", "a.tenant_id", tenantID
+	}
+	var pending int
+	if err := transaction.QueryRow("SELECT count(*) FROM legacy_pending l JOIN requests r ON r.id=l.request_id JOIN key_controls c ON c.key_id=r.key_id WHERE l.resolved=0 AND "+legacyColumn+"=?", id).Scan(&pending); err != nil {
+		return "", err
+	}
+	if pending > 0 {
+		return scope + "_historical_usage_pending", nil
+	}
+	if err := transaction.QueryRow("SELECT count(*) FROM admissions a JOIN request_prices p ON p.request_id=a.request_id WHERE "+admissionColumn+"=? AND a.pending>0 AND (p.max_input=0 OR p.max_output=0)", id).Scan(&pending); err != nil {
+		return "", err
+	}
+	if pending > 0 {
+		return scope + "_unbounded_usage_pending", nil
+	}
+	return "", nil
+}
+
 func overLimit(limit *int64, used, additional int64) bool {
 	return limit != nil && (used > *limit || additional > *limit-used)
 }
@@ -360,19 +404,16 @@ func (store *Store) admitWith(record Record, snapshot routeSnapshot, contract en
 		return "storage_unavailable", 503, "", 0
 	}
 	bounded := tenantLimit.TPM != nil || keyLimit.TPM != nil || tenantLimit.Hard && tenantLimit.Budget != nil || keyLimit.Hard && keyLimit.Budget != nil
-	if bounded {
-		var pending int
-		if transaction.QueryRow("SELECT count(*) FROM legacy_pending l WHERE l.tenant_id=? AND l.resolved=0", tenantID).Scan(&pending) != nil {
+	// Unresolved unknown fees only block the hard fee budget they could
+	// actually exhaust: the shared tenant budget first, otherwise this key's
+	// own budget. TPM and soft budgets never own the pending block.
+	if scope := feeBudgetScope(tenantLimit, keyLimit); scope != "" {
+		code, err := pendingFeeBlock(transaction, scope, tenantID, record.KeyID)
+		if err != nil {
 			return "storage_unavailable", 503, "", 0
 		}
-		if pending > 0 {
-			return "historical_usage_pending", 503, "", 0
-		}
-		if transaction.QueryRow("SELECT count(*) FROM admissions a JOIN request_prices p ON p.request_id=a.request_id WHERE a.tenant_id=? AND a.pending>0 AND (p.max_input=0 OR p.max_output=0)", tenantID).Scan(&pending) != nil {
-			return "storage_unavailable", 503, "", 0
-		}
-		if pending > 0 {
-			return "unbounded_usage_pending", 503, "", 0
+		if code != "" {
+			return code, 503, "", 0
 		}
 	}
 	now := admissionClock(transaction, store.now())

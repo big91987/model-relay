@@ -1,0 +1,10 @@
+// Archived source of the UI error-dictionary lookup.
+// Re-run: copy to the repository root as error-code-lookup.mjs, then
+//   node --no-warnings error-code-lookup.mjs
+// Output in this directory: error-code-lookup.log
+
+import { errorCodes } from '../../web/src/shared/error-codes.ts';
+const message = (code) => errorCodes[code] ?? `未知错误（${code}）`;
+console.log('dictionary_entries =', Object.keys(errorCodes).length);
+console.log('upstream_cooling =>', message('upstream_cooling'));
+console.log('unknown_code     =>', message('definitely_unknown_code'));

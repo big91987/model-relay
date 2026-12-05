@@ -168,40 +168,46 @@ func healthKey(alias string, candidate Candidate, upstream Upstream) string {
 	return fmt.Sprintf("%s:%d:%d:%s", alias, upstream.ID, upstream.ExecutionRevision, candidate.RemoteModel)
 }
 
-func (server *Server) beginAttempt(ctx context.Context, request *http.Request, record *Record, snapshot routeSnapshot, tried map[int64]bool, round int) (*Candidate, *Attempt, string) {
+// beginAttempt selects the next routable candidate. The fourth result is the
+// earliest cooldown expiry among candidates that passed every non-cooldown
+// eligibility check and are therefore routable again once their cooldown ends;
+// it is nil when no such candidate exists. Callers use it only to publish an
+// executable Retry-After when no candidate is available.
+func (server *Server) beginAttempt(ctx context.Context, request *http.Request, record *Record, snapshot routeSnapshot, tried map[int64]bool, round int) (*Candidate, *Attempt, string, *time.Time) {
 	server.mu.Lock()
 	defer server.mu.Unlock()
 	if server.Store.advanceClock() != nil {
-		return nil, nil, "storage_unavailable"
+		return nil, nil, "storage_unavailable", nil
 	}
 	if ctx.Err() != nil {
-		return nil, nil, "request_timeout"
+		return nil, nil, "request_timeout", nil
 	}
 	if server.degraded.Load() {
-		return nil, nil, "storage_unavailable"
+		return nil, nil, "storage_unavailable", nil
 	}
 	if _, ok := server.refreshGatewayIdentity(request); !ok {
-		return nil, nil, "unauthorized"
+		return nil, nil, "unauthorized", nil
 	}
 	if server.Store.Schema >= 3 {
 		if allowed, code := server.Store.authorizeModel(record.KeyID, record.Alias); !allowed {
-			return nil, nil, code
+			return nil, nil, code, nil
 		}
 	}
 	current, err := server.Store.routeModel(snapshot.Model.Alias)
 	if err != nil {
-		return nil, nil, "storage_unavailable"
+		return nil, nil, "storage_unavailable", nil
 	}
 	now := server.routingNow()
 	decisions := []RouteDecision{}
 	eligible := []Candidate{}
 	priority := -1
+	var coolingUntil *time.Time
 	for _, candidate := range snapshot.Model.Candidates {
 		upstream := snapshot.Upstreams[candidate.UpstreamID]
 		decision := RouteDecision{Round: round, UpstreamID: candidate.UpstreamID, Enabled: candidate.Enabled, Priority: candidate.Priority, Weight: candidate.Weight, Observed: now.UTC().Format(time.RFC3339Nano)}
 		latest, err := server.Store.upstreamByID(candidate.UpstreamID)
 		if err != nil {
-			return nil, nil, "storage_unavailable"
+			return nil, nil, "storage_unavailable", nil
 		}
 		present := false
 		for _, value := range current.Candidates {
@@ -225,6 +231,13 @@ func (server *Server) beginAttempt(ctx context.Context, request *http.Request, r
 			decision.Reason = "cooling"
 			until := health.Cooldown.UTC().Format(time.RFC3339Nano)
 			decision.Cooldown = &until
+			// Every earlier switch arm already excluded permanent
+			// unavailability, so this candidate becomes routable again when its
+			// cooldown ends.
+			if coolingUntil == nil || health.Cooldown.Before(*coolingUntil) {
+				copy := health.Cooldown
+				coolingUntil = &copy
+			}
 		case tried[candidate.UpstreamID]:
 			decision.Reason = "already_attempted"
 		default:
@@ -287,21 +300,21 @@ func (server *Server) beginAttempt(ctx context.Context, request *http.Request, r
 	defer release()
 	transaction, err := server.Store.DB.BeginTx(cleanup, nil)
 	if err != nil {
-		return nil, nil, "storage_unavailable"
+		return nil, nil, "storage_unavailable", nil
 	}
 	defer transaction.Rollback()
 	for _, decision := range decisions {
 		if _, err = transaction.ExecContext(cleanup, "INSERT INTO request_route_decisions VALUES(?,?,?,?,?,?,?,?,?)", record.ID, round, decision.UpstreamID, decision.Enabled, decision.Priority, decision.Weight, decision.Reason, decision.Observed, decision.Cooldown); err != nil {
-			return nil, nil, "storage_unavailable"
+			return nil, nil, "storage_unavailable", nil
 		}
 	}
 	for _, observation := range observations {
 		raw, marshalErr := json.Marshal(observation)
 		if marshalErr != nil {
-			return nil, nil, "storage_unavailable"
+			return nil, nil, "storage_unavailable", nil
 		}
 		if _, err = transaction.ExecContext(cleanup, "INSERT INTO route_selection_evidence VALUES(?,?,?,?)", record.ID, round, observation.UpstreamID, string(raw)); err != nil {
-			return nil, nil, "storage_unavailable"
+			return nil, nil, "storage_unavailable", nil
 		}
 	}
 	var attempt *Attempt
@@ -310,13 +323,25 @@ func (server *Server) beginAttempt(ctx context.Context, request *http.Request, r
 		server.dispatchSequence++
 		attempt = &Attempt{Ordinal: len(tried) + 1, UpstreamID: upstream.ID, UpstreamName: upstream.Name, RemoteModel: selected.RemoteModel, UpstreamRevision: upstream.Revision, UpstreamExecution: upstream.ExecutionRevision, CandidateExecution: selected.ExecutionRevision, Started: now.UTC().Format(time.RFC3339Nano), State: "dispatching", Sequence: server.dispatchSequence}
 		if _, err = transaction.ExecContext(cleanup, "INSERT INTO request_attempts(request_id,ordinal,upstream_id,upstream_name,remote_model,upstream_revision,upstream_execution_revision,candidate_execution_revision,started_at,state,error_code) VALUES(?,?,?,?,?,?,?,?,?,'dispatching','')", record.ID, attempt.Ordinal, attempt.UpstreamID, attempt.UpstreamName, attempt.RemoteModel, attempt.UpstreamRevision, attempt.UpstreamExecution, attempt.CandidateExecution, attempt.Started); err != nil {
-			return nil, nil, "storage_unavailable"
+			return nil, nil, "storage_unavailable", nil
 		}
 	}
 	if err = transaction.Commit(); err != nil {
-		return nil, nil, "storage_unavailable"
+		return nil, nil, "storage_unavailable", nil
 	}
-	return selected, attempt, ""
+	return selected, attempt, "", coolingUntil
+}
+
+// cooldownRetryAfter reports whole seconds until the earliest recoverable
+// candidate leaves cooldown, rounded up so a client that waits the advertised
+// time does not retry inside the same window. A candidate still cooling always
+// yields at least one second, even if it expires between selection and reply.
+func cooldownRetryAfter(now, until time.Time) int {
+	seconds := int(math.Ceil(until.Sub(now).Seconds()))
+	if seconds < 1 {
+		seconds = 1
+	}
+	return seconds
 }
 
 func (store *Store) finishAttempt(id string, attempt *Attempt) error {

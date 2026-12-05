@@ -1,9 +1,9 @@
 # Issue #189 设计方案：定位 Embeddings 空输入字段与 RPM 重试时点
 
-- Run：`a7507b0b7bf69eec2774c5784394f579`；节点 design；执行 4；日期 2026-12-05
-- 需求：同目录 `requirements.md`（执行 3，状态 Ready for Design）。AC-1～AC-5 与 R1～R7 原样引用，本文不重写验收标准，只给出落点、契约、失败处理和证据映射。
-- 基线：任务分支 head `1a7dce999829f6f65160acab1fd07d1e927a753e`；复评基线 `0b1e8109d11fbd3cc0d2e77e5a62f8099d11a853`。以下代码事实已在当前工作树核对。
-- 结论：**Ready for Development**。这是既有 Embeddings 校验与 `admit` 限额路径上的两处可忽略增量字段，不改状态码、错误码、`error.type`、`request_id`/`X-Request-ID`、权限、计费、限额结构或共享速率口径；无数据库 schema 变更；无前端改动。
+- Run：`a7507b0b7bf69eec2774c5784394f579`；节点 design；执行 20（人工回退后重入）；日期 2026-12-05
+- 需求：同目录 `requirements.md`（执行 19，状态 Ready for Design）。AC-1～AC-6 与 R1～R8 原样引用；本次重入不重写 AC-1～AC-5/R1～R7 与 D-1～D-6，只补整合基线约束的处理与 AC-6 证据映射（§10）。
+- 基线：任务分支 head `cdb4442e19f72e6482f5f3852e60e2ca6edca74f`；复评基线 `0b1e8109d11fbd3cc0d2e77e5a62f8099d11a853`；整合基线 `f1b4105b6cadadb0f68eb8758dd300a6d46fb79c`（已含 #186 分层预算隔离与 #195 上游冷却 `Retry-After`）。当前工作树处于未完成 merge：`MERGE_HEAD=f1b4105`，冲突路径 `README.md`、`internal/relay/accounting.go`。以下代码事实已在当前工作树核对。
+- 结论：**Ready for Development**（研发先完成 §10 的冲突整合，再重跑固定回归）。这是既有 Embeddings 校验与 `admit` 限额路径上的两处可忽略增量字段，不改状态码、错误码、`error.type`、`request_id`/`X-Request-ID`、权限、计费、限额结构或共享速率口径；无数据库 schema 变更；无前端改动。
 - 证据边界：本节点未运行 `make verify-change`、未启动服务、未发起任何上游调用，不声明 AC 通过。受控测试上游已存在于仓库夹具中，本修复不依赖真实供应商。
 
 ## 1. 设计结论
@@ -92,6 +92,7 @@ seconds = max(seconds, 1)
 | **AC-3 RPM 429 给出可计算等待并在恢复后成功** | 对 `/v1/embeddings` 与 `/v1/chat/completions` 各覆盖 tenant 与 key 两级 RPM：设 RPM=1，填满一分钟窗口后发起下一请求；记录响应时刻与受控时钟；随后按响应给出的秒数推进受控时钟并重试 | 超限请求为 429，错误码为对应的 `*_rpm_exceeded`；`Retry-After` 为 ≥1 的整数秒，`error.retry_after_seconds` 与响应头相等，且等于“有效窗口结束−服务器实际时钟”向上取整；拒绝不派发、不增加 RPM/TPM/费用；推进该秒数后同一请求成功，新分钟 RPM 从新窗口计数，月 calls 与已结算费用保留 | 真实 HTTP 429 响应头/体；受控时钟推进前后用量快照；rejected/attempts 记录；两个入口、两个 scope 的日志 |
 | **AC-4 回拨保护下不提前且 Key 隔离** | 构造有效时钟领先实际时钟的回拨场景：填满 RPM 后把实际时钟回拨，取得 429 的等待秒数；分别在实际等待“秒数−1”和“等于秒数”时重试。另在同一租户准备第二把 Key（Key 级额度充足、租户 RPM 仍有余量），在第一把 Key 被拒时调用 | “秒数−1”时仍为 429（不提前）；“等于秒数”时窗口已推进并成功；第一把 Key 的拒绝不改变其已用 RPM；第二把 Key 在拒绝期间成功，且只增加自己的用量；共享聊天/向量窗口口径不变 | 回拨场景的时钟/响应时间线；两把 Key 的用量快照；真实 HTTP 日志；脱敏回执 |
 | **AC-5 错误映射、SDK 兼容与固定回归** | 运行项目 `make verify-change`；对代表性既有错误（401/403/404/400 `unsupported_field`/413/非 RPM 的 429/502/503）核对状态与错误码；用仅含既有键的客户端结构解析本期 400/429 响应；检查管理台错误码映射与文档 | 所有既有状态码与 `error.code` 不变，`error.type=relay_error`，`request_id`/`X-Request-ID` 保持；非 RPM 429 不带等待字段；旧式解析不因新增键失败；错误码词典覆盖检查通过且无新增必需条目；README 的 429 说明与 R3 一致；`make verify-change` 退出 0，实际执行真实 HTTP 集成且无跳过或弱化断言；既有 embeddings 拒绝/窗口恢复/混合计量与聊天回归全部通过 | `make verify-change` 回执与日志；错误矩阵；SDK 兼容解析断言；错误码覆盖输出；文档 diff；独立 QA 复核同一候选 |
+| **AC-6 分层预算隔离共存（整合 #186 回归）** | 在整合 `f1b4105` 后的候选上，构造同租户两把 Key 与未核实费用：A 有自身硬预算且存在未核实费用，B 自有硬预算充足；另分别构造仅租户共享硬预算受威胁、仅设软预算或 TPM、以及 budget 429 的场景。同时复跑 RPM 超限路径 | 待核实阻塞只落在 `feeBudgetScope` 选中的层：共享租户硬预算优先时返回 `tenant_historical_usage_pending`/`tenant_unbounded_usage_pending` 503，否则落在该 Key 的 `key_*` 503；B 不受 A 的待核实阻塞影响；仅软预算/TPM 不触发待核实阻塞；上述 503 与 `tenant_budget_exceeded`/`key_budget_exceeded` 不带 `error.param`、`Retry-After`、`error.retry_after_seconds`；同一候选上 RPM 429 仍按 AC-3 给出等待字段，聊天与向量共享速率口径不变；`make verify-change` 退出 0，既有 #186 回归用例原样通过，未修改数据库记录 | `make verify-change` 回执与日志；#186 分层预算回归用例输出（含按层错误码与两 Key 快照）；非 RPM 错误无等待字段断言；RPM 等待字段断言；README 合并后 diff；独立 QA 复核同一候选 |
 
 ## 6. 测试落点与 AC 映射（用例编写与执行交研发）
 
@@ -103,7 +104,8 @@ seconds = max(seconds, 1)
 | AC-2 | 既有合法单条/批量向量成功用例 | 新增反断言：200 响应体不含 `param` 与 `retry_after_seconds`；既有 `data` 条数/顺序与聊天成功用例继续通过。 |
 | AC-3 | `metering_regression_test.go` 的 `meteringReject`（聊天 tenant/key）与 `embeddings_test.go` 的 `vectorReject`（向量 tenant/key），加一个边界表测试 | 头存在、为 ≥1 整数、与体字段相等；体字段等于受控时钟下的上取整值；拒绝零派发、用量不变；到点后同一请求成功且月 calls/费用保留。RPM 检查在 helper 中按错误码分支，calls/TPM/concurrency/budget 断言**没有**头与体字段。 |
 | AC-4 | 新增 `rpm_retry_test.go`（同包）回拨用例 | 原地填满后回拨实际时钟取得 90 秒级等待；“秒数−1”仍 429，“等于秒数”成功；第二把 Key 在拒绝窗口内成功且两把 Key/租户用量快照符合预期；聊天与向量共享窗口口径不变。 |
-| AC-5 | 全包既有回归 + `tests/errorcodes` + 新增断言 | 既有 401/403/404/413/`unsupported_field`/502/503 与错误码不变；用只含 `message/type/code/request_id` 的旧式结构解析本期 400/429 成功；本地非 RPM 429（calls/TPM/concurrency/budget）无等待字段；受控上游返回 429 时保持既有重试与 `upstream_attempts_exhausted` 502 映射，最终响应无 `Retry-After`/`retry_after_seconds`（当前仓库无该客户端出口用例）；`go run ./tests/errorcodes` 通过；README diff 与契约一致；`make verify-change` 退出 0。 |
+| AC-5 | 全包既有回归 + `tests/errorcodes` + 新增断言 | 既有 401/403/404/413/`unsupported_field`/502/503 与错误码不变；用只含 `message/type/code/request_id` 的旧式结构解析本期 400/429 成功；本地非 RPM 429（calls/TPM/concurrency/budget）无等待字段；受控上游返回 429 时保持既有重试与 `upstream_attempts_exhausted` 502 映射，最终响应无 `Retry-After`/`retry_after_seconds`（`TestRPMUpstreamRateLimitNoWait*`）；`go run ./tests/errorcodes` 通过；README diff 与契约一致；`make verify-change` 退出 0。 |
+| AC-6 | 既有 #186 回归 + 增量负断言，明细见 §10.4 | `TestPendingBudgetScope`、`TestMeteringPendingScope*`、`TestMeteringHistoricalPendingScope*`、`TestMeteringBudgetKeyIsolation*`/`BudgetTerminal*` 原样通过；上述 503 与 budget 429 无 `error.param`/`Retry-After`/`retry_after_seconds`；同一 `make verify-change` 回执内 RPM 等待断言仍成立。 |
 
 测试夹具注意事项（设计引入的风险）：
 
@@ -154,8 +156,101 @@ seconds = max(seconds, 1)
 - 本次改动只在 `internal/relay` 内新增函数/返回值，不新增跨模块 import、不改变模块边界或数据归属，因此**不更新 `architecture.json`**。计划改动不触及 `cmd/**`、`web/**` 或新包，架构检查预期无新发现；正式门禁仍由流水线的架构评审复核。
 - 无新增公共 API 版本、进程、存储引擎或第三方依赖。
 
-## 10. 交接与未决
+## 10. 整合基线 f1b4105 的冲突处理与 AC-6（人工回退重入）
 
-- 状态：**Ready for Development**。实现范围见 §2，契约见 §3，失败处理见 §4，证据映射见 §6，文档见 §8。
+本节只处理 requirements.md 执行 19 新增的 R8/AC-6/D7：在 #186 分层预算隔离之上重放本期的 `error.param` 与 RPM 等待字段。§1～§9 已确认的契约、注入点、时钟折算与文档口径不变；本节不重开产品范围，也不改变权限、计费、共享速率口径与状态码/错误码。
+
+### 10.1 当前合并状态与整合原则
+
+- 工作树正在把整合基线 `f1b4105` 合入任务分支 head `cdb4442`；`MERGE_HEAD=f1b4105`，未解决冲突只有 `README.md` 与 `internal/relay/accounting.go`。
+- 两侧的非冲突内容（`feeBudgetScope`、`pendingFeeBlock`、限额检查顺序、`rpmRetryAfter`、4 返回值签名、`failureFields`/`paramFailure`/`retryFailure`）均已合入，不改。
+- 整合原则：**行为取并集，待核实判定只保留一处**。#186 的按层待核实判定是唯一判定；本期的等待字段只在 RPM 分支产生；任一侧的既有规则都不删除。禁止“整体采用一侧”的机械解决。
+
+### 10.2 `internal/relay/accounting.go` 冲突
+
+冲突位于 `admitWith` 中 `bounded := ...` 之后、`now := admissionClock(...)` 之前。HEAD 侧仍是旧的租户级整体待核实阻塞（`historical_usage_pending` / `unbounded_usage_pending`）且已是 4 返回值；f1b4105 侧已改为按 `feeBudgetScope` 的按层判定，但其基线仍是 3 返回值。
+
+整合结果：**整段取 f1b4105 的按层判定，两个返回补第 4 个零值**。最终代码：
+
+```go
+	// Unresolved unknown fees only block the hard fee budget they could
+	// actually exhaust: the shared tenant budget first, otherwise this key's
+	// own budget. TPM and soft budgets never own the pending block.
+	if scope := feeBudgetScope(tenantLimit, keyLimit); scope != "" {
+		code, err := pendingFeeBlock(transaction, scope, tenantID, record.KeyID)
+		if err != nil {
+			return "storage_unavailable", 503, "", 0
+		}
+		if code != "" {
+			return code, 503, "", 0
+		}
+	}
+```
+
+约束与理由：
+
+- 删除 HEAD 侧的 `historical_usage_pending`/`unbounded_usage_pending` 分支；这两个码已被 #186 的 `tenant_*`/`key_*` 码取代，保留会重新引入租户级整体阻塞，直接违反 AC-6。
+- `bounded := ...` 保留：后续价格/边界/`trusted_bound_required` 逻辑仍使用它，整合后无未使用变量。
+- 待核实 503 的第 4 返回值为 0，因此 `proxy.go` 的等待注入不会触发，响应不带 `Retry-After`/`error.retry_after_seconds`/`error.param`。
+- `rpmRetryAfter`、`admit`/`admitWith` 的第 4 返回值与 `proxy.go` 的注入点不在冲突区，保持 §3.2 不变。
+- 解决后 `internal/relay/accounting.go` 不得残留冲突标记；`admitWith`/`admit` 的所有返回都必须是 4 值，编译器与 `go vet` 兜底。
+
+### 10.3 `README.md` 冲突
+
+冲突位于“并发限额拒绝”段落末尾：整合基线新增了上游冷却 `Retry-After` 说明，任务分支新增了 RPM 等待说明。合并后必须同时保留三档，不得互相覆盖：
+
+1. 并发限额拒绝不返回 `Retry-After`（名额释放时间不可承诺），客户端自行退避；
+2. 上游冷却拒绝（`503 upstream_cooling`）按上游冷却一节返回既有 `Retry-After`（#195/f1b4105）；
+3. 仅 tenant/key RPM 超限 429 返回 `Retry-After` 与同值 `error.retry_after_seconds`（本期）；calls/TPM/预算与上游尝试中的 429 仍不返回等待字段。
+
+建议合并文本：
+
+> 拒绝响应与生成入口其他错误一致：`X-Request-ID` 响应头与响应体 `request_id` 指向同一条 `rejected` 记录；`usage.concurrency` 不因拒绝递增，上游尝试数为 0，也不计入 RPM、TPM 或费用。名额只在请求结束（成功、失败、超时、取消或连接中断）后归还；流式请求在整个流结束前持续占用。网关不排队、不自动重试。并发限额拒绝不返回 `Retry-After`（名额释放时间不可承诺），客户端应自行退避后重试；上游冷却拒绝按上一节返回 `Retry-After`；仅 tenant/key 的 RPM 超限 429 携带标准 `Retry-After` 头与同值的 `error.retry_after_seconds`，值为从响应发出到当前有效分钟窗口结束的整秒数（向上取整、最小 1 秒；服务器实际时钟回拨保护时可能超过 60 秒）；calls、TPM、预算与上游尝试中的 429 仍不返回等待字段。窗口结束后仍可能被其他维度拒绝。管理台“调用测试”会显示中文原因、机器错误码与该 Request ID。
+
+README 其他段落（上游冷却、向量/Embeddings 的 `error.param` 与共享账户说明）已在非冲突区，保持现状；整合只改这一处冲突。
+
+### 10.4 AC-6 测试映射与增量负断言
+
+AC-6 以既有 #186 回归为主证据，只增加“非 RPM 拒绝不得带本期字段”的负断言；不改既有断言、不改测试分组、不新增模块。
+
+| AC-6 子场景 | 既有测试位置 | 现有断言 + 本次增量 |
+|---|---|---|
+| 预算层选择优先级（租户硬预算优先、否则 Key 自身；软预算/TPM/无预算不拥有阻塞） | `metering_regression_test.go` `TestPendingBudgetScope` | 表驱动覆盖 7 种 `feeBudgetScope` 结果；原样通过，不需修改 |
+| Key 自身待核实自阻塞、同租户 B 不受影响、租户共享硬预算按层阻塞、另一租户不受影响、对账后恢复 | `TestMeteringPendingScopeInProcess` / `...ActualHTTP` 子用例 `key_isolation`、`key_self_block`、`tenant_shared_and_reconcile` | 现有 `key_*`/`tenant_*_usage_pending` 503、零派发、用量快照断言原样通过；增量：这些 503 的响应头与体不含 `Retry-After`、`retry_after_seconds`、`error.param` |
+| 仅软预算或 TPM 不触发待核实阻塞 | 同上 `soft_budget_no_block`、`tpm_only_no_pending_block` | 现有 200/`trusted_bound_required` 与 pending 保留断言原样通过 |
+| 历史 `legacy_pending` 按请求 Key 当前归属、仅硬预算层阻塞 | `TestMeteringHistoricalPendingScopeInProcess` / `...ActualHTTP` | 现有按层码与隔离断言原样通过；同样补无等待字段/无 `param` 负断言 |
+| budget 429 的租户/Key 隔离与终态 | `TestMeteringBudgetKeyIsolation*`、`TestMeteringBudgetTerminal*` | 现有 429 码与用量断言原样通过；增量：`tenant_budget_exceeded`/`key_budget_exceeded` 不带 `param`/`Retry-After`/`retry_after_seconds` |
+| RPM 等待字段在同一候选上继续成立 | `rpm_retry_test.go` `TestRPMRetryWindow*`、`TestRPMRetryRollback*`、`TestRPMUpstreamRateLimitNoWait*` | `waitFrom`/`assertNoWait` 原样通过；供应商 429 仍映射 502 `upstream_attempts_exhausted` 且无等待字段 |
+
+测试夹具增量（设计引入，研发落实）：
+
+- `meteringReceipt` 目前只保留状态、ID、体与错误（`metering_regression_test.go:814-851`），看不到响应头。为 AC-6 负断言，需**增量**增加 `header http.Header` 字段并在两条返回路径填充；不改既有字段与断言。
+- 复用 `rpm_retry_test.go` 的 `assertNoWait`；并为“无 `error.param`”补一个小助手（或扩展 `assertNoWait` 同时断言 `param` 不存在）。该扩展对既有调用点安全：RPM 429、上游 429、503 均不应带 `param`。
+- 不修改数据库记录、不直接写 `legacy_pending`；历史待核实仍只经 schema2 + 控制台升级入口构造。
+- AC-3 的等待字段断言（`waitFrom`、实际时钟折算、回拨不提前）必须与 AC-6 在**同一整合候选、同一次 `make verify-change` 回执**上同时通过，不能分两次候选分别取证。
+
+### 10.5 AC-1～AC-6 证据映射（整合候选）
+
+正式回归仍由项目固定入口执行：`make verify-change`（本改动命中 `core`、`go-relay`、`browser-console-quick`）；`go run ./tests/errorcodes` 作为 AC-5 的额外汇总证据。真实供应商不联调：受控上游只证明网关本地行为，不冒充厂商证据。
+
+| AC | 持久用例（整合候选） | 回执 |
+|---|---|---|
+| AC-1 | `TestEmbeddingsRejectsInProcess` / `...ActualHTTP` 六类空输入 + `param` 断言 | `make verify-change` 的 `go-relay` 段与真实 HTTP 变体日志 |
+| AC-2 | 既有合法单条/批量向量成功用例 + 200 响应无 `param`/等待字段反断言；聊天成功回归 | 同上 |
+| AC-3 | `TestEmbeddingsLimitsMixed*`、`TestEmbeddingsWindowRecovery*`、聊天 tenant/key 的 `meteringReject`、`TestRPMRetryWindow*` | `go-relay` 段；`RPM_RETRY` 证据行 |
+| AC-4 | `TestRPMRetryRollback*`、`TestEmbeddingsKeyIsolation*` | `go-relay` 段；回拨时间线证据 |
+| AC-5 | 全包既有回归 + `tests/errorcodes` + `TestRPMUpstreamRateLimitNoWait*` | `make verify-change` 退出 0；`go run ./tests/errorcodes` |
+| AC-6 | §10.4 的 #186 回归 + 增量负断言，与 AC-3 同一回执 | 同一 `make verify-change` 回执；`PENDING_SCOPE`/`PENDING_REJECT` 证据行 |
+
+### 10.6 架构与下游
+
+- `architecture.json` 无需更新：冲突两侧都在 `internal/relay/*.go` 的 `relay` 模块内，整合只在该文件内合并函数体，不新增跨模块 import、包、进程或存储；`make architecture-check` 预期无新发现，正式架构评审仍由流水线执行。
+- 研发：完成两处冲突整合（工作树无冲突标记），保留 §10.2/§10.3 的并集行为；先跑 `go vet` 与 `go test ./internal/relay` 相关用例，再跑 `make verify-change` 增量；在 `implementation.md` 记录 AC→用例→命令/结果（含 AC-6 与负断言）。提交、推送与 PR 由平台负责。
+- PR：继续更新原 PR [#197](https://github.com/big91987/model-relay/pull/197) 与同一分支 `workflow/a7507b0b7bf69eec2774c5784394f579`，不新建 PR、不合并。
+- 独立 QA：以同一整合候选核对冲突处的最终代码（不是“合并成功”）、AC-1～AC-6、非 RPM 负断言与 README 三档；若沙箱不能监听，只保留进程内结果并注明真实 HTTP 由固定主机 Connector 执行，跳过不算通过。
+
+## 11. 交接与未决
+
+- 状态：**Ready for Development**。实现范围见 §2，契约见 §3，失败处理见 §4，证据映射见 §6 与 §10.5，文档见 §8，整合冲突处理见 §10。
 - 无阻塞性产品边界问题。`input` 之外字段的 `param`、calls 月窗的等待信息、语音入口的 RPM 等待字段均为后续独立范围。
 - 研发完成后必须报告真实的 `make verify-change` 退出码与实际执行的测试组；若沙箱不能监听，保留进程内结果并说明真实 HTTP 变体由固定主机 Connector 执行，不能把跳过当通过。独立 QA 以同一候选的固定回执、响应头/体与代码一致性为准。

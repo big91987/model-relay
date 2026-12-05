@@ -4,7 +4,7 @@ export GOCACHE := $(CURDIR)/.cache/go-build
 export CGO_ENABLED := 1
 export GOTOOLCHAIN := local
 
-.PHONY: verify verify-gates verify-quick verify-quick-gates verify-change verify-change-selftest format-check vet test quick-go-test build browser browser-quick browser-recheck-gate frontend-test verification-deps health-history console-deps console-build console-test
+.PHONY: verify verify-gates verify-quick verify-quick-gates verify-change verify-change-selftest format-check lint vet test quick-go-test build browser browser-quick browser-recheck-gate frontend-test verification-deps health-history console-deps console-build console-test
 
 verify:
 	go run ./tests/verify
@@ -24,6 +24,7 @@ verify-gates:
 	go run ./tests/review-history
 	$(MAKE) health-history
 	$(MAKE) format-check
+	$(MAKE) lint
 	go mod verify
 	$(MAKE) console-build
 	$(MAKE) vet
@@ -35,6 +36,7 @@ verify-gates:
 
 verify-quick-gates:
 	$(MAKE) format-check
+	$(MAKE) lint
 	go mod verify
 	$(MAKE) vet
 	$(MAKE) quick-go-test
@@ -47,10 +49,24 @@ health-history:
 format-check:
 	@test -z "$$(gofmt -l cmd internal tests)" || { gofmt -l cmd internal tests; exit 1; }
 
+# The project-owned lint entry. The G112 review receipt did not ship its
+# original ESLint entry, so this replaces it with pinned versions and a minimal
+# reproducible scope; warnings fail the gate as well.
+lint: console-deps
+	@node --version
+	@./node_modules/.bin/eslint --version
+	@node -p "'typescript-eslint ' + require('./node_modules/typescript-eslint/package.json').version"
+	@node -p "'eslint-plugin-react-hooks ' + require('./node_modules/eslint-plugin-react-hooks/package.json').version"
+	@./node_modules/.bin/eslint --max-warnings 0 web/src/features/speech-design.tsx
+
 # The platform binaries for esbuild and Rollup are optionalDependencies; they
-# must be installed, while lifecycle scripts stay disabled.
-console-deps:
-	@[ -f .console-deps.stamp ] || { npm ci --ignore-scripts --no-audit --no-fund --cache .cache/npm && : > .console-deps.stamp; }
+# must be installed, while lifecycle scripts stay disabled. The lock file is
+# the stamp's prerequisite so a dependency change forces a fresh install.
+.console-deps.stamp: package-lock.json
+	npm ci --ignore-scripts --no-audit --no-fund --cache .cache/npm
+	@: > .console-deps.stamp
+
+console-deps: .console-deps.stamp
 
 console-build: console-deps
 	@node web/scripts/console-build.mjs

@@ -1,0 +1,42 @@
+=== RUN   TestEmbeddingsPendingScopeInProcess
+=== PAUSE TestEmbeddingsPendingScopeInProcess
+=== RUN   TestMeteringPendingScopeInProcess
+=== PAUSE TestMeteringPendingScopeInProcess
+=== RUN   TestMeteringHistoricalPendingScopeInProcess
+=== PAUSE TestMeteringHistoricalPendingScopeInProcess
+=== CONT  TestEmbeddingsPendingScopeInProcess
+=== CONT  TestMeteringPendingScopeInProcess
+=== RUN   TestMeteringPendingScopeInProcess/key_isolation
+=== CONT  TestMeteringHistoricalPendingScopeInProcess
+=== NAME  TestEmbeddingsPendingScopeInProcess
+    embeddings_test.go:1764: embeddings key B status=503 code="unbounded_usage_pending" dispatch_delta=0 body={"error":{"code":"unbounded_usage_pending","message":"Request could not be completed: unbounded_usage_pending","type":"relay_error"},"request_id":"empd8j5X5eUDsgplfgCvTw"} (want 200; baseline returns 503 unbounded_usage_pending)
+=== NAME  TestMeteringPendingScopeInProcess/key_isolation
+    metering_regression_test.go:1594: PENDING_SCOPE_FIXTURE request_id=T8KeRdVO3SAof2bxsR7n9A key_a=enOa7K4e1UN8nkP-yGXg_Q key_b=Z5jpLywvagiK8-evzmI3ow pending=1 max_input=0 max_output=0 real_http=false
+--- FAIL: TestEmbeddingsPendingScopeInProcess (0.56s)
+=== NAME  TestMeteringPendingScopeInProcess/key_isolation
+    metering_regression_test.go:1598: key B admission status=503 request_id="CkYN3qzMsl8nrJIeWd2dvg" code="unbounded_usage_pending" err=<nil> (want 200, baseline returns 503 unbounded_usage_pending)
+=== RUN   TestMeteringPendingScopeInProcess/key_self_block
+=== NAME  TestMeteringHistoricalPendingScopeInProcess
+    metering_regression_test.go:1746: historical key B status=503 code="historical_usage_pending" dispatch_delta=0 (want 200; baseline returns 503 historical_usage_pending)
+--- FAIL: TestMeteringHistoricalPendingScopeInProcess (0.74s)
+=== NAME  TestMeteringPendingScopeInProcess/key_self_block
+    metering_regression_test.go:1619: PENDING_SCOPE_FIXTURE request_id=Epi2sOu4By6xMQ0fn5KXpg key_a=UaPONFYlghbvXnyRbTyDYA key_b=IqOKaQ8hqgWNdlfy9xF3pQ pending=1 max_input=0 max_output=0 real_http=false
+    metering_regression_test.go:1624: pending rejection status=503 code="unbounded_usage_pending" request_id="jCAkcKbBg_qTHN4xt5aisQ" want_code=key_unbounded_usage_pending body={"error":{"code":"unbounded_usage_pending","message":"Request could not be completed: unbounded_usage_pending","type":"relay_error"},"request_id":"jCAkcKbBg_qTHN4xt5aisQ"}
+=== RUN   TestMeteringPendingScopeInProcess/tenant_shared_and_reconcile
+    metering_regression_test.go:1635: PENDING_SCOPE_FIXTURE request_id=uD6U4JGM4lXiLLB-zUgv3w key_a=hMTBtQMau7zvjbLvCjVUYA key_b=8PojGMd0K9wWIYK47amqqg pending=1 max_input=0 max_output=0 real_http=false
+    metering_regression_test.go:1640: pending rejection status=503 code="unbounded_usage_pending" request_id="3kquGfLI812dUkpB5b_kkA" want_code=tenant_unbounded_usage_pending body={"error":{"code":"unbounded_usage_pending","message":"Request could not be completed: unbounded_usage_pending","type":"relay_error"},"request_id":"3kquGfLI812dUkpB5b_kkA"}
+=== RUN   TestMeteringPendingScopeInProcess/soft_budget_no_block
+    metering_regression_test.go:1695: PENDING_SCOPE_FIXTURE request_id=VHZUiCDnuJgoQk9pQu4PUQ key_a=DrJugPSZiWU1LvVg9LFjsA key_b=371lRd2etjRplIoPOFpS0A pending=1 max_input=0 max_output=0 real_http=false
+    metering_regression_test.go:1721: PENDING_SCOPE soft_budget_no_block hard=false key_a_status=200 key_b_status=200 pending_preserved=true real_http=false
+=== RUN   TestMeteringPendingScopeInProcess/tpm_only_no_pending_block
+    metering_regression_test.go:1724: PENDING_SCOPE_FIXTURE request_id=5SrNwbr1HH3NiiRhtlINKQ key_a=EvnYqnUqaE2MwluRoEzVGg key_b=kxlKSDpPNMMMruOxItkB7Q pending=1 max_input=0 max_output=0 real_http=false
+    metering_regression_test.go:1734: TPM-only must not upgrade a sibling unknown fee to a block: status=503 code="unbounded_usage_pending"
+--- FAIL: TestMeteringPendingScopeInProcess (2.03s)
+    --- FAIL: TestMeteringPendingScopeInProcess/key_isolation (0.56s)
+    --- FAIL: TestMeteringPendingScopeInProcess/key_self_block (0.40s)
+    --- FAIL: TestMeteringPendingScopeInProcess/tenant_shared_and_reconcile (0.35s)
+    --- PASS: TestMeteringPendingScopeInProcess/soft_budget_no_block (0.35s)
+    --- FAIL: TestMeteringPendingScopeInProcess/tpm_only_no_pending_block (0.37s)
+FAIL
+FAIL	model-relay/internal/relay	2.546s
+FAIL

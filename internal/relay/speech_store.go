@@ -353,9 +353,16 @@ func writeSpeechReconciliation(transaction *sql.Tx, requestID string, revision, 
 	return err
 }
 
-// enrichSpeechRows adds the speech projection and the token-not-applicable
-// rule to ledger list/detail rows. It is the single owner of that projection;
-// the reports adapter only serializes the maps.
+// enrichSpeechRows composes the request operation projection over ledger
+// list/detail rows: the persisted usage unit, the non-speech default type, and
+// then each speech capability's own projection. It is the single owner of that
+// composition; the reports adapter only serializes the maps.
+//
+// Classification is derived from durable request facts, never from the current
+// model configuration. A request with no speech capability row (speech,
+// background, clone or design) is a token request, not a synthesis. A
+// characters row that matches no capability table keeps no operation_type at
+// all rather than claiming Token usage or guessing a speech type.
 func enrichSpeechRows(transaction *sql.Tx, values []map[string]any, now time.Time) error {
 	if len(values) == 0 {
 		return nil
@@ -399,13 +406,19 @@ func enrichSpeechRows(transaction *sql.Tx, values []map[string]any, now time.Tim
 		} else {
 			value["usage_characters"] = nil
 		}
-		value["confirmed_characters"] = int64(0)
-		value["operation_type"] = "speech_synthesis"
 		if unit == "characters" {
+			// The confirmed count is the sum of charge entries; the capability
+			// enrichers overwrite this default with the authoritative total.
+			value["confirmed_characters"] = int64(0)
 			for _, field := range []string{"prompt_tokens", "completion_tokens", "total_tokens", "confirmed_input_tokens", "confirmed_output_tokens"} {
 				value[field] = nil
 			}
 			value["token_usage_applies"] = false
+		} else {
+			// No speech capability row is known yet: a durable non-speech
+			// default. Capability enrichers below overwrite it only for their
+			// own rows.
+			value["operation_type"] = "token_request"
 		}
 	}
 	err = rows.Err()
@@ -435,6 +448,7 @@ func enrichSpeechRows(transaction *sql.Tx, values []map[string]any, now time.Tim
 				state = "expired"
 			}
 		}
+		value["operation_type"] = "speech_synthesis"
 		value["confirmed_characters"] = confirmed
 		value["voice_id"] = voiceID
 		value["voice_name"] = voiceName

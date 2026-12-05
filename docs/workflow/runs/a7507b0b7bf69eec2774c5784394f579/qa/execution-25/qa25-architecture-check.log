@@ -1,0 +1,6 @@
+npm ci --ignore-scripts --no-audit --no-fund --prefix .harness/archcheck
+
+added 18 packages in 425ms
+python3 -I .harness/archcheck/inspect_project.py
+{"status": "conformant", "snapshot": "9cf367565f7cfa7644c65f436f52c6bfa1eec5a7554e5e512c4389ea234d7096", "report": "harness-output/architecture/8f2460d7693b458496e62041eaca8ce3/report.json", "summary": "harness-output/architecture/8f2460d7693b458496e62041eaca8ce3/report.md"}
+architecture_check_exit=0

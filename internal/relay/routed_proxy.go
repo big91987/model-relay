@@ -7,6 +7,7 @@ import (
 	"io"
 	"mime"
 	"net/http"
+	"strconv"
 	"time"
 )
 
@@ -24,10 +25,14 @@ func (server *Server) routedGenerate(writer http.ResponseWriter, request *http.R
 			status = 504
 			state = "timeout"
 			code = "request_timeout"
+			// The final result is no longer a cooling rejection, so the
+			// retry promise must not survive the rewrite.
+			writer.Header().Del("Retry-After")
 		}
 		if !finish(state, code) {
 			status = 503
 			code = "storage_unavailable"
+			writer.Header().Del("Retry-After")
 		}
 		failure(writer, status, code, record.ID)
 	}
@@ -36,7 +41,7 @@ func (server *Server) routedGenerate(writer http.ResponseWriter, request *http.R
 			respond(504, "timeout", "request_timeout")
 			return
 		}
-		candidate, attempt, code := server.beginAttempt(ctx, request, record, snapshot, tried, round)
+		candidate, attempt, code, coolingUntil := server.beginAttempt(ctx, request, record, snapshot, tried, round)
 		if code != "" {
 			status := 503
 			state := "rejected"
@@ -58,6 +63,16 @@ func (server *Server) routedGenerate(writer http.ResponseWriter, request *http.R
 		}
 		if candidate == nil {
 			if len(tried) == 0 {
+				if coolingUntil != nil {
+					// Only promise a retry when nothing has been dispatched yet
+					// and the request is still live; respond() drops the header
+					// if it rewrites the result to a timeout or storage failure.
+					if request.Context().Err() == nil && ctx.Err() == nil {
+						writer.Header().Set("Retry-After", strconv.Itoa(cooldownRetryAfter(server.routingNow(), *coolingUntil)))
+					}
+					respond(503, "rejected", "upstream_cooling")
+					return
+				}
 				respond(503, "rejected", "upstream_unavailable")
 			} else {
 				respond(502, "upstream_failed", "upstream_attempts_exhausted")

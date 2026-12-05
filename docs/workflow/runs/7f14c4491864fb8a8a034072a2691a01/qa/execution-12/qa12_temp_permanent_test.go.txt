@@ -1,0 +1,73 @@
+package relay
+
+// Temporary independent-QA check for Issue #190 (Run 7f14c449...). It verifies
+// that a candidate with cooldown history that becomes permanently unavailable
+// is not reported as a retryable cooling rejection. Deleted after the run; the
+// archived copy is qa/execution-08/qa08_temp_permanent_test.go.txt.
+
+import (
+	"encoding/json"
+	"io"
+	"net/http"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+)
+
+func TestQA08PermanentUnavailabilityWinsOverCoolingHistory(t *testing.T) {
+	value := newConsoleFixture(t)
+	multiConfiguration(t, value, 1, nil)
+	value.server.Config.Cooldown = 10 * time.Second
+	var clock atomic.Int64
+	base := time.Now()
+	clock.Store(base.UnixNano())
+	value.server.latencyClock = func() time.Time { return time.Unix(0, clock.Load()) }
+	value.server.client.Transport = roundTrip(func(request *http.Request) (*http.Response, error) {
+		return sseResponse(&interruptReader{data: []byte(terminalChunk)}), nil
+	})
+
+	first := value.call(value.key, terminalRequest)
+	if record := terminalDetails(t, value, first.Header().Get("X-Request-ID")); record.State != "stream_interrupted" {
+		t.Fatalf("first terminal: %s/%s", record.State, record.Code)
+	}
+
+	clock.Store(base.Add(time.Second).UnixNano())
+	window := value.call(value.key, terminalRequest)
+	if window.Code != 503 || window.Header().Get("Retry-After") == "" {
+		t.Fatalf("expected cooling before disable: status=%d retry=%q body=%s", window.Code, window.Header().Get("Retry-After"), window.Body.String())
+	}
+
+	model, err := value.server.Store.routeModel("alpha")
+	if err != nil {
+		t.Fatal(err)
+	}
+	candidates := cleanTestCandidates(model.Candidates)
+	candidates[0]["enabled"] = false
+	patch := value.admin("PATCH", "models/alpha", map[string]any{"expected_revision": model.Revision, "enabled": true, "candidates": candidates})
+	if patch.Code != 200 {
+		t.Fatalf("disable candidate: %d %s", patch.Code, patch.Body.String())
+	}
+
+	rejected := value.call(value.key, terminalRequest)
+	body := rejected.Body.Bytes()
+	var envelope struct {
+		Error struct {
+			Code string `json:"code"`
+		} `json:"error"`
+	}
+	if err := json.Unmarshal(body, &envelope); err != nil {
+		t.Fatalf("envelope: %v (%s)", err, body)
+	}
+	if rejected.Code != 503 || envelope.Error.Code != "upstream_unavailable" || rejected.Header().Get("Retry-After") != "" {
+		t.Fatalf("permanent unavailability leaked cooling promise: status=%d retry=%q body=%s", rejected.Code, rejected.Header().Get("Retry-After"), body)
+	}
+	record := terminalDetails(t, value, rejected.Header().Get("X-Request-ID"))
+	if record.State != "rejected" || record.Code != "upstream_unavailable" || len(record.Attempts) != 0 || strings.Contains(string(body), "upstream_cooling") {
+		t.Fatalf("permanent rejection record: %s/%s attempts=%d body=%s", record.State, record.Code, len(record.Attempts), body)
+	}
+	if !cooledDecision(record) && len(record.Decisions) == 0 {
+		t.Fatalf("missing route decision evidence: %+v", record)
+	}
+	_ = io.Discard
+}

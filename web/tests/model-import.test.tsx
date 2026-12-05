@@ -49,7 +49,13 @@ function makeContext({
       },
     },
     collection: async (path: string) => {
-      if (path === 'upstreams') return [{ id: 7, name: 'Controlled source', enabled: true, execution_revision: 3 }];
+      // Model the service-discovery round trip. Resolving in the same tick as
+      // the first render hid a race where a click landed on the still-disabled
+      // read button; a short macrotask keeps the loading state exercised.
+      if (path === 'upstreams') {
+        await new Promise(resolve => setTimeout(resolve, 100));
+        return [{ id: 7, name: 'Controlled source', enabled: true, execution_revision: 3 }];
+      }
       if (path.includes('catalog')) return models;
       if (path === 'models') return models;
       if (path.includes('model-favorites')) return [];
@@ -98,13 +104,22 @@ function renderPanel(context: any, onImported = () => {}) {
   );
 }
 
+// The read button stays disabled until the panel's asynchronous service list
+// arrives. Clicking it earlier is a no-op (the handler needs the selected
+// service), so wait for readiness instead of racing the load.
+async function clickReadModels() {
+  const button = await screen.findByRole('button', { name: '读取模型列表' });
+  await waitFor(() => expect(button).toBeEnabled());
+  fireEvent.click(button);
+}
+
 describe('model import panel', () => {
   it('reads the service listing, selects models and submits the chosen kind', async () => {
     const context = makeContext();
     const onImported = vi.fn();
     renderPanel(context, onImported);
     expect(await screen.findByRole('radio', { name: /对话（chat）/ })).toBeChecked();
-    fireEvent.click(screen.getByRole('button', { name: '读取模型列表' }));
+    await clickReadModels();
     expect(await screen.findByLabelText('选择 alpha')).toBeInTheDocument();
     expect(screen.getByLabelText('别名 alpha')).toHaveValue('alpha');
     fireEvent.click(screen.getByLabelText('选择 alpha'));
@@ -129,7 +144,7 @@ describe('model import panel', () => {
     const listing = Array.from({ length: 30 }, (_, index) => `model-${String(index).padStart(2, '0')}`);
     const context = makeContext({ listing });
     renderPanel(context);
-    fireEvent.click(await screen.findByRole('button', { name: '读取模型列表' }));
+    await clickReadModels();
     await screen.findByLabelText('选择 model-00');
     expect(screen.getByText('第1组 · 共30项')).toBeInTheDocument();
     fireEvent.click(screen.getByLabelText('选择 model-00'));
@@ -156,7 +171,7 @@ describe('model import panel', () => {
       },
     });
     renderPanel(context);
-    fireEvent.click(await screen.findByRole('button', { name: '读取模型列表' }));
+    await clickReadModels();
     const checkbox = await screen.findByLabelText('选择 remote:bad');
     // The relay API owns the naming rules. The panel must not restate them as
     // client-side predicates: it lets the operator select and submits as-is,
@@ -173,7 +188,7 @@ describe('model import panel', () => {
     const listing = Array.from({ length: 101 }, (_, index) => `bulk-${index}`);
     const context = makeContext({ listing });
     renderPanel(context);
-    fireEvent.click(await screen.findByRole('button', { name: '读取模型列表' }));
+    await clickReadModels();
     await screen.findByLabelText('选择 bulk-0');
     fireEvent.click(screen.getByRole('button', { name: '全选（当前筛选 101 项）' }));
     expect(screen.getByText(/单次最多导入 100 项/)).toBeInTheDocument();
@@ -184,7 +199,7 @@ describe('model import panel', () => {
     const context = makeContext();
     const view = renderPage(context);
     fireEvent.click(await screen.findByRole('button', { name: '从服务导入' }));
-    fireEvent.click(await screen.findByRole('button', { name: '读取模型列表' }));
+    await clickReadModels();
     fireEvent.click(await screen.findByLabelText('选择 alpha'));
     // The post-write readback blanks the AsyncBody subtree. The panel and its
     // per-item results live outside that subtree and must survive.

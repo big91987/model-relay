@@ -1,0 +1,27 @@
+✔ migration driver consumes the current paginated Key contract (0.561583ms)
+✔ migration driver rejects obsolete_data without exposing collection values (0.455375ms)
+✔ migration driver rejects missing_key without exposing collection values (0.221708ms)
+✔ migration driver rejects additional_key without exposing collection values (0.09475ms)
+✔ migration driver rejects wrong_total without exposing collection values (0.084042ms)
+✔ migration driver rejects disabled_changed without exposing collection values (0.08875ms)
+✔ migration driver rejects enabled_changed without exposing collection values (0.074708ms)
+✔ migration driver rejects missing_identity without exposing collection values (0.092625ms)
+✔ declaredSchema accepts a positive integer declaration (0.14425ms)
+✔ declaredSchema rejects undefined (0.11ms)
+✔ declaredSchema rejects null (0.069916ms)
+✔ declaredSchema rejects "" (0.071542ms)
+✔ declaredSchema rejects " " (0.051292ms)
+✔ declaredSchema rejects "0" (0.055125ms)
+✔ declaredSchema rejects "-1" (0.113375ms)
+✔ declaredSchema rejects "abc" (0.076042ms)
+✔ declaredSchema rejects "12.5" (0.046959ms)
+✔ declaredSchema rejects "12x" (0.039209ms)
+✔ storage schema must equal the declared target and show actual and expected values (0.152625ms)
+ℹ tests 19
+ℹ suites 0
+ℹ pass 19
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 75.088334

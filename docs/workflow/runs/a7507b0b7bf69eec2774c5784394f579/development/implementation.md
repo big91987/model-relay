@@ -95,3 +95,48 @@ RPM_UPSTREAM_429 status=502 code=upstream_attempts_exhausted wait_fields=absent 
 
 - 其他请求字段的 `error.param`、calls 月窗口的恢复时点、语音入口的 RPM 等待字段均为后续独立范围，本期未实现也不承诺。
 - 上游供应商 429 仍按既有“临时失败→换候选→耗尽”映射（最终 502 `upstream_attempts_exhausted`），本期不附加等待字段。
+
+## 6. 整合基线 f1b4105（执行 21，人工回退重入）
+
+- 合并状态：`MERGE_HEAD=f1b4105b6cadadb0f68eb8758dd300a6d46fb79c`，任务分支 head `cdb4442e19f72e6482f5f3852e60e2ca6edca74f`；仅 `README.md` 与 `internal/relay/accounting.go` 冲突。
+- 结论：**实现完成**。两处冲突按设计 §10.2/§10.3 以并集方式解决，工作树无冲突标记；#186 分层预算隔离、既有协议/错误码与本期 `error.param`、RPM 等待字段同时保留。未改权限、计费、共享速率口径、状态码或错误码。
+
+### 6.1 冲突解决（实际代码）
+
+- `internal/relay/accounting.go`：冲突段整段取 f1b4105 的 `feeBudgetScope`/`pendingFeeBlock` 按层待核实判定，两个返回补第 4 个 `0`；删除 HEAD 侧旧的 `historical_usage_pending`/`unbounded_usage_pending` 租户级整体阻塞。`bounded` 保留，后续价格/边界逻辑仍使用；`admitWith`/`admit` 全部返回为 4 值，RPM 分支仍仅在 `tenant_rpm_exceeded`/`key_rpm_exceeded` 计算 `rpmRetryAfter`。
+- `README.md`：冲突段合并为三档并存——并发限额无 `Retry-After`；上游冷却 503 按既有说明返回 `Retry-After`；仅 tenant/key RPM 429 返回 `Retry-After` + 同值 `error.retry_after_seconds`，calls/TPM/预算与上游 429 不带等待字段。
+
+### 6.2 AC-6 增量负断言（不改既有断言）
+
+- `metering_regression_test.go`：`meteringReceipt` 增加 `header http.Header`，由 `meteringContend` 与 `meteringContextChat` 的进程内/真实 HTTP 两条返回路径填充（既有字段与断言不变）。
+- `rpm_retry_test.go` 的 `assertNoWait` 增补“`error.param` 必须不存在”；该 helper 现有调用点均为 RPM/上游 429、并发、TPM、calls、预算与非字段 400/503，扩展后仍成立。
+- 负断言接入：`pendingReject`（`key_unbounded_usage_pending`、`tenant_unbounded_usage_pending`、`trusted_bound_required` 503）、`meteringHistoricalPendingScope` 的两条 503（其 `call` 闭包改为返回响应头）、`meteringBudgetKeyIsolation`/`BudgetTerminal`/`BudgetInFlight`/`BudgetChatCompetition` 的 `key_budget_exceeded`/`tenant_budget_exceeded` 429。断言这些拒绝不带 `Retry-After`、`error.retry_after_seconds`、`error.param`。
+- 未修改数据库记录、未直接写 `legacy_pending`；历史待核实仍经 schema2 + 控制台升级入口构造。
+
+### 6.3 实际执行的命令与结果
+
+| 命令 | 结果 |
+|---|---|
+| `gofmt -l internal/relay/accounting.go internal/relay/metering_regression_test.go internal/relay/rpm_retry_test.go` | 无输出（已格式化） |
+| `make format-check && make vet && make build` | 退出 0（见 `development/evidence/merge-fixed-checks.log`） |
+| `go run ./tests/errorcodes` | 退出 0，`error code coverage: 134 codes`（见 `development/evidence/merge-errorcodes.log`） |
+| `go test -race -count=1 -v -run '...' ./internal/relay`（AC-1/AC-3/AC-4/AC-6 定向，见 6.4） | 退出 0，83 个 PASS、0 FAIL（47.066s，见 `development/evidence/merge-targeted-tests.log`） |
+
+说明：工作区存在旧 QA 遗留的 Git 忽略探针目录 `test-results/qa8-tmp/probe`（引用已被整合基线改签名的 `embeddingsInstallation`，使 `go vet ./...` 失败）。已将整个 `test-results/qa8-tmp` 移出仓库到 `$TMPDIR` 隔离后重跑，`make vet` 与 `make build` 通过；产品源码与测试未因此改动。`make verify-change` 由自动化回归节点在宿主执行。
+
+### 6.4 AC → 用例 → 本次结果
+
+| AC | 持久用例 | 本次结果 |
+|---|---|---|
+| AC-1 | `TestEmbeddingsRejectsInProcess`、`TestEmbeddingsContractInProcess` | PASS |
+| AC-2 | `TestEmbeddingsContractInProcess`（合法单条/批量）、`TestEmbeddingsLedgerInProcess`、`TestConsoleGovernanceInProcess` | PASS |
+| AC-3 | `TestRPMRetryWindowInProcess`（chat/embeddings × tenant/key）、`TestEmbeddingsLimitsMixedInProcess`、`TestEmbeddingsRateDimensionsInProcess`、`TestEmbeddingsWindowRecoveryInProcess`、`TestMeteringWindowsInProcess` | PASS；`RPM_RETRY ... seconds=30 retry_succeeded=true` |
+| AC-4 | `TestRPMRetryRollbackInProcess`、`TestEmbeddingsKeyIsolationInProcess` | PASS；`RPM_RETRY_ROLLBACK seconds=90 early_retry=429 full_wait=200 second_key_isolated=true` |
+| AC-5 | `TestRPMUpstreamRateLimitNoWaitInProcess`、`assertLegacyEnvelope`、`tests/errorcodes` | PASS；`RPM_UPSTREAM_429 status=502 code=upstream_attempts_exhausted wait_fields=absent`，错误码覆盖 134 |
+| AC-6 | `TestPendingBudgetScope`、`TestMeteringPendingScopeInProcess`、`TestMeteringHistoricalPendingScopeInProcess`、`TestMeteringBudgetKeyIsolationInProcess`、`TestMeteringBudgetTerminalInProcess`、`TestMeteringBudgetInFlightInProcess`、`TestMeteringBudgetChatCompetitionInProcess` | PASS；`PENDING_REJECT ... status=503`、`METERING_BUDGET_KEY_ISOLATION ... rejected_consumed=0`、`PENDING_SCOPE historical ...` |
+
+### 6.5 待宿主执行与范围
+
+- 真实 HTTP 监听变体（`*ActualHTTP`）与正式 `make verify-change`（预期 `core`、`go-relay`、`browser-console-quick`）由固定宿主回归 Connector 执行；本会话沙箱不能监听本地端口，跳过不算通过。
+- 本任务整体无界面视觉或交互变化，`visual_evidence=not_applicable`。
+- 无产品侧未决问题；不新建 PR、不合并，按平台更新原 PR #197。

@@ -1,0 +1,18 @@
+=== RUN   TestEmbeddingsContractActualHTTP
+    embeddings_test.go:279: local listener unavailable in this sandbox (listen tcp 127.0.0.1:0: bind: operation not permitted); the fixed connector runs this case on the host
+--- SKIP: TestEmbeddingsContractActualHTTP (0.00s)
+=== RUN   TestEmbeddingsRejectsActualHTTP
+    embeddings_test.go:279: local listener unavailable in this sandbox (listen tcp 127.0.0.1:0: bind: operation not permitted); the fixed connector runs this case on the host
+--- SKIP: TestEmbeddingsRejectsActualHTTP (0.00s)
+=== RUN   TestRPMRetryWindowActualHTTP
+    embeddings_test.go:279: local listener unavailable in this sandbox (listen tcp 127.0.0.1:0: bind: operation not permitted); the fixed connector runs this case on the host
+--- SKIP: TestRPMRetryWindowActualHTTP (0.00s)
+=== RUN   TestRPMRetryRollbackActualHTTP
+    embeddings_test.go:279: local listener unavailable in this sandbox (listen tcp 127.0.0.1:0: bind: operation not permitted); the fixed connector runs this case on the host
+--- SKIP: TestRPMRetryRollbackActualHTTP (0.00s)
+=== RUN   TestRPMUpstreamRateLimitNoWaitActualHTTP
+    embeddings_test.go:279: local listener unavailable in this sandbox (listen tcp 127.0.0.1:0: bind: operation not permitted); the fixed connector runs this case on the host
+--- SKIP: TestRPMUpstreamRateLimitNoWaitActualHTTP (0.00s)
+PASS
+ok  	model-relay/internal/relay	0.439s
+actualhttp_exit=0

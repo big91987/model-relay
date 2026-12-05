@@ -1,0 +1,132 @@
+=== RUN   TestEmbeddingsContractInProcess
+=== PAUSE TestEmbeddingsContractInProcess
+=== RUN   TestEmbeddingsRejectsInProcess
+=== PAUSE TestEmbeddingsRejectsInProcess
+=== RUN   TestEmbeddingsLimitsMixedInProcess
+=== PAUSE TestEmbeddingsLimitsMixedInProcess
+=== RUN   TestEmbeddingsRateDimensionsInProcess
+=== PAUSE TestEmbeddingsRateDimensionsInProcess
+=== RUN   TestEmbeddingsWindowRecoveryInProcess
+=== PAUSE TestEmbeddingsWindowRecoveryInProcess
+=== RUN   TestEmbeddingsKeyIsolationInProcess
+=== PAUSE TestEmbeddingsKeyIsolationInProcess
+=== RUN   TestRPMRetryAfterBoundary
+=== RUN   TestRPMRetryAfterBoundary/minute_start
+=== RUN   TestRPMRetryAfterBoundary/mid_minute
+=== RUN   TestRPMRetryAfterBoundary/last_second
+=== RUN   TestRPMRetryAfterBoundary/sub_second_ceiling
+=== RUN   TestRPMRetryAfterBoundary/one_nanosecond_before_end
+=== RUN   TestRPMRetryAfterBoundary/window_already_ended
+=== RUN   TestRPMRetryAfterBoundary/wall_ahead
+=== RUN   TestRPMRetryAfterBoundary/hold_forward_rollback
+--- PASS: TestRPMRetryAfterBoundary (0.00s)
+    --- PASS: TestRPMRetryAfterBoundary/minute_start (0.00s)
+    --- PASS: TestRPMRetryAfterBoundary/mid_minute (0.00s)
+    --- PASS: TestRPMRetryAfterBoundary/last_second (0.00s)
+    --- PASS: TestRPMRetryAfterBoundary/sub_second_ceiling (0.00s)
+    --- PASS: TestRPMRetryAfterBoundary/one_nanosecond_before_end (0.00s)
+    --- PASS: TestRPMRetryAfterBoundary/window_already_ended (0.00s)
+    --- PASS: TestRPMRetryAfterBoundary/wall_ahead (0.00s)
+    --- PASS: TestRPMRetryAfterBoundary/hold_forward_rollback (0.00s)
+=== RUN   TestRPMRetryWindowInProcess
+=== RUN   TestRPMRetryWindowInProcess/chat/tenant
+    rpm_retry_test.go:245: RPM_RETRY endpoint=chat scope=tenant code=tenant_rpm_exceeded wall=2026-10-15T08:00:30Z effective=2026-10-15T08:00:30Z window_end=2026-10-15T08:01:00Z seconds=30 retry_succeeded=true real_http=false
+=== RUN   TestRPMRetryWindowInProcess/chat/key
+    rpm_retry_test.go:245: RPM_RETRY endpoint=chat scope=key code=key_rpm_exceeded wall=2026-10-15T08:00:30Z effective=2026-10-15T08:00:30Z window_end=2026-10-15T08:01:00Z seconds=30 retry_succeeded=true real_http=false
+=== RUN   TestRPMRetryWindowInProcess/embeddings/tenant
+    rpm_retry_test.go:245: RPM_RETRY endpoint=embeddings scope=tenant code=tenant_rpm_exceeded wall=2026-10-15T08:00:30Z effective=2026-10-15T08:00:30Z window_end=2026-10-15T08:01:00Z seconds=30 retry_succeeded=true real_http=false
+=== RUN   TestRPMRetryWindowInProcess/embeddings/key
+    rpm_retry_test.go:245: RPM_RETRY endpoint=embeddings scope=key code=key_rpm_exceeded wall=2026-10-15T08:00:30Z effective=2026-10-15T08:00:30Z window_end=2026-10-15T08:01:00Z seconds=30 retry_succeeded=true real_http=false
+--- PASS: TestRPMRetryWindowInProcess (10.82s)
+    --- PASS: TestRPMRetryWindowInProcess/chat/tenant (2.73s)
+    --- PASS: TestRPMRetryWindowInProcess/chat/key (2.73s)
+    --- PASS: TestRPMRetryWindowInProcess/embeddings/tenant (2.69s)
+    --- PASS: TestRPMRetryWindowInProcess/embeddings/key (2.67s)
+=== RUN   TestRPMRetryRollbackInProcess
+    rpm_retry_test.go:348: RPM_RETRY_ROLLBACK code=key_rpm_exceeded seconds=90 early_retry=429 full_wait=200 second_key_isolated=true real_http=false
+--- PASS: TestRPMRetryRollbackInProcess (2.74s)
+=== RUN   TestRPMUpstreamRateLimitNoWaitInProcess
+    rpm_retry_test.go:377: RPM_UPSTREAM_429 status=502 code=upstream_attempts_exhausted wait_fields=absent real_http=false
+--- PASS: TestRPMUpstreamRateLimitNoWaitInProcess (2.66s)
+=== CONT  TestEmbeddingsContractInProcess
+=== CONT  TestEmbeddingsWindowRecoveryInProcess
+=== CONT  TestEmbeddingsLimitsMixedInProcess
+=== CONT  TestEmbeddingsRateDimensionsInProcess
+=== CONT  TestEmbeddingsKeyIsolationInProcess
+=== CONT  TestEmbeddingsRejectsInProcess
+=== RUN   TestEmbeddingsWindowRecoveryInProcess/tenant
+=== RUN   TestEmbeddingsRateDimensionsInProcess/tenant_tpm
+=== NAME  TestEmbeddingsLimitsMixedInProcess
+    embeddings_test.go:761: VECTOR_MIXED chat+vector debit tenant/key windows identically dispatch_delta=0 real_http=false
+--- PASS: TestEmbeddingsLimitsMixedInProcess (3.52s)
+=== RUN   TestEmbeddingsRejectsInProcess/bad_json
+=== RUN   TestEmbeddingsRejectsInProcess/missing_model
+=== NAME  TestEmbeddingsKeyIsolationInProcess
+    embeddings_test.go:1025: VECTOR_REJECT request_id=hFVVDR4pVd_Ws3Q0rYm8LQ status=429 code=key_rpm_exceeded dispatch_delta=0
+=== RUN   TestEmbeddingsRejectsInProcess/missing_input
+=== RUN   TestEmbeddingsRejectsInProcess/empty_string_input
+=== RUN   TestEmbeddingsRejectsInProcess/empty_array_input
+=== NAME  TestEmbeddingsRateDimensionsInProcess/tenant_tpm
+    embeddings_test.go:841: VECTOR_REJECT request_id=FHBhobJGzX3vwprMj4MloA status=429 code=tenant_tpm_exceeded dispatch_delta=0
+    embeddings_test.go:843: VECTOR_TPM_EQUALITY scope=tenant reserve=120 used_before=7 limit=127 admitted_at_equality=true output_bound_excluded=true real_http=false
+=== NAME  TestEmbeddingsWindowRecoveryInProcess/tenant
+    embeddings_test.go:886: VECTOR_REJECT request_id=lU52uLB1MUiToiXtMbUbtw status=429 code=tenant_rpm_exceeded dispatch_delta=0
+=== RUN   TestEmbeddingsRateDimensionsInProcess/key_tpm
+=== RUN   TestEmbeddingsRejectsInProcess/non_string_element
+=== NAME  TestEmbeddingsKeyIsolationInProcess
+    embeddings_test.go:1059: VECTOR_KEY_ISOLATION keys=2 pool=2 independent_tenant=1 real_http=false
+=== RUN   TestEmbeddingsRejectsInProcess/token_array
+--- PASS: TestEmbeddingsContractInProcess (3.77s)
+=== NAME  TestEmbeddingsWindowRecoveryInProcess/tenant
+    embeddings_test.go:901: VECTOR_WINDOW_RECOVERY scope=tenant recovered_rpm=1 carried_calls=3 carried_fee=21 real_http=false
+--- PASS: TestEmbeddingsKeyIsolationInProcess (3.77s)
+=== RUN   TestEmbeddingsRejectsInProcess/null_input
+=== RUN   TestEmbeddingsWindowRecoveryInProcess/key
+=== RUN   TestEmbeddingsRejectsInProcess/number_input
+=== RUN   TestEmbeddingsRejectsInProcess/object_input
+=== RUN   TestEmbeddingsRejectsInProcess/dimensions_zero
+=== RUN   TestEmbeddingsRejectsInProcess/encoding_base64
+=== RUN   TestEmbeddingsRejectsInProcess/user_number
+=== RUN   TestEmbeddingsRejectsInProcess/chat_only_field
+=== RUN   TestEmbeddingsRejectsInProcess/stream_field
+--- PASS: TestEmbeddingsRejectsInProcess (3.82s)
+    --- PASS: TestEmbeddingsRejectsInProcess/bad_json (0.01s)
+    --- PASS: TestEmbeddingsRejectsInProcess/missing_model (0.01s)
+    --- PASS: TestEmbeddingsRejectsInProcess/missing_input (0.01s)
+    --- PASS: TestEmbeddingsRejectsInProcess/empty_string_input (0.01s)
+    --- PASS: TestEmbeddingsRejectsInProcess/empty_array_input (0.01s)
+    --- PASS: TestEmbeddingsRejectsInProcess/non_string_element (0.00s)
+    --- PASS: TestEmbeddingsRejectsInProcess/token_array (0.17s)
+    --- PASS: TestEmbeddingsRejectsInProcess/null_input (0.00s)
+    --- PASS: TestEmbeddingsRejectsInProcess/number_input (0.01s)
+    --- PASS: TestEmbeddingsRejectsInProcess/object_input (0.00s)
+    --- PASS: TestEmbeddingsRejectsInProcess/dimensions_zero (0.01s)
+    --- PASS: TestEmbeddingsRejectsInProcess/encoding_base64 (0.00s)
+    --- PASS: TestEmbeddingsRejectsInProcess/user_number (0.00s)
+    --- PASS: TestEmbeddingsRejectsInProcess/chat_only_field (0.00s)
+    --- PASS: TestEmbeddingsRejectsInProcess/stream_field (0.00s)
+=== NAME  TestEmbeddingsWindowRecoveryInProcess/key
+    embeddings_test.go:886: VECTOR_REJECT request_id=MaM2I9DPlZ_Ou2Y0izApmw status=429 code=key_rpm_exceeded dispatch_delta=0
+=== NAME  TestEmbeddingsRateDimensionsInProcess/key_tpm
+    embeddings_test.go:841: VECTOR_REJECT request_id=d25b7RUWG6Gq77DYktmBTQ status=429 code=key_tpm_exceeded dispatch_delta=0
+    embeddings_test.go:843: VECTOR_TPM_EQUALITY scope=key reserve=120 used_before=7 limit=127 admitted_at_equality=true output_bound_excluded=true real_http=false
+=== NAME  TestEmbeddingsWindowRecoveryInProcess/key
+    embeddings_test.go:901: VECTOR_WINDOW_RECOVERY scope=key recovered_rpm=1 carried_calls=3 carried_fee=21 real_http=false
+=== RUN   TestEmbeddingsRateDimensionsInProcess/key_rpm
+--- PASS: TestEmbeddingsWindowRecoveryInProcess (6.69s)
+    --- PASS: TestEmbeddingsWindowRecoveryInProcess/tenant (3.77s)
+    --- PASS: TestEmbeddingsWindowRecoveryInProcess/key (2.91s)
+=== NAME  TestEmbeddingsRateDimensionsInProcess/key_rpm
+    embeddings_test.go:841: VECTOR_REJECT request_id=6kN5rjqXNw3qJmS9BPJkLQ status=429 code=key_rpm_exceeded dispatch_delta=0
+=== RUN   TestEmbeddingsRateDimensionsInProcess/tenant_calls
+    embeddings_test.go:841: VECTOR_REJECT request_id=gC6cvg7M7El-iVfo2lAerA status=429 code=tenant_calls_exceeded dispatch_delta=0
+=== RUN   TestEmbeddingsRateDimensionsInProcess/key_calls
+    embeddings_test.go:841: VECTOR_REJECT request_id=jHxv4oJK-sN1NQH9sofW2A status=429 code=key_calls_exceeded dispatch_delta=0
+--- PASS: TestEmbeddingsRateDimensionsInProcess (14.90s)
+    --- PASS: TestEmbeddingsRateDimensionsInProcess/tenant_tpm (3.60s)
+    --- PASS: TestEmbeddingsRateDimensionsInProcess/key_tpm (3.09s)
+    --- PASS: TestEmbeddingsRateDimensionsInProcess/key_rpm (2.78s)
+    --- PASS: TestEmbeddingsRateDimensionsInProcess/tenant_calls (2.71s)
+    --- PASS: TestEmbeddingsRateDimensionsInProcess/key_calls (2.72s)
+PASS
+ok  	model-relay/internal/relay	32.896s

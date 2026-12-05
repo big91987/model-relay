@@ -93,6 +93,9 @@ func assertNoWait(test *testing.T, payload []byte, header http.Header) {
 	if _, exists := envelope.Error["retry_after_seconds"]; exists {
 		test.Fatalf("unexpected error.retry_after_seconds: %s", payload)
 	}
+	if _, exists := envelope.Error["param"]; exists {
+		test.Fatalf("unexpected error.param on a non-field rejection: %s", payload)
+	}
 }
 
 // rejectWaitAssert checks a rejection response against the recovery contract:

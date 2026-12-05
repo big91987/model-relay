@@ -9,6 +9,8 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -813,6 +815,7 @@ type meteringReceipt struct {
 	status  int
 	id      string
 	payload []byte
+	header  http.Header
 	err     error
 }
 
@@ -845,7 +848,7 @@ func meteringContend(fixture *governedFixture, path string, body any, secret str
 	}
 	defer response.Body.Close()
 	payload, readErr := io.ReadAll(response.Body)
-	return meteringReceipt{status: response.StatusCode, id: response.Header.Get("X-Request-ID"), payload: payload, err: readErr}
+	return meteringReceipt{status: response.StatusCode, id: response.Header.Get("X-Request-ID"), payload: payload, header: response.Header.Clone(), err: readErr}
 }
 
 func meteringFinish(test *testing.T, finished <-chan meteringReceipt, status int) meteringReceipt {
@@ -886,7 +889,7 @@ func meteringContextChat(ctx context.Context, fixture *governedFixture, body map
 	if fixture.server.Config.Authority == "127.0.0.1:5544" {
 		writer := httptest.NewRecorder()
 		fixture.server.ServeHTTP(writer, request)
-		return meteringReceipt{status: writer.Code, id: writer.Header().Get("X-Request-ID")}
+		return meteringReceipt{status: writer.Code, id: writer.Header().Get("X-Request-ID"), header: writer.Header().Clone()}
 	}
 	response, err := http.DefaultClient.Do(request)
 	if err != nil {
@@ -894,7 +897,7 @@ func meteringContextChat(ctx context.Context, fixture *governedFixture, body map
 	}
 	defer response.Body.Close()
 	_, _ = io.Copy(io.Discard, response.Body)
-	return meteringReceipt{status: response.StatusCode, id: response.Header.Get("X-Request-ID")}
+	return meteringReceipt{status: response.StatusCode, id: response.Header.Get("X-Request-ID"), header: response.Header.Clone()}
 }
 
 func meteringAwaitDetail(test *testing.T, fixture *governedFixture, id, state string, pending float64) map[string]any {
@@ -957,6 +960,7 @@ func meteringBudgetInFlight(test *testing.T, actual bool) {
 		if rejected.status != 429 || rejected.id == "" || fixture.hits.Load() != beforeHits {
 			test.Fatal("budget competitor dispatched or wrong status", rejected.status)
 		}
+		assertNoWait(test, rejected.payload, rejected.header)
 		rejectEvidence(test, fixture.governedFixture, rejected.id, "key_budget_exceeded")
 		releaseResources(fixture.governedFixture)
 		winner := meteringFinish(test, finished, 200)
@@ -1013,6 +1017,7 @@ func meteringBudgetInFlight(test *testing.T, actual bool) {
 		if rejected.status != 429 || rejected.id == "" || fixture.hits.Load() != beforeHits {
 			test.Fatal("tenant budget competitor dispatched or wrong status", rejected.status)
 		}
+		assertNoWait(test, rejected.payload, rejected.header)
 		rejectEvidence(test, fixture.governedFixture, rejected.id, "tenant_budget_exceeded")
 		releaseResources(fixture.governedFixture)
 		meteringFinish(test, finished, 200)
@@ -1072,6 +1077,7 @@ func meteringBudgetChatCompetition(test *testing.T, actual bool) {
 					test.Fatal("distinct budget rejection IDs")
 				}
 				rejected[receipt.id] = true
+				assertNoWait(test, receipt.payload, receipt.header)
 				rejectEvidence(test, fixture.governedFixture, receipt.id, "key_budget_exceeded")
 			}
 			if usage := resourceUsage(test, fixture.governedFixture, key); usage != (ResourceUsage{Calls: 1, RPM: 1, TPM: 200, Concurrency: 1, Reserved: 200}) {
@@ -1158,6 +1164,7 @@ func meteringBudgetKeyIsolation(test *testing.T, actual bool) {
 	if denied.status != 429 || denied.id == "" {
 		test.Fatal("bounded key second call", denied.status)
 	}
+	assertNoWait(test, denied.payload, denied.header)
 	rejectEvidence(test, fixture.governedFixture, denied.id, "key_budget_exceeded")
 	go func() {
 		finished <- meteringContend(fixture.governedFixture, "/v1/chat/completions", meteringBody(false), sibling)
@@ -1259,6 +1266,7 @@ func meteringBudgetTerminal(test *testing.T, actual bool) {
 		if rejected := meteringContend(fixture.governedFixture, "/v1/chat/completions", meteringBody(false), fixture.key); rejected.status != 429 || fixture.hits.Load() != beforeHits {
 			test.Fatal("canceled hold must reject competitor", rejected.status)
 		} else {
+			assertNoWait(test, rejected.payload, rejected.header)
 			rejectEvidence(test, fixture.governedFixture, rejected.id, "key_budget_exceeded")
 		}
 		reconciliation := map[string]any{"input_tokens": 3, "output_tokens": 4, "reason": "controlled receipt", "evidence": "controlled test only, not supplier evidence", "expected_revision": 1}
@@ -1324,6 +1332,7 @@ func meteringBudgetTerminal(test *testing.T, actual bool) {
 			if rejected := meteringContend(fixture.governedFixture, "/v1/chat/completions", meteringBody(false), fixture.key); rejected.status != 429 || fixture.hits.Load() != beforeHits {
 				test.Fatal("stream terminal hold must reject competitor", rejected.status)
 			} else {
+				assertNoWait(test, rejected.payload, rejected.header)
 				rejectEvidence(test, fixture.governedFixture, rejected.id, "key_budget_exceeded")
 			}
 			reconciliation := map[string]any{"input_tokens": 3, "output_tokens": 4, "reason": "controlled receipt", "evidence": "controlled test only, not supplier evidence", "expected_revision": 1}
@@ -1432,4 +1441,531 @@ func meteringBudgetFailover(test *testing.T, actual bool) {
 		test.Fatal("failover re-admission did not dispatch", fixture.hits.Load(), beforeHits)
 	}
 	test.Logf("METERING_BUDGET_FAILOVER attempts=2 first_unknown_hold=200 second_fee=7 reconciled_fee=14 remaining=400 real_http=%t", actual)
+}
+
+// feeBudgetScope is the single rule that decides which hard fee budget can be
+// exhausted by unresolved unknown fees. The table fixes the tenant-first
+// precedence, the key-only fallback, the soft-budget and TPM exclusions and the
+// nil-budget exclusion without touching the database.
+func TestPendingBudgetScope(test *testing.T) {
+	cases := []struct {
+		name   string
+		tenant ResourceLimits
+		key    ResourceLimits
+		want   string
+	}{
+		{"tenant_hard_wins_over_key_hard", ResourceLimits{Hard: true, Budget: ptrInt64(1000)}, ResourceLimits{Hard: true, Budget: ptrInt64(2000)}, "tenant"},
+		{"key_hard_only", ResourceLimits{Hard: true}, ResourceLimits{Hard: true, Budget: ptrInt64(2000)}, "key"},
+		{"tenant_soft_budget_is_not_a_hard_commitment", ResourceLimits{Hard: false, Budget: ptrInt64(1000)}, ResourceLimits{Hard: true}, ""},
+		{"key_soft_budget_is_not_a_hard_commitment", ResourceLimits{Hard: true}, ResourceLimits{Hard: false, Budget: ptrInt64(2000)}, ""},
+		{"tpm_only_never_owns_the_pending_block", ResourceLimits{Hard: true, TPM: ptrInt64(100)}, ResourceLimits{Hard: true, TPM: ptrInt64(100)}, ""},
+		{"hard_without_budget_is_not_a_fee_commitment", ResourceLimits{Hard: true}, ResourceLimits{Hard: true}, ""},
+		{"tenant_nil_budget_falls_back_to_key", ResourceLimits{Hard: true}, ResourceLimits{Hard: true, Budget: ptrInt64(2000)}, "key"},
+	}
+	for _, item := range cases {
+		test.Run(item.name, func(test *testing.T) {
+			if got := feeBudgetScope(item.tenant, item.key); got != item.want {
+				test.Fatalf("feeBudgetScope(%+v,%+v)=%q want=%q", item.tenant, item.key, got, item.want)
+			}
+		})
+	}
+}
+
+func TestMeteringPendingScopeInProcess(test *testing.T) {
+	test.Parallel()
+	meteringPendingScope(test, false)
+}
+func TestMeteringPendingScopeActualHTTP(test *testing.T) {
+	if skipWithoutListener(test) {
+		return
+	}
+	test.Parallel()
+	meteringPendingScope(test, true)
+}
+
+// pendingScopeFixture builds the #186 reproduction with the formal product
+// entry points only: the tenant has no hard fee budget, the "unbounded" alias
+// has a published price but no model_bounds row, and the controlled upstream
+// answers 200 without a usage object. The successful call therefore settles
+// with pending=1 and a price snapshot of max_input=0/max_output=0, which is
+// exactly the unresolved unknown fee the baseline treated as tenant-wide.
+type pendingScopeFixture struct {
+	*meteringFixture
+	aKey, aID string
+	bKey, bID string
+	pendingID string
+}
+
+func pendingChatBody(alias string) map[string]any {
+	return map[string]any{"model": alias, "messages": []map[string]string{{"role": "user", "content": "controlled pending scope input"}}}
+}
+
+func meteringErrorCode(payload []byte) string {
+	var envelope struct {
+		Error struct {
+			Code string `json:"code"`
+		} `json:"error"`
+	}
+	if json.Unmarshal(payload, &envelope) != nil {
+		return ""
+	}
+	return envelope.Error.Code
+}
+
+func pendingScopeInstallation(test *testing.T, actual bool) *pendingScopeFixture {
+	test.Helper()
+	fixture := &pendingScopeFixture{meteringFixture: meteringInstallation(test, actual)}
+	tenant := "tenants/" + fixture.tenant
+	// No tenant hard fee budget, no tenant TPM: the baseline pending block is
+	// then driven only by the requesting key's own hard budget.
+	if status, _ := fixture.admin.call("PUT", tenant+"/limits", ResourceLimits{Revision: 1, Hard: true}, ""); status != 200 {
+		test.Fatal("clear tenant limits", status)
+	}
+	if status, _ := fixture.admin.call("POST", "models", map[string]any{"alias": "unbounded", "enabled": true, "candidates": []map[string]any{{"upstream_id": 3, "remote_model": "controlled", "enabled": true, "priority": 1, "weight": 1}}}, ""); status != 201 {
+		test.Fatal("unbounded alias", status)
+	}
+	if status, _ := fixture.admin.call("PUT", "models/unbounded/tenant-grants", map[string]any{"tenants": []string{fixture.tenant}}, ""); status != 200 {
+		test.Fatal("unbounded tenant grant", status)
+	}
+	if status, _ := fixture.admin.call("POST", "models/unbounded/prices", map[string]any{"prices": []map[string]any{{"upstream_id": 3, "cost_input_rate": 1000000, "cost_output_rate": 1000000, "tenant_input_rate": 1000000, "tenant_output_rate": 1000000}}}, "pending-unbounded-prices"); status != 201 {
+		test.Fatal("unbounded price", status)
+	}
+	status, issued := fixture.admin.call("POST", tenant+"/keys", KeyInput{Name: "pending A", Application: "controlled tests", Enabled: true, Models: []string{"unbounded"}}, "pending-key-a")
+	if status != 201 {
+		test.Fatal("pending key A", status)
+	}
+	fixture.aKey, fixture.aID = issued["key"].(string), issued["id"].(string)
+	status, issued = fixture.admin.call("POST", tenant+"/keys", KeyInput{Name: "pending B", Application: "controlled tests", Enabled: true, Models: []string{"governed", "unbounded"}}, "pending-key-b")
+	if status != 201 {
+		test.Fatal("pending key B", status)
+	}
+	fixture.bKey, fixture.bID = issued["key"].(string), issued["id"].(string)
+	// B owns an independent hard budget with ample balance.
+	if status, _ := fixture.admin.call("PUT", tenant+"/keys/"+fixture.bID+"/limits", ResourceLimits{Revision: 1, Hard: true, Budget: ptrInt64(207), TPM: ptrInt64(10000)}, ""); status != 200 {
+		test.Fatal("key B budget", status)
+	}
+	// A's unknown call: 200 without usage while admission had no trusted bound,
+	// so the snapshot has max_input=0/max_output=0 and the fee stays pending.
+	fixture.mode.Store(1)
+	receipt := meteringContend(fixture.governedFixture, "/v1/chat/completions", pendingChatBody("unbounded"), fixture.aKey)
+	fixture.mode.Store(0)
+	if receipt.err != nil || receipt.status != 200 || receipt.id == "" {
+		test.Fatalf("unknown-fee admission status=%d request_id=%q err=%v body=%s", receipt.status, receipt.id, receipt.err, strings.TrimSpace(string(receipt.payload)))
+	}
+	fixture.pendingID = receipt.id
+	detail := requestDetail(test, fixture.governedFixture, fixture.pendingID)
+	if detail["pending"] != float64(1) || detail["fee_reserved"] != "0" || len(detail["attempts"].([]any)) != 1 || len(detail["charge_entries"].([]any)) != 1 {
+		test.Fatal("unknown fee was not preserved as pending", detail["pending"], detail["fee_reserved"], len(detail["attempts"].([]any)), len(detail["charge_entries"].([]any)))
+	}
+	if entry := detail["charge_entries"].([]any)[0].(map[string]any); entry["fee"] != "0" {
+		test.Fatal("unknown fee must not be booked as known zero", entry["fee"])
+	}
+	if snapshot := detail["price_snapshots"].([]any)[0].(map[string]any); snapshot["max_input"] != float64(0) || snapshot["max_output"] != float64(0) {
+		test.Fatal("unknown fee snapshot must lack a trusted bound", snapshot)
+	}
+	if got := resourceUsage(test, fixture.governedFixture, tenant+"/keys/"+fixture.aID); got != (ResourceUsage{Calls: 1, RPM: 1, Pending: 1}) {
+		test.Fatal("pending key usage", got)
+	}
+	test.Logf("PENDING_SCOPE_FIXTURE request_id=%s key_a=%s key_b=%s pending=1 max_input=0 max_output=0 real_http=%t", fixture.pendingID, fixture.aID, fixture.bID, actual)
+	return fixture
+}
+
+// pendingReject issues one admission through the gateway with an explicit key
+// secret and checks the scope-qualified 503, zero dispatch, the same-id
+// rejected record and unchanged tenant usage.
+func pendingReject(test *testing.T, fixture *governedFixture, body map[string]any, secret, wantCode, wantKeyID string) meteringReceipt {
+	test.Helper()
+	tenant, _ := meteringPaths(fixture)
+	beforeTenant := resourceUsage(test, fixture, tenant)
+	beforeHits := fixture.hits.Load()
+	receipt := meteringContend(fixture, "/v1/chat/completions", body, secret)
+	code := meteringErrorCode(receipt.payload)
+	if receipt.status != 503 || receipt.id == "" || code != wantCode {
+		test.Fatalf("pending rejection status=%d code=%q request_id=%q want_code=%s body=%s", receipt.status, code, receipt.id, wantCode, strings.TrimSpace(string(receipt.payload)))
+	}
+	if delta := fixture.hits.Load() - beforeHits; delta != 0 {
+		test.Fatalf("pending rejection dispatched upstream delta=%d", delta)
+	}
+	detail := requestDetail(test, fixture, receipt.id)
+	if detail["error_code"] != wantCode || detail["state"] != "rejected" || len(detail["attempts"].([]any)) != 0 || detail["key_id"] != wantKeyID {
+		test.Fatal("pending rejection evidence", detail["error_code"], detail["state"], len(detail["attempts"].([]any)), detail["key_id"])
+	}
+	if got := resourceUsage(test, fixture, tenant); got != beforeTenant {
+		test.Fatal("pending rejection mutated tenant usage", got, beforeTenant)
+	}
+	assertNoWait(test, receipt.payload, receipt.header)
+	test.Logf("PENDING_REJECT request_id=%s key_id=%s status=503 code=%s dispatch_delta=0", receipt.id, wantKeyID, wantCode)
+	return receipt
+}
+
+func meteringPendingScope(test *testing.T, actual bool) {
+	test.Run("key_isolation", func(test *testing.T) {
+		fixture := pendingScopeInstallation(test, actual)
+		beforeHits := fixture.hits.Load()
+		receipt := meteringContend(fixture.governedFixture, "/v1/chat/completions", meteringBody(false), fixture.bKey)
+		if receipt.err != nil || receipt.status != 200 || receipt.id == "" {
+			test.Fatalf("key B admission status=%d request_id=%q code=%q err=%v (want 200, baseline returns 503 unbounded_usage_pending)", receipt.status, receipt.id, meteringErrorCode(receipt.payload), receipt.err)
+		}
+		if delta := fixture.hits.Load() - beforeHits; delta != 1 {
+			test.Fatalf("key B dispatch delta=%d want=1", delta)
+		}
+		if got := resourceUsage(test, fixture.governedFixture, "tenants/"+fixture.tenant+"/keys/"+fixture.bID); got != (ResourceUsage{Calls: 1, RPM: 1, TPM: 7, Fee: 7}) {
+			test.Fatal("key B known settlement", got)
+		}
+		if got := resourceUsage(test, fixture.governedFixture, "tenants/"+fixture.tenant+"/keys/"+fixture.aID); got != (ResourceUsage{Calls: 1, RPM: 1, Pending: 1}) {
+			test.Fatal("key A pending changed by B success", got)
+		}
+		if got := resourceUsage(test, fixture.governedFixture, "tenants/"+fixture.tenant); got != (ResourceUsage{Calls: 2, RPM: 2, TPM: 7, Fee: 7, Pending: 1}) {
+			test.Fatal("tenant usage after isolated success", got)
+		}
+		detail := requestDetail(test, fixture.governedFixture, fixture.pendingID)
+		if detail["pending"] != float64(1) || detail["fee_reserved"] != "0" {
+			test.Fatal("key A unknown fee was mutated", detail["pending"], detail["fee_reserved"])
+		}
+		test.Logf("PENDING_SCOPE key_isolation key_b_status=200 key_b_dispatch=1 key_a_pending=1 key_a_unchanged=true real_http=%t", actual)
+	})
+	test.Run("key_self_block", func(test *testing.T) {
+		fixture := pendingScopeInstallation(test, actual)
+		keyA := "tenants/" + fixture.tenant + "/keys/" + fixture.aID
+		if status, _ := fixture.admin.call("PUT", keyA+"/limits", ResourceLimits{Revision: 1, Hard: true, Budget: ptrInt64(207), TPM: ptrInt64(10000)}, ""); status != 200 {
+			test.Fatal("key A budget", status)
+		}
+		pendingReject(test, fixture.governedFixture, pendingChatBody("unbounded"), fixture.aKey, "key_unbounded_usage_pending", fixture.aID)
+		receipt := meteringContend(fixture.governedFixture, "/v1/chat/completions", meteringBody(false), fixture.bKey)
+		if receipt.status != 200 {
+			test.Fatal("key B must stay usable while A is self-blocked", receipt.status, meteringErrorCode(receipt.payload))
+		}
+		if got := resourceUsage(test, fixture.governedFixture, keyA); got != (ResourceUsage{Calls: 1, RPM: 1, Pending: 1}) {
+			test.Fatal("key A usage after self block", got)
+		}
+		test.Logf("PENDING_SCOPE key_self_block code=key_unbounded_usage_pending dispatch_delta=0 key_b_status=200 real_http=%t", actual)
+	})
+	test.Run("tenant_shared_and_reconcile", func(test *testing.T) {
+		fixture := pendingScopeInstallation(test, actual)
+		tenant := "tenants/" + fixture.tenant
+		if status, _ := fixture.admin.call("PUT", tenant+"/limits", ResourceLimits{Revision: 2, Hard: true, Budget: ptrInt64(1000000), TPM: ptrInt64(10000)}, ""); status != 200 {
+			test.Fatal("tenant shared budget", status)
+		}
+		pendingReject(test, fixture.governedFixture, meteringBody(false), fixture.bKey, "tenant_unbounded_usage_pending", fixture.bID)
+		// The tenant-scoped block must not leak into another tenant's hard
+		// budget: that tenant owns no unknown fee.
+		status, other := fixture.admin.call("POST", "tenants", map[string]any{"name": "independent pending tenant"}, "pending-other-tenant")
+		if status != 201 {
+			test.Fatal("independent pending tenant", status)
+		}
+		otherID := other["id"].(string)
+		if status, _ := fixture.admin.call("PUT", "models/governed/tenant-grants", map[string]any{"tenants": []string{fixture.tenant, otherID}}, ""); status != 200 {
+			test.Fatal("independent pending grant", status)
+		}
+		status, otherKey := fixture.admin.call("POST", "tenants/"+otherID+"/keys", KeyInput{Name: "independent pending key", Application: "controlled tests", Enabled: true, Models: []string{"governed"}}, "pending-other-key")
+		if status != 201 {
+			test.Fatal("independent pending key", status)
+		}
+		if status, _ := fixture.admin.call("PUT", "tenants/"+otherID+"/limits", ResourceLimits{Hard: true, Budget: ptrInt64(1000000), TPM: ptrInt64(10000)}, ""); status != 200 {
+			test.Fatal("independent pending budget", status)
+		}
+		otherHits := fixture.hits.Load()
+		otherReceipt := meteringContend(fixture.governedFixture, "/v1/chat/completions", meteringBody(false), otherKey["key"].(string))
+		if otherReceipt.status != 200 || fixture.hits.Load()-otherHits != 1 {
+			test.Fatal("tenant-level pending block leaked into another tenant", otherReceipt.status, meteringErrorCode(otherReceipt.payload))
+		}
+		reconciliation := map[string]any{"input_tokens": 3, "output_tokens": 4, "reason": "controlled receipt", "evidence": "controlled test only, not supplier evidence", "expected_revision": 1}
+		path := "workspace/requests/" + fixture.pendingID + "/reconciliations/1"
+		for range 2 {
+			if status, _ := fixture.admin.call("POST", path, reconciliation, "pending-scope-reconcile"); status != 200 {
+				test.Fatal("pending reconciliation/replay", status)
+			}
+		}
+		detail := requestDetail(test, fixture.governedFixture, fixture.pendingID)
+		if detail["pending"] != float64(0) || detail["fee_reserved"] != "0" {
+			test.Fatal("reconciliation did not release the unknown fee", detail["pending"], detail["fee_reserved"])
+		}
+		if len(detail["charge_entries"].([]any)) != 2 {
+			test.Fatal("reconciliation ledger append count", len(detail["charge_entries"].([]any)))
+		}
+		if got := resourceUsage(test, fixture.governedFixture, tenant+"/keys/"+fixture.aID); got != (ResourceUsage{Calls: 1, RPM: 1, TPM: 7, Fee: 7}) {
+			test.Fatal("reconciled key A usage", got)
+		}
+		// A stale revision must conflict without touching the ledger.
+		stale := map[string]any{"input_tokens": 9, "output_tokens": 9, "reason": "controlled stale", "evidence": "controlled test only, not supplier evidence", "expected_revision": 1}
+		if status, _ := fixture.admin.call("POST", path, stale, "pending-scope-stale"); status != 409 {
+			test.Fatal("stale reconciliation revision", status)
+		}
+		if got := resourceUsage(test, fixture.governedFixture, tenant+"/keys/"+fixture.aID); got != (ResourceUsage{Calls: 1, RPM: 1, TPM: 7, Fee: 7}) {
+			test.Fatal("stale reconciliation changed the ledger", got)
+		}
+		receipt := meteringContend(fixture.governedFixture, "/v1/chat/completions", meteringBody(false), fixture.bKey)
+		if receipt.status != 200 {
+			test.Fatal("key B not re-admitted after reconciliation", receipt.status, meteringErrorCode(receipt.payload))
+		}
+		test.Logf("PENDING_SCOPE tenant_shared_and_reconcile code=tenant_unbounded_usage_pending dispatch_delta=0 overseas_tenant_status=200 reconciled_fee=7 replay_no_double_fee=true stale_conflict=true key_b_recovered=true real_http=%t", actual)
+	})
+	test.Run("soft_budget_no_block", func(test *testing.T) {
+		fixture := pendingScopeInstallation(test, actual)
+		tenant := "tenants/" + fixture.tenant
+		if status, _ := fixture.admin.call("PUT", tenant+"/keys/"+fixture.bID+"/limits", ResourceLimits{Revision: 2, Hard: true}, ""); status != 200 {
+			test.Fatal("clear key B hard budget", status)
+		}
+		if status, _ := fixture.admin.call("PUT", tenant+"/limits", ResourceLimits{Revision: 2, Hard: false, Budget: ptrInt64(1000000)}, ""); status != 200 {
+			test.Fatal("soft tenant budget", status)
+		}
+		for _, item := range []struct {
+			name   string
+			body   map[string]any
+			secret string
+		}{{"key_a", pendingChatBody("unbounded"), fixture.aKey}, {"key_b_governed", meteringBody(false), fixture.bKey}, {"key_b_unbounded", pendingChatBody("unbounded"), fixture.bKey}} {
+			receipt := meteringContend(fixture.governedFixture, "/v1/chat/completions", item.body, item.secret)
+			if receipt.status != 200 {
+				test.Fatalf("soft budget must not block %s status=%d code=%q", item.name, receipt.status, meteringErrorCode(receipt.payload))
+			}
+		}
+		status, report := fixture.admin.call("GET", tenant+"/limits", nil, "")
+		limits, _ := report["limits"].(map[string]any)
+		if status != 200 || limits["hard"] != false {
+			test.Fatal("soft budget read model", status, limits["hard"])
+		}
+		if got := resourceUsage(test, fixture.governedFixture, tenant+"/keys/"+fixture.aID); got.Pending != 1 {
+			test.Fatal("soft budget must preserve the unknown fee", got)
+		}
+		test.Logf("PENDING_SCOPE soft_budget_no_block hard=false key_a_status=200 key_b_status=200 pending_preserved=true real_http=%t", actual)
+	})
+	test.Run("tpm_only_no_pending_block", func(test *testing.T) {
+		fixture := pendingScopeInstallation(test, actual)
+		tenant := "tenants/" + fixture.tenant
+		if status, _ := fixture.admin.call("PUT", tenant+"/keys/"+fixture.bID+"/limits", ResourceLimits{Revision: 2, Hard: true}, ""); status != 200 {
+			test.Fatal("clear key B hard budget", status)
+		}
+		if status, _ := fixture.admin.call("PUT", tenant+"/limits", ResourceLimits{Revision: 2, Hard: true, TPM: ptrInt64(10000)}, ""); status != 200 {
+			test.Fatal("tenant TPM only", status)
+		}
+		receipt := meteringContend(fixture.governedFixture, "/v1/chat/completions", meteringBody(false), fixture.bKey)
+		if receipt.status != 200 {
+			test.Fatalf("TPM-only must not upgrade a sibling unknown fee to a block: status=%d code=%q", receipt.status, meteringErrorCode(receipt.payload))
+		}
+		pendingReject(test, fixture.governedFixture, pendingChatBody("unbounded"), fixture.bKey, "trusted_bound_required", fixture.bID)
+		if got := resourceUsage(test, fixture.governedFixture, tenant+"/keys/"+fixture.aID); got.Pending != 1 {
+			test.Fatal("TPM-only must preserve the unknown fee", got)
+		}
+		test.Logf("PENDING_SCOPE tpm_only_no_pending_block key_b_status=200 unbounded_code=trusted_bound_required pending_block_removed=true real_http=%t", actual)
+	})
+}
+
+func TestMeteringHistoricalPendingScopeInProcess(test *testing.T) {
+	test.Parallel()
+	meteringHistoricalPendingScope(test, false)
+}
+func TestMeteringHistoricalPendingScopeActualHTTP(test *testing.T) {
+	if skipWithoutListener(test) {
+		return
+	}
+	test.Parallel()
+	meteringHistoricalPendingScope(test, true)
+}
+
+// meteringHistoricalPendingScope builds the historical unknown fee through the
+// only formal entry that creates legacy_pending: a schema 2 installation, one
+// completed call through the old HTTP gateway, then the explicit console
+// upgrade (console_storage.go legacyPendingMigration). It never inserts into
+// legacy_pending directly. The baseline attributes that row to the whole
+// tenant; the fix must attribute it to the request key's current ownership and
+// only block when a hard fee budget actually covers it.
+func meteringHistoricalPendingScope(test *testing.T, actual bool) {
+	test.Helper()
+	var hits atomic.Int64
+	upstream := http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		hits.Add(1)
+		writer.Header().Set("Content-Type", "application/json")
+		fmt.Fprint(writer, `{"choices":[{"message":{"role":"assistant","content":"controlled historical"}}],"usage":{"prompt_tokens":1,"completion_tokens":2,"total_tokens":3}}`)
+	})
+	upstreamURL := "https://controlled.example/v1"
+	policy := Policy{Resolver: fixedResolver{[]netip.Addr{netip.MustParseAddr("8.8.8.8")}}}
+	if actual {
+		service := localServer(test, upstream)
+		upstreamURL = service.URL + "/v1"
+		policy = Policy{TestAuthority: strings.TrimPrefix(service.URL, "http://")}
+	}
+	attach := func(server *Server) {
+		if actual {
+			return
+		}
+		server.client.Transport = roundTrip(func(request *http.Request) (*http.Response, error) {
+			writer := httptest.NewRecorder()
+			upstream.ServeHTTP(writer, request)
+			return writer.Result(), nil
+		})
+	}
+	call := func(target *Server, origin, secret string) (int, string, []byte, http.Header) {
+		data := []byte(`{"model":"alpha","messages":[{"role":"user","content":"controlled historical call"}]}`)
+		request, err := http.NewRequest("POST", origin+"/v1/chat/completions", bytes.NewReader(data))
+		if err != nil {
+			test.Fatal("historical gateway request", err)
+		}
+		request.Header.Set("Content-Type", "application/json")
+		request.Header.Set("Authorization", "Bearer "+secret)
+		if target.Config.Authority == "127.0.0.1:5544" {
+			writer := httptest.NewRecorder()
+			target.ServeHTTP(writer, request)
+			response := writer.Result()
+			defer response.Body.Close()
+			payload, _ := io.ReadAll(response.Body)
+			return response.StatusCode, response.Header.Get("X-Request-ID"), payload, response.Header.Clone()
+		}
+		response, err := http.DefaultClient.Do(request)
+		if err != nil {
+			test.Fatal("historical gateway HTTP", err)
+		}
+		defer response.Body.Close()
+		payload, _ := io.ReadAll(response.Body)
+		return response.StatusCode, response.Header.Get("X-Request-ID"), payload, response.Header.Clone()
+	}
+
+	store, password, directory, keyFile := installation(test)
+	oldServer := New(store, Config{Authority: "127.0.0.1:5544", Policy: policy})
+	attach(oldServer)
+	client := consoleClient{test: test, server: oldServer}
+	if status, _ := client.call("POST", "login", map[string]any{"password": password}, ""); status != 200 {
+		test.Fatal("schema2 login", status)
+	}
+	if status, _ := client.call("POST", "upstreams", map[string]any{"name": "historical source", "url": upstreamURL, "token": "controlled-only", "enabled": true, "source_kind": "self_hosted"}, ""); status != 201 {
+		test.Fatal("schema2 upstream", status)
+	}
+	if status, _ := client.call("POST", "models", map[string]any{"alias": "alpha", "enabled": true, "candidates": []map[string]any{{"upstream_id": 1, "remote_model": "old", "enabled": true, "priority": 0, "weight": 1}}}, ""); status != 201 {
+		test.Fatal("schema2 model", status)
+	}
+	status, issued := client.call("POST", "keys", map[string]any{"name": "historical app"}, "")
+	if status != 201 {
+		test.Fatal("schema2 key", status)
+	}
+	secret := issued["key"].(string)
+	metadata, _ := issued["metadata"].(map[string]any)
+	legacyKeyID, _ := metadata["id"].(string)
+	if legacyKeyID == "" {
+		test.Fatal("schema2 key metadata", issued)
+	}
+	status, legacyID, payload, header := call(oldServer, "http://127.0.0.1:5544", secret)
+	if status != 200 || legacyID == "" {
+		test.Fatalf("schema2 historical call status=%d id=%q body=%s", status, legacyID, strings.TrimSpace(string(payload)))
+	}
+	if store.Close() != nil {
+		test.Fatal("schema2 close")
+	}
+	archive := filepath.Join(test.TempDir(), "historical-upgrade.tar")
+	if result, err := UpgradeConsole(directory, keyFile, archive); err != nil || result.Schema != currentSchema || result.FromSchema != 2 {
+		test.Fatal("historical console upgrade", result, err)
+	}
+	migrated, err := Open(directory, keyFile)
+	if err != nil {
+		test.Fatal("migrated open", err)
+	}
+	test.Cleanup(func() { migrated.Close() })
+	server := New(migrated, Config{Authority: "127.0.0.1:5544", Policy: policy})
+	attach(server)
+	origin := "http://127.0.0.1:5544"
+	if actual {
+		origin = localServer(test, server).URL
+	}
+	admin := consoleClient{test: test, server: server}
+	if status, _ := admin.call("POST", "login", map[string]any{"password": password}, ""); status != 200 {
+		test.Fatal("migrated login", status)
+	}
+	usageOf := func(path string) ResourceUsage {
+		status, report := admin.call("GET", path+"/limits", nil, "")
+		var usage ResourceUsage
+		encoded, _ := json.Marshal(report["usage"])
+		if status != 200 || json.Unmarshal(encoded, &usage) != nil {
+			test.Fatalf("historical usage %s status=%d", path, status)
+		}
+		return usage
+	}
+	detailOf := func(id string) map[string]any {
+		status, detail := admin.call("GET", "workspace/requests/"+id, nil, "")
+		if status != 200 {
+			test.Fatalf("historical request detail %s status=%d", id, status)
+		}
+		return detail
+	}
+	status, overview := admin.call("GET", "workspace/overview", nil, "")
+	if status != 200 || overview["legacy_pending_requests"] != float64(1) {
+		test.Fatal("migrated overview must expose the historical unknown fee", status, overview["legacy_pending_requests"])
+	}
+	if status, _ := admin.call("PUT", "models/alpha/bounds", map[string]any{"upstream_id": 1, "max_input": 100, "max_output": 100, "evidence": "controlled protocol cap only; not supplier billing proof"}, ""); status != 200 {
+		test.Fatal("historical bounds", status)
+	}
+	if status, _ := admin.call("POST", "models/alpha/prices", map[string]any{"prices": []map[string]any{{"upstream_id": 1, "cost_input_rate": 1000000, "cost_output_rate": 2000000, "tenant_input_rate": 1000000, "tenant_output_rate": 1000000}}}, "historical-alpha-prices"); status != 201 {
+		test.Fatal("historical price", status)
+	}
+	tenant := "tenants/legacy"
+	status, issued = admin.call("POST", tenant+"/keys", KeyInput{Name: "historical B", Application: "controlled tests", Enabled: true, Models: []string{"alpha"}}, "historical-key-b")
+	if status != 201 {
+		test.Fatal("historical key B", status)
+	}
+	bKey, bID := issued["key"].(string), issued["id"].(string)
+	if status, _ := admin.call("PUT", tenant+"/keys/"+bID+"/limits", ResourceLimits{Revision: 1, Hard: true, Budget: ptrInt64(207), TPM: ptrInt64(10000)}, ""); status != 200 {
+		test.Fatal("historical key B budget", status)
+	}
+	// B has its own hard budget and the historical unknown fee belongs to A.
+	beforeHits := hits.Load()
+	status, id, payload, header := call(server, origin, bKey)
+	if status != 200 || id == "" || hits.Load()-beforeHits != 1 {
+		test.Fatalf("historical key B status=%d code=%q dispatch_delta=%d (want 200; baseline returns 503 historical_usage_pending)", status, meteringErrorCode(payload), hits.Load()-beforeHits)
+	}
+	if got := usageOf(tenant + "/keys/" + legacyKeyID); got.Calls != 1 || got.Pending != 0 {
+		test.Fatal("historical key A ownership", got)
+	}
+	// The responsible key is blocked when it owns a hard budget.
+	if status, _ := admin.call("PUT", tenant+"/keys/"+legacyKeyID+"/limits", ResourceLimits{Revision: 1, Hard: true, Budget: ptrInt64(207), TPM: ptrInt64(10000)}, ""); status != 200 {
+		test.Fatal("historical key A budget", status)
+	}
+	beforeHits = hits.Load()
+	status, rejectedID, payload, header := call(server, origin, secret)
+	if status != 503 || meteringErrorCode(payload) != "key_historical_usage_pending" || rejectedID == "" || hits.Load() != beforeHits {
+		test.Fatalf("historical key A status=%d code=%q dispatch_delta=%d", status, meteringErrorCode(payload), hits.Load()-beforeHits)
+	}
+	assertNoWait(test, payload, header)
+	if detail := detailOf(rejectedID); detail["error_code"] != "key_historical_usage_pending" || detail["state"] != "rejected" || len(detail["attempts"].([]any)) != 0 || detail["key_id"] != legacyKeyID {
+		test.Fatal("historical key rejection evidence", detail["error_code"], detail["state"], detail["key_id"])
+	}
+	// A shared tenant hard budget blocks every key again.
+	if status, _ := admin.call("PUT", tenant+"/limits", ResourceLimits{Revision: 1, Hard: true, Budget: ptrInt64(1000000), TPM: ptrInt64(10000)}, ""); status != 200 {
+		test.Fatal("historical tenant budget", status)
+	}
+	beforeHits = hits.Load()
+	status, rejectedID, payload, header = call(server, origin, bKey)
+	if status != 503 || meteringErrorCode(payload) != "tenant_historical_usage_pending" || rejectedID == "" || hits.Load() != beforeHits {
+		test.Fatalf("historical tenant status=%d code=%q dispatch_delta=%d", status, meteringErrorCode(payload), hits.Load()-beforeHits)
+	}
+	assertNoWait(test, payload, header)
+	if detail := detailOf(rejectedID); detail["error_code"] != "tenant_historical_usage_pending" || detail["state"] != "rejected" || len(detail["attempts"].([]any)) != 0 {
+		test.Fatal("historical tenant rejection evidence", detail["error_code"], detail["state"])
+	}
+	// Formal reconciliation, then an idempotent replay and a stale revision.
+	evidence := map[string]any{"expected_revision": 0, "reason": "controlled historical receipt", "evidence": "controlled test only, not supplier evidence", "attempts": []map[string]any{{"ordinal": 1, "upstream_id": 1, "historical_price_reference": "controlled-original-contract", "input_tokens": 1, "output_tokens": 2, "cost_input_rate": 1000000, "cost_output_rate": 2000000, "tenant_input_rate": 3000000, "tenant_output_rate": 4000000}}}
+	reconcilePath := "workspace/requests/" + legacyID + "/legacy-reconciliations"
+	for range 2 {
+		if status, _ := admin.call("POST", reconcilePath, evidence, "historical-reconcile"); status != 200 {
+			test.Fatal("historical reconciliation/replay", status)
+		}
+	}
+	detail := detailOf(legacyID)
+	if detail["pending"] != float64(0) || detail["legacy_pending"] != float64(0) {
+		test.Fatal("historical reconciliation did not resolve the unknown fee", detail["pending"], detail["legacy_pending"])
+	}
+	if entry := detail["charge_entries"].([]any)[0].(map[string]any); entry["fee"] != "11" {
+		test.Fatal("historical reconciliation booked the fee once", entry["fee"])
+	}
+	if status, _ := admin.call("POST", reconcilePath, evidence, "historical-reconcile-stale"); status != 409 {
+		test.Fatal("historical stale revision", status)
+	}
+	if status, replay := admin.call("GET", "workspace/overview", nil, ""); status != 200 || replay["legacy_pending_requests"] != float64(0) {
+		test.Fatal("historical overview retained the resolved liability", status, replay["legacy_pending_requests"])
+	}
+	if got := usageOf(tenant + "/keys/" + legacyKeyID); got.Fee != 11 || got.Pending != 0 {
+		test.Fatal("historical reconciled key usage", got)
+	}
+	beforeHits = hits.Load()
+	status, id, payload, header = call(server, origin, bKey)
+	if status != 200 || id == "" || hits.Load()-beforeHits != 1 {
+		test.Fatalf("historical key B after reconciliation status=%d code=%q", status, meteringErrorCode(payload))
+	}
+	test.Logf("PENDING_SCOPE historical key_isolation=true key_self_block=key_historical_usage_pending tenant_shared=tenant_historical_usage_pending reconciled_fee=11 replay_no_double_fee=true stale_conflict=true key_b_recovered=true real_http=%t", actual)
 }

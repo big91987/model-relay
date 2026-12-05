@@ -1,0 +1,41 @@
+package relay
+
+// QA supplemental check for issue #186, run only from this QA round and not
+// part of the submitted candidate. Restore as
+// internal/relay/qa_pending_scope_visibility_test.go to rerun:
+//
+//	TMPDIR=$PWD/test-results/qa-0ee37e3a-exec10/tmp \
+//	GOCACHE=$PWD/test-results/qa-0ee37e3a-exec10/gocache \
+//	go test ./internal/relay -run TestQAPendingScopeVisibility -count=1 -v
+//
+// It fills the evidence gap for AC-1.3/AC-3.2: the unresolved unknown fee of
+// Key A must stay visible as pending (never a confirmed zero) in the operator
+// ledger export, and both the key and tenant limit read models must expose it.
+
+import "testing"
+
+func TestQAPendingScopeVisibility(t *testing.T) {
+	fixture := pendingScopeInstallation(t, false)
+	tenant := "tenants/" + fixture.tenant
+	keyA := tenant + "/keys/" + fixture.aID
+
+	status, _, body := exportCSV(t, fixture.governedFixture, &fixture.admin, "tenant="+fixture.tenant+"&request_id="+fixture.pendingID)
+	if status != 200 {
+		t.Fatalf("pending request export status=%d", status)
+	}
+	if got := exportCell(t, body, fixture.pendingID, "fee_status"); got != "pending" {
+		t.Fatalf("pending request fee_status=%q want pending", got)
+	}
+	if got := exportCell(t, body, fixture.pendingID, "pending"); got != "1" {
+		t.Fatalf("pending request pending counter=%q want 1", got)
+	}
+	keyUsage := resourceUsage(t, fixture.governedFixture, keyA)
+	if keyUsage.Calls != 1 || keyUsage.Pending != 1 || keyUsage.Fee != 0 || keyUsage.Reserved != 0 {
+		t.Fatalf("key A limit view=%+v want calls=1 pending=1 fee=0 reserved=0", keyUsage)
+	}
+	tenantUsage := resourceUsage(t, fixture.governedFixture, tenant)
+	if tenantUsage.Calls != 1 || tenantUsage.Pending != 1 || tenantUsage.Fee != 0 {
+		t.Fatalf("tenant limit view=%+v want calls=1 pending=1 fee=0", tenantUsage)
+	}
+	t.Logf("QA_PENDING_VISIBILITY fee_status=pending pending=1 key_pending=1 tenant_pending=1 real_http=false")
+}

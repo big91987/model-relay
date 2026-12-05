@@ -200,8 +200,11 @@ func requestLedgerVisible(transaction *sql.Tx, visibility reportVisibility, requ
 
 // requestLedgerExportColumns is the ordered projection this capability
 // publishes. The adapter serializes exactly these columns, so a projection
-// change cannot silently diverge from the read model.
-var requestLedgerExportColumns = []string{"id", "time", "tenant_id", "key_id", "alias", "state", "error_code", "duration_ms", "prompt_tokens", "completion_tokens", "total_tokens", "confirmed_input_tokens", "confirmed_output_tokens", "period", "pending", "fee_reserved", "cost_micro_usd", "fee_micro_usd", "legacy_pending", "usage_unit", "usage_characters", "confirmed_characters", "voice_id", "voice_name", "audio_state", "retained_until", "fee_status"}
+// change cannot silently diverge from the read model. operation_type is
+// inserted next to the other shared request projection fields and fee_status
+// stays the final column, so consumers parsing by name and consumers relying on
+// the last column keep working.
+var requestLedgerExportColumns = []string{"id", "time", "tenant_id", "key_id", "alias", "state", "error_code", "duration_ms", "prompt_tokens", "completion_tokens", "total_tokens", "confirmed_input_tokens", "confirmed_output_tokens", "period", "pending", "fee_reserved", "cost_micro_usd", "fee_micro_usd", "legacy_pending", "usage_unit", "usage_characters", "confirmed_characters", "voice_id", "voice_name", "audio_state", "retained_until", "operation_type", "fee_status"}
 
 // requestLedgerExportResult is the capability's result contract: the matching
 // total and the capped rows from the same transaction snapshot.

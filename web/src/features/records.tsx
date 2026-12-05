@@ -67,6 +67,7 @@ function RecordsTable({ report }: { report: any }) {
         col('Request ID', 'id'),
         col('公共模型', 'alias'),
         col('状态', 'state'),
+        col('操作类型', 'operation_type'),
         col('Token总量', 'total_tokens', (value, row) => (row.usage_unit === 'characters' ? '不适用' : value ?? '未知')),
         { label: '已确认计费Token（输入 / 输出）', render: row => (row.usage_unit === 'characters' ? '不适用' : `${row.confirmed_input_tokens} / ${row.confirmed_output_tokens}`) },
         col('字符用量（已确认）', 'usage_characters', (value, row) => (row.usage_unit === 'characters' ? `${value ?? '未知'} / ${row.confirmed_characters ?? 0}` : '不适用')),
