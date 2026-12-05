@@ -1,0 +1,38 @@
+# Fixed-entry receipt excerpt (tests node, execution 6). Source:
+# test-results/verification/20261205T081829Z-421408178 (exit 0, source_unchanged=true).
+# Redacted excerpt: selected lines only; no credentials or runtime material.
+
+CHANGE_SELECTION {"status":"ok","groups":[{"id":"core","reason":"always selected: toolchain integrity","commands":[["make","format-check"],["make","vet"],["make","build"]],"budget_ms":300000},{"id":"node-react-components","reason":"rule react-shared via web/src/shared/error-codes.ts","commands":[["make","console-test"]],"needs_node_deps":true,"budget_ms":600000},{"id":"browser-console-quick","reason":"rule relay-go-shared via internal/relay/routed_proxy.go (+2 more trigger paths)","commands":[["go","run","./tests/browser","-quick"]],"needs_node_deps":true,"budget_ms":720000},{"id":"go-relay","reason":"rule relay-go-shared via internal/relay/routed_proxy.go (+2 more trigger paths)","commands":[["go","test","-race","-count=1","-v","-timeout=0","./internal/relay","-parallel=4"]],"uncapped":true,"budget_ms":0}],"outside_rules":[],"test_group_count":3}
+BROWSER_CONSOLE_SETUP width=1280 schema=12 sqlite=custom serve=in-process-production-handler policy=controlled-loopback video_poll=1s
+BROWSER_CONSOLE width=1280 result=passed provider=controlled_http_not_supplier
+BROWSER_CONSOLE_SETUP width=1440 schema=12 sqlite=custom serve=in-process-production-handler policy=controlled-loopback video_poll=1s
+BROWSER_CONSOLE width=1440 result=passed provider=controlled_http_not_supplier
+BROWSER_CONSOLE_SETUP width=390 schema=12 sqlite=custom serve=in-process-production-handler policy=controlled-loopback video_poll=1s
+BROWSER_CONSOLE width=390 result=passed provider=controlled_http_not_supplier
+COMMAND_START stage=go-relay: go test -race -count=1 -v -timeout=0 ./internal/relay -parallel=4 started_utc=2026-12-05T08:26:28.854535Z budget_ms=0 uncapped=true
+=== RUN   TestStreamCooldownRealHTTPRetryContract
+--- PASS: TestStreamCooldownRealHTTPRetryContract (3.20s)
+=== RUN   TestStreamCooldownWindowAndPassiveRecovery
+--- PASS: TestStreamCooldownWindowAndPassiveRecovery (3.07s)
+=== RUN   TestStreamCooldownHealthySecondaryCandidateIsNotRejected
+--- PASS: TestStreamCooldownHealthySecondaryCandidateIsNotRejected (2.97s)
+=== RUN   TestStreamCooldownProtocolErrorDoesNotCool
+--- PASS: TestStreamCooldownProtocolErrorDoesNotCool (3.07s)
+=== RUN   TestStreamCooldownClientCancelDoesNotCool
+--- PASS: TestStreamCooldownClientCancelDoesNotCool (2.86s)
+=== RUN   TestStreamCooldownPermanentUnavailabilityHasNoRetryAfter
+--- PASS: TestStreamCooldownPermanentUnavailabilityHasNoRetryAfter (2.74s)
+=== RUN   TestStreamCooldownNormalStreamHasNoRetryAfter
+--- PASS: TestStreamCooldownNormalStreamHasNoRetryAfter (2.70s)
+ok  	model-relay/internal/relay	1411.446s
+COMMAND_END stage=go-relay: go test -race -count=1 -v -timeout=0 ./internal/relay -parallel=4 exit=0 cancelled=false execute_ms=1475663 group_check_ms=0
+REAL_SEEDANCE status=not_run reason=private_config_absent group=real-seedance-private
+REAL_SPEECH_ASYNC status=not_run reason=private_config_absent group=real-speech-async-private
+REAL_SPEECH_CLONE status=not_run reason=private_config_absent group=real-speech-clone-private
+REAL_SPEECH_DESIGN status=not_run reason=private_config_absent group=real-speech-design-private
+REAL_SPEECH status=not_run reason=private_config_absent group=real-speech-private
+REAL_SPEECH_STREAM status=not_run reason=private_config_absent group=real-speech-stream-private
+GATE_END exit=0 cancelled=false failed_commands=0 finished_utc=2026-12-05T08:51:04.611639Z
+CLEAN_END gate_exit=0 source_unchanged=true NODE_PATH=unset
+
+# log_sha256=623fe2fa8d24be3529e0565bc8264c9f35889565d3d83f48b8fd049c662c7c0d log_bytes=1128495

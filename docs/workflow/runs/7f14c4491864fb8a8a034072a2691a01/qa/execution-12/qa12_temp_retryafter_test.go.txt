@@ -1,0 +1,75 @@
+package relay
+
+// Temporary independent-QA check for Issue #190 (Run 7f14c449...). It does not
+// modify product code and is deleted after the run; the archived copy is
+// qa/execution-08/qa08_temp_retryafter_test.go.txt.
+
+import (
+	"encoding/json"
+	"io"
+	"net/http"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+)
+
+func TestQA08CoolingRetryAfterCountsDownAndEnvelopeIdentity(t *testing.T) {
+	value := newConsoleFixture(t)
+	multiConfiguration(t, value, 1, nil)
+	value.server.Config.Cooldown = 10 * time.Second
+	var clock atomic.Int64
+	base := time.Now()
+	clock.Store(base.UnixNano())
+	value.server.latencyClock = func() time.Time { return time.Unix(0, clock.Load()) }
+	var calls atomic.Int64
+	value.server.client.Transport = roundTrip(func(request *http.Request) (*http.Response, error) {
+		if calls.Add(1) == 1 {
+			return sseResponse(&interruptReader{data: []byte(terminalChunk)}), nil
+		}
+		return sseResponse(io.NopCloser(strings.NewReader(coolingRecoveredFrame + "data: [DONE]\n\n"))), nil
+	})
+
+	first := value.call(value.key, terminalRequest)
+	firstID := first.Header().Get("X-Request-ID")
+	if record := terminalDetails(t, value, firstID); record.State != "stream_interrupted" {
+		t.Fatalf("first terminal: %s/%s", record.State, record.Code)
+	}
+
+	type envelope struct {
+		Error struct {
+			Code string `json:"code"`
+		} `json:"error"`
+		RequestID string `json:"request_id"`
+	}
+	assertReject := func(at time.Duration, wantRetry string) string {
+		t.Helper()
+		clock.Store(base.Add(at).UnixNano())
+		response := value.call(value.key, terminalRequest)
+		body := response.Body.Bytes()
+		if response.Code != 503 || response.Header().Get("Retry-After") != wantRetry {
+			t.Fatalf("at +%s: status=%d retry=%q body=%s", at, response.Code, response.Header().Get("Retry-After"), body)
+		}
+		var decoded envelope
+		if err := json.Unmarshal(body, &decoded); err != nil {
+			t.Fatalf("envelope: %v (%s)", err, body)
+		}
+		header := response.Header().Get("X-Request-ID")
+		if decoded.Error.Code != "upstream_cooling" || decoded.RequestID == "" || decoded.RequestID != header || header == firstID {
+			t.Fatalf("at +%s: code=%q body_id=%q header=%q first=%q", at, decoded.Error.Code, decoded.RequestID, header, firstID)
+		}
+		return header
+	}
+
+	assertReject(4*time.Second, "6")
+	assertReject(7*time.Second, "3")
+
+	clock.Store(base.Add(10 * time.Second).UnixNano())
+	recovered := value.call(value.key, terminalRequest)
+	if recovered.Code != 200 || recovered.Header().Get("Retry-After") != "" || !strings.Contains(recovered.Body.String(), "recovered") {
+		t.Fatalf("recovery: status=%d retry=%q body=%s", recovered.Code, recovered.Header().Get("Retry-After"), recovered.Body.String())
+	}
+	if calls.Load() != 2 {
+		t.Fatalf("upstream calls: %d", calls.Load())
+	}
+}

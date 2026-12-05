@@ -1,0 +1,13 @@
+# QA sandbox limitation: local TCP binding is disabled (sandbox.network.allowLocalBinding=false).
+# Product code is NOT at fault: the listener cannot be created in this QA session.
+# Same-version host receipt shows both cases PASS; see tests-receipt-excerpt.log.
+
+=== RUN   TestStreamCooldownRealHTTPRetryContract
+    stream_cooldown_regression_test.go:79: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+--- FAIL: TestStreamCooldownRealHTTPRetryContract (2.92s)
+=== RUN   TestStreamCooldownClientCancelDoesNotCool
+    stream_cooldown_regression_test.go:303: real HTTP listener unavailable: listen tcp 127.0.0.1:0: bind: operation not permitted
+--- FAIL: TestStreamCooldownClientCancelDoesNotCool (2.80s)
+FAIL
+FAIL	model-relay/internal/relay	6.364s
+FAIL

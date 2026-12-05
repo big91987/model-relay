@@ -1,0 +1,61 @@
+COMMAND_START stage=change-head started_utc=2026-12-05T08:18:29.854229Z budget_ms=119999
+COMMAND_END stage=change-head exit=0 cancelled=false execute_ms=19 group_check_ms=0
+COMMAND_START stage=change-diff started_utc=2026-12-05T08:18:29.873659Z budget_ms=119999
+COMMAND_END stage=change-diff exit=0 cancelled=false execute_ms=26 group_check_ms=0
+COMMAND_START stage=change-untracked started_utc=2026-12-05T08:18:29.899951Z budget_ms=119999
+COMMAND_END stage=change-untracked exit=0 cancelled=false execute_ms=38 group_check_ms=0
+CHANGE_SELECTION {"status":"ok","groups":[{"id":"core","reason":"always selected: toolchain integrity","commands":[["make","format-check"],["make","vet"],["make","build"]],"budget_ms":300000},{"id":"node-react-components","reason":"rule react-shared via web/src/shared/error-codes.ts","commands":[["make","console-test"]],"needs_node_deps":true,"budget_ms":600000},{"id":"browser-console-quick","reason":"rule relay-go-shared via internal/relay/routed_proxy.go (+2 more trigger paths)","commands":[["go","run","./tests/browser","-quick"]],"needs_node_deps":true,"budget_ms":720000},{"id":"go-relay","reason":"rule relay-go-shared via internal/relay/routed_proxy.go (+2 more trigger paths)","commands":[["go","test","-race","-count=1","-v","-timeout=0","./internal/relay","-parallel=4"]],"uncapped":true,"budget_ms":0}],"outside_rules":[],"test_group_count":3}
+COMMAND_START stage=source-inventory started_utc=2026-12-05T08:18:29.940159Z budget_ms=119999
+COMMAND_END stage=source-inventory exit=0 cancelled=false execute_ms=37 group_check_ms=0
+COMMAND_START stage=git-directory started_utc=2026-12-05T08:18:41.144913Z budget_ms=119999
+COMMAND_END stage=git-directory exit=0 cancelled=false execute_ms=17 group_check_ms=0
+COMMAND_START stage=source-evidence started_utc=2026-12-05T08:18:41.163013Z budget_ms=119999
+COMMAND_END stage=source-evidence exit=0 cancelled=false execute_ms=4270 group_check_ms=0
+COMMAND_START stage=source-evidence started_utc=2026-12-05T08:18:45.433469Z budget_ms=119999
+COMMAND_END stage=source-evidence exit=0 cancelled=false execute_ms=823 group_check_ms=0
+COMMAND_START stage=prerequisite-go started_utc=2026-12-05T08:18:46.258825Z budget_ms=119999
+COMMAND_END stage=prerequisite-go exit=0 cancelled=false execute_ms=8 group_check_ms=0
+COMMAND_START stage=prerequisite-node started_utc=2026-12-05T08:18:46.267365Z budget_ms=119999
+COMMAND_END stage=prerequisite-node exit=0 cancelled=false execute_ms=52 group_check_ms=0
+COMMAND_START stage=prerequisite-npm started_utc=2026-12-05T08:18:46.320007Z budget_ms=119999
+COMMAND_END stage=prerequisite-npm exit=0 cancelled=false execute_ms=153 group_check_ms=0
+COMMAND_START stage=verification-deps started_utc=2026-12-05T08:18:46.473455Z budget_ms=599999
+COMMAND_END stage=verification-deps exit=0 cancelled=false execute_ms=5252 group_check_ms=0
+COMMAND_START stage=core: make format-check started_utc=2026-12-05T08:18:51.726607Z budget_ms=299999
+COMMAND_END stage=core: make format-check exit=0 cancelled=false execute_ms=144 group_check_ms=0
+COMMAND_START stage=core: make vet started_utc=2026-12-05T08:18:51.871578Z budget_ms=299999
+COMMAND_END stage=core: make vet exit=0 cancelled=false execute_ms=38220 group_check_ms=0
+COMMAND_START stage=core: make build started_utc=2026-12-05T08:19:30.092691Z budget_ms=299999
+COMMAND_END stage=core: make build exit=0 cancelled=false execute_ms=25969 group_check_ms=0
+COMMAND_START stage=node-react-components: make console-test started_utc=2026-12-05T08:19:56.063272Z budget_ms=599999
+error code coverage: 134 codes
+COMMAND_END stage=node-react-components: make console-test exit=0 cancelled=false execute_ms=13436 group_check_ms=0
+COMMAND_START stage=browser-console-quick: go run ./tests/browser -quick started_utc=2026-12-05T08:20:09.4998Z budget_ms=719999
+BROWSER_CONSOLE width=1280 result=passed provider=controlled_http_not_supplier
+BROWSER_CONSOLE width=1440 result=passed provider=controlled_http_not_supplier
+BROWSER_CONSOLE width=390 result=passed provider=controlled_http_not_supplier
+COMMAND_END stage=browser-console-quick: go run ./tests/browser -quick exit=0 cancelled=false execute_ms=379351 group_check_ms=0
+COMMAND_START stage=go-relay: go test -race -count=1 -v -timeout=0 ./internal/relay -parallel=4 started_utc=2026-12-05T08:26:28.854535Z budget_ms=0 uncapped=true
+=== RUN   TestStreamCooldownRealHTTPRetryContract
+--- PASS: TestStreamCooldownRealHTTPRetryContract (3.20s)
+=== RUN   TestStreamCooldownWindowAndPassiveRecovery
+--- PASS: TestStreamCooldownWindowAndPassiveRecovery (3.07s)
+=== RUN   TestStreamCooldownHealthySecondaryCandidateIsNotRejected
+--- PASS: TestStreamCooldownHealthySecondaryCandidateIsNotRejected (2.97s)
+=== RUN   TestStreamCooldownProtocolErrorDoesNotCool
+--- PASS: TestStreamCooldownProtocolErrorDoesNotCool (3.07s)
+=== RUN   TestStreamCooldownClientCancelDoesNotCool
+--- PASS: TestStreamCooldownClientCancelDoesNotCool (2.86s)
+=== RUN   TestStreamCooldownPermanentUnavailabilityHasNoRetryAfter
+--- PASS: TestStreamCooldownPermanentUnavailabilityHasNoRetryAfter (2.74s)
+=== RUN   TestStreamCooldownNormalStreamHasNoRetryAfter
+--- PASS: TestStreamCooldownNormalStreamHasNoRetryAfter (2.70s)
+ok  	model-relay/internal/relay	1411.446s
+COMMAND_END stage=go-relay: go test -race -count=1 -v -timeout=0 ./internal/relay -parallel=4 exit=0 cancelled=false execute_ms=1475663 group_check_ms=0
+GATE_END exit=0 cancelled=false failed_commands=0 finished_utc=2026-12-05T08:51:04.611639Z
+COMMAND_START stage=source-evidence started_utc=2026-12-05T08:51:04.611707Z budget_ms=119999
+COMMAND_END stage=source-evidence exit=0 cancelled=false execute_ms=638 group_check_ms=0
+COMMAND_START stage=source-evidence started_utc=2026-12-05T08:51:05.250518Z budget_ms=119999
+COMMAND_END stage=source-evidence exit=0 cancelled=false execute_ms=609 group_check_ms=0
+COMMAND_START stage=dependency-probe started_utc=2026-12-05T08:51:05.860525Z budget_ms=119999
+COMMAND_END stage=dependency-probe exit=0 cancelled=false execute_ms=724 group_check_ms=0

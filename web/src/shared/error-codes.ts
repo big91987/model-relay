@@ -96,6 +96,7 @@ export const errorCodes: Record<string, string> = {
   "storage_unavailable": "存储暂时不可用，请稍后重试",
   "export_requires_narrower_filter": "数据过多，请缩小筛选范围后再导出",
   "upstream_unavailable": "上游服务不可用",
+  "upstream_cooling": "上游服务暂时冷却，请按 Retry-After 稍后重试",
   "model_forbidden": "当前 Key 未获授权使用该模型",
   "model_not_embeddings": "该模型不支持文本向量（embeddings）调用",
   "model_not_chat": "该模型不支持对话（chat）调用",
