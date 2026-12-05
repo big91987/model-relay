@@ -1,0 +1,71 @@
+{
+  "mode": "incremental",
+  "base_snapshot": "5d97cd699ce86829189c71e9c83bc99e9058fcaa9c797129fd8c906032431d85",
+  "candidate_snapshot": "452fb02230e58990b695f2c5d155b964bc46aad8a266bf8404410eab6d3d4fb7",
+  "changed_paths": [
+    "internal/relay/routed_proxy.go",
+    "internal/relay/routing.go",
+    "web/src/shared/error-codes.ts"
+  ],
+  "model_called": true,
+  "static_regressions": 0,
+  "findings": [],
+  "model_scope_sha256": "56e1070d988b19c8486ec383bb6cef2b9d2a9a841c066201faf94dbd492db113",
+  "model_batch_count": 1,
+  "model_batches": [
+    {
+      "paths": [
+        "internal/relay/routed_proxy.go",
+        "internal/relay/routing.go",
+        "web/src/shared/error-codes.ts"
+      ],
+      "status": "complete",
+      "response": {
+        "reviewed_paths": [
+          "internal/relay/routed_proxy.go",
+          "internal/relay/routing.go",
+          "web/src/shared/error-codes.ts"
+        ],
+        "blockers": [],
+        "findings": [],
+        "reviewer": {
+          "model": "deepseek-flash",
+          "usage": {
+            "prompt_tokens": 5518,
+            "completion_tokens": 46,
+            "total_tokens": 5564,
+            "prompt_tokens_details": {
+              "cached_tokens": 256
+            },
+            "prompt_cache_hit_tokens": 256,
+            "prompt_cache_miss_tokens": 5262
+          },
+          "duration_seconds": 0.467
+        }
+      }
+    }
+  ],
+  "model_response": {
+    "reviewed_paths": [
+      "internal/relay/routed_proxy.go",
+      "internal/relay/routing.go",
+      "web/src/shared/error-codes.ts"
+    ],
+    "blockers": [],
+    "findings": [],
+    "reviewer": {
+      "model": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 5518,
+        "completion_tokens": 46,
+        "total_tokens": 5564,
+        "prompt_tokens_details": {
+          "cached_tokens": 256
+        },
+        "prompt_cache_hit_tokens": 256,
+        "prompt_cache_miss_tokens": 5262
+      },
+      "duration_seconds": 0.467
+    }
+  }
+}

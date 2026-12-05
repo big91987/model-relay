@@ -1,0 +1,12 @@
+=== RUN   TestStreamCooldownWindowAndPassiveRecovery
+--- PASS: TestStreamCooldownWindowAndPassiveRecovery (3.39s)
+=== RUN   TestStreamCooldownHealthySecondaryCandidateIsNotRejected
+--- PASS: TestStreamCooldownHealthySecondaryCandidateIsNotRejected (3.35s)
+=== RUN   TestStreamCooldownProtocolErrorDoesNotCool
+--- PASS: TestStreamCooldownProtocolErrorDoesNotCool (3.18s)
+=== RUN   TestStreamCooldownPermanentUnavailabilityHasNoRetryAfter
+--- PASS: TestStreamCooldownPermanentUnavailabilityHasNoRetryAfter (3.23s)
+=== RUN   TestStreamCooldownNormalStreamHasNoRetryAfter
+--- PASS: TestStreamCooldownNormalStreamHasNoRetryAfter (2.98s)
+PASS
+ok  	model-relay/internal/relay	18.177s

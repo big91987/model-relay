@@ -115,7 +115,7 @@ bin/model-relay serve --data-dir ../relay-restored --key-file ../relay.key --lis
 
 接入已有私网推理端点时，仅运营者在明确授权后为`serve`配置`--private-upstream-authorities host:port,host:port`精确白名单；未列明仍拒绝。该列表可允许私网HTTP/HTTPS，但不允许loopback、metadata/link-local及混合DNS越界，不自动扩大网络权限。产品默认不设置白名单，受控loopback只存在于测试Policy。
 
-生成请求最大 1 MiB、管理 JSON 64 KiB、普通响应 8 MiB、SSE 事件 256 KiB/全流 32 MiB；响应头 30 秒、整个请求 300 秒、提交前每次尝试 60 秒、有效 SSE 事件空闲 60 秒；逐次下游写 10 秒。全局登录 10 次/分钟，最多两个并行口令验证。同请求最多尝试 3 个不同上游，不重复同一上游；优先级大数先用，同级平滑加权轮转。只有 HTTP 408/429/500/502/503/504、暂时网络或 TLS/传输失败可在响应提交前切换；暂时失败冷却 30 秒后被动恢复。协议/授权/存储失败、整体超时、取消或已向客户端提交响应均停止切换。SSE 只有记录落盘后才发送 `[DONE]`；`event: error` 或缺少 `[DONE]` 均为不完整，不以 finish_reason 代替结束。取消不能保证供应商撤销费用，多次尝试可能产生重复消耗；未知用量保留未知并展示已知部分。
+生成请求最大 1 MiB、管理 JSON 64 KiB、普通响应 8 MiB、SSE 事件 256 KiB/全流 32 MiB；响应头 30 秒、整个请求 300 秒、提交前每次尝试 60 秒、有效 SSE 事件空闲 60 秒；逐次下游写 10 秒。全局登录 10 次/分钟，最多两个并行口令验证。同请求最多尝试 3 个不同上游，不重复同一上游；优先级大数先用，同级平滑加权轮转。只有 HTTP 408/429/500/502/503/504、暂时网络或 TLS/传输失败可在响应提交前切换；暂时失败冷却 30 秒后被动恢复。冷却期间若不存在其他可路由候选（单候选或全部候选冷却），新的生成请求在触达上游前返回 `503`、`error.code=upstream_cooling` 与 `Retry-After`；`Retry-After` 为整数秒，取最早恢复候选的剩余冷却时间向上取整且至少为 1。冷却到期后候选被动恢复，无需人工清除。已开始的流不回放、不自动重试，客户端重试必须是一条新的请求。协议/授权/存储失败、整体超时、取消或已向客户端提交响应均停止切换。SSE 只有记录落盘后才发送 `[DONE]`；`event: error` 或缺少 `[DONE]` 均为不完整，不以 finish_reason 代替结束。取消不能保证供应商撤销费用，多次尝试可能产生重复消耗；未知用量保留未知并展示已知部分。
 
 上游与候选由控制台或同一管理 API 持久维护：`/admin/api/upstreams` 支持分页、创建、按 ID 编辑；编辑需 `expected_revision`。模型写入整个 `candidates` 集合（上游 ID、远端名、启用、0–100 优先级、1–100 权重），更新也需 `expected_revision`。旧单上游管理入口返回 410，无配置双写。连接核验显式调用 `POST /admin/api/upstreams/{id}/check`，携带 `expected_execution_revision`；仅查询上游模型列表，不生成，不保证供应商不收取查询费用，也不证明生成健康。
 
@@ -128,7 +128,7 @@ bin/model-relay serve --data-dir ../relay-restored --key-file ../relay.key --lis
 | 该 API Key 的在途请求已达上限 | `key_concurrency_exceeded` |
 | 该租户全部 Key 合计在途请求已达上限 | `tenant_concurrency_exceeded` |
 
-拒绝响应与生成入口其他错误一致：`X-Request-ID` 响应头与响应体 `request_id` 指向同一条 `rejected` 记录；`usage.concurrency` 不因拒绝递增，上游尝试数为 0，也不计入 RPM、TPM 或费用。名额只在请求结束（成功、失败、超时、取消或连接中断）后归还；流式请求在整个流结束前持续占用。网关不排队、不自动重试，也不返回 `Retry-After`，客户端应自行退避后重试。管理台“调用测试”会显示中文原因、机器错误码与该 Request ID。
+拒绝响应与生成入口其他错误一致：`X-Request-ID` 响应头与响应体 `request_id` 指向同一条 `rejected` 记录；`usage.concurrency` 不因拒绝递增，上游尝试数为 0，也不计入 RPM、TPM 或费用。名额只在请求结束（成功、失败、超时、取消或连接中断）后归还；流式请求在整个流结束前持续占用。并发限额拒绝不排队、不自动重试，也不返回 `Retry-After`（名额释放时间不可承诺），客户端应自行退避后重试。该“不返回 `Retry-After`”仅适用于并发限额；上游冷却拒绝按上一节返回 `Retry-After`。管理台“调用测试”会显示中文原因、机器错误码与该 Request ID。
 
 ### 向量 / Embeddings
 
