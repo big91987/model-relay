@@ -1,0 +1,24 @@
+console build up to date (12d9669b8990)
+go run ./tests/errorcodes
+note: dictionary entries without a static source literal (dynamic or historical): already_imported, delete_in_progress, downstream_write_failed, historical_usage_pending, idempotency_conflict, invalid_credentials, invalid_speech_parameter, key_budget_exceeded, key_calls_exceeded, key_concurrency_exceeded, key_rpm_exceeded, key_tpm_exceeded, logical_call_already_exists, login_failed, model_not_chat, model_not_embeddings, model_not_speech, price_not_ready, process_interrupted, provider_audio_invalid, provider_stream_incomplete, provider_stream_invalid, rejected, seed_admin_required, speech_async_disabled, speech_async_input_mode_unsupported, speech_async_submit_unknown, speech_async_task_not_found, speech_audio_expired, speech_audio_too_large, speech_audio_unavailable, speech_clone_abandon_unavailable, speech_clone_abandoned, speech_clone_candidate_required, speech_clone_check_unavailable, speech_clone_conflict, speech_clone_consent_required, speech_clone_creation_unknown, speech_clone_demo_text_required, speech_clone_demo_text_too_long, speech_clone_demo_unavailable, speech_clone_disabled, speech_clone_display_name_invalid, speech_clone_interrupted, speech_clone_provider_unknown, speech_clone_sample_corrupt, speech_clone_sample_format_invalid, speech_clone_sample_required, speech_clone_sample_too_large, speech_clone_sample_too_long, speech_clone_sample_too_short, speech_design_candidate_required, speech_design_check_unavailable, speech_design_conflict, speech_design_creation_unknown, speech_design_delete_unknown, speech_design_deleted, speech_design_demo_unavailable, speech_design_disabled, speech_design_display_name_invalid, speech_design_interrupted, speech_design_not_selected, speech_design_preview_required, speech_design_preview_too_long, speech_design_prompt_required, speech_design_prompt_too_long, speech_design_provider_unknown, speech_design_trial_invalid, speech_design_trial_too_large, speech_price_required, stream_not_opened, stream_unavailable, tenant_budget_exceeded, tenant_calls_exceeded, tenant_concurrency_exceeded, tenant_inactive, tenant_rpm_exceeded, tenant_tpm_exceeded, timeout, trusted_bound_required, unbounded_usage_pending, unsupported_bounded_request, upstream_failed, upstream_http_error, upstream_rate_limited, upstream_redirect, upstream_rejected, voice_mode_unsupported, voice_model_mismatch, voice_unavailable, voice_upstream_unavailable
+error code coverage: 133 codes
+./node_modules/.bin/tsc --noEmit -p web/tsconfig.json
+./node_modules/.bin/vitest run --config web/vite.config.ts
+
+ RUN  v5.1.2 <workspace>/web
+
+Not implemented: Window's confirm() method
+Not implemented: HTMLMediaElement's play() method
+Not implemented: HTMLMediaElement's play() method
+Not implemented: navigation to another Document
+Not implemented: HTMLMediaElement's play() method
+
+ Test Files  28 passed (28)
+      Tests  194 passed (194)
+   Start at  14:58:14
+   Duration  3.25s (environment 45%, tests 30%, setup 11%, transform 11%, import 2%, worker 1%)
+
+Environment  jsdom was created 28 times · 10.74s total, 45% of tracked time
+             create it once per worker with pool: 'vmThreads' (keeps per-file isolation) or isolate: false (shares it across files)
+             learn more: https://vitest.dev/guide/improving-performance#test-environments
+

@@ -44,7 +44,7 @@ func TestChangeSelectionFixtures(test *testing.T) {
 		testGroupCount int
 	}{
 		{"react_css_only", []changedFile{{Path: "web/src/styles/app.css", Status: "M"}}, "ok", []string{"core", "browser-console-one-width"}, 1},
-		{"react_feature", []changedFile{{Path: "web/src/features/models.tsx", Status: "M"}}, "ok", []string{"core", "node-react-components", "browser-console-one-width"}, 2},
+		{"react_feature", []changedFile{{Path: "web/src/features/models.tsx", Status: "M"}}, "ok", []string{"core", "node-lint", "node-react-components", "browser-console-one-width"}, 3},
 		{"react_shared", []changedFile{{Path: "web/src/shared/ui.tsx", Status: "M"}}, "ok", []string{"core", "node-react-components", "browser-console-quick"}, 2},
 		{"react_shared_covers_style", []changedFile{
 			{Path: "web/src/styles/app.css", Status: "M"},

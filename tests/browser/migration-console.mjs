@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
 import {chromium} from 'playwright';
-import {verifyMigratedKeys} from './migration-contract.mjs';
+import {declaredSchema, verifyMigratedKeys, verifyStorageSchema} from './migration-contract.mjs';
 
 const origin = process.env.RELAY_LEGACY_URL;
 const password = process.env.RELAY_LEGACY_PASSWORD ?? '';
+const expectedSchema = declaredSchema(process.env.RELAY_EXPECTED_SCHEMA);
+const fromSchema = process.env.RELAY_MIGRATION_FROM ?? 'unknown';
 const browser = await chromium.launch({headless: true});
 let stage = 'health';
 const diagnostic = {health_status: null, schema: null, document_status: null, document_type: null, login_status: null, session_status: null, tenants_status: null, keys_status: null, key_count: null, overview_status: null, key_create_status: null, failure: null};
@@ -21,9 +23,10 @@ try {
       const health = await context.request.get(origin + '/healthz');
       diagnostic.health_status = health.status();
       assert.equal(health.status(), 200);
-      const schema = (await health.json()).storage_schema;
+      const healthBody = await health.json();
+      const schema = healthBody.storage_schema;
       diagnostic.schema = Number.isSafeInteger(schema) ? schema : null;
-      assert.equal(diagnostic.schema, 7);
+      verifyStorageSchema(expectedSchema, healthBody);
       const page = await context.newPage();
       page.on('response', response => {
         const path = new URL(response.url()).pathname;
@@ -62,14 +65,14 @@ try {
       assert.equal(overview.status(), 200);
       assert.ok((await overview.json()).legacy_pending_requests > 0);
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
-      console.log(`PASS migrated schema7 native identity/keys/pending-history viewport=${width}`);
+      console.log(`PASS migrated schema=${fromSchema}->${expectedSchema} native identity/keys/pending-history viewport=${width}`);
     } finally {
       await context.close();
     }
   }
-  // New-object journey after the explicit production upgrade to the current
-  // schema (7). The legacy Key contract above still sees exactly the two
-  // migrated Keys, so this runs once the per-width readback is complete. It
+  // New-object journey after the explicit production upgrade to the schema the
+  // candidate declares. The legacy Key contract above still sees exactly the
+  // two migrated Keys, so this runs once the per-width readback is complete. It
   // replaces the removed schema 2 native-UI check: the product console only
   // exists at the current console schema.
   stage = 'upgrade-new-object';
@@ -111,7 +114,7 @@ try {
       const body = await keys.json();
       assert.equal(body.items.length, 3);
       assert.ok(body.items.some(item => item.name === 'upgrade-new-key'));
-      console.log('PASS migrated schema3 React console created a new Key after upgrade');
+      console.log(`PASS migrated schema=${fromSchema}->${expectedSchema} React console created a new Key after upgrade`);
     } finally {
       await context.close();
     }
