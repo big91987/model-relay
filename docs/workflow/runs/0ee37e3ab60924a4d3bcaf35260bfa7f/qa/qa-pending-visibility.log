@@ -1,0 +1,6 @@
+=== RUN   TestQAPendingScopeVisibility
+    qa_pending_scope_visibility_test.go:18: PENDING_SCOPE_FIXTURE request_id=f-KWZfFoLCv_qXJDPmFHSQ key_a=COsza1EBgAasLzptOSd1tg key_b=wY1wekJV4A0h5Eeu5uJoNg pending=1 max_input=0 max_output=0 real_http=false
+    qa_pending_scope_visibility_test.go:40: QA_PENDING_VISIBILITY fee_status=pending pending=1 key_pending=1 tenant_pending=1 real_http=false
+--- PASS: TestQAPendingScopeVisibility (0.34s)
+PASS
+ok  	model-relay/internal/relay	0.871s

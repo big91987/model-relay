@@ -1696,3 +1696,107 @@ func embeddingsBudgetTimeout(test *testing.T, actual bool) {
 	}
 	test.Logf("VECTOR_BUDGET_TIMEOUT status=504 state=timeout attempts=1 reserved=48 remaining=79 reconciled_remaining=120 real_http=%t", actual)
 }
+
+func TestEmbeddingsPendingScopeInProcess(test *testing.T) { embeddingsPendingScope(test, false) }
+func TestEmbeddingsPendingScopeActualHTTP(test *testing.T) {
+	if skipWithoutListener(test) {
+		return
+	}
+	embeddingsPendingScope(test, true)
+}
+
+// embeddingsPendingScope applies the same unresolved-unknown-fee ownership
+// rule to the /v1/embeddings admission gate (AC-1.4). The unknown fee comes
+// from a controlled HTTP 500 without usage on a single-candidate alias that
+// has a published price but no model_bounds row, so its price snapshot records
+// max_input=0/max_output=0 without any database edit.
+func embeddingsPendingScope(test *testing.T, actual bool) {
+	test.Parallel()
+	mode := atomic.Int64{}
+	value := embeddingsInstallation(test, actual, func(fixture *embeddingsFixture) http.Handler {
+		return vectorUpstream(test, mode.Load, knownUsage)
+	})
+	tenant := "tenants/" + value.tenant
+	if status, _ := value.admin.call("PUT", tenant+"/limits", ResourceLimits{Revision: 1, Hard: true}, ""); status != 200 {
+		test.Fatal("clear tenant limits", status)
+	}
+	if status, _ := value.admin.call("POST", "models", map[string]any{"alias": "vector-unbounded", "kind": "embeddings", "enabled": true, "candidates": []map[string]any{{"upstream_id": 3, "remote_model": "vector-remote", "enabled": true, "priority": 1, "weight": 1}}}, ""); status != 201 {
+		test.Fatal("unbounded embeddings alias", status)
+	}
+	if status, _ := value.admin.call("PUT", "models/vector-unbounded/tenant-grants", map[string]any{"tenants": []string{value.tenant}}, ""); status != 200 {
+		test.Fatal("unbounded embeddings grant", status)
+	}
+	if status, _ := value.admin.call("POST", "models/vector-unbounded/prices", map[string]any{"prices": []map[string]any{{"upstream_id": 3, "cost_input_rate": 1000000, "cost_output_rate": 1000000, "tenant_input_rate": 1000000, "tenant_output_rate": 1000000}}}, "pending-vector-prices"); status != 201 {
+		test.Fatal("unbounded embeddings price", status)
+	}
+	status, issued := value.admin.call("POST", tenant+"/keys", KeyInput{Name: "embedding pending A", Application: "controlled tests", Enabled: true, Models: []string{"vector-unbounded"}}, "pending-vector-a")
+	if status != 201 {
+		test.Fatal("embedding pending key A", status)
+	}
+	aKey, aID := issued["key"].(string), issued["id"].(string)
+	status, issued = value.admin.call("POST", tenant+"/keys", KeyInput{Name: "embedding pending B", Application: "controlled tests", Enabled: true, Models: []string{"vector"}}, "pending-vector-b")
+	if status != 201 {
+		test.Fatal("embedding pending key B", status)
+	}
+	bKey, bID := issued["key"].(string), issued["id"].(string)
+	if status, _ := value.admin.call("PUT", tenant+"/keys/"+bID+"/limits", ResourceLimits{Revision: 1, Hard: true, Budget: ptrInt64(207), TPM: ptrInt64(10000)}, ""); status != 200 {
+		test.Fatal("embedding key B budget", status)
+	}
+	// Unknown embeddings fee: HTTP 500 without usage on the unbounded alias.
+	mode.Store(10)
+	beforeHits := value.hits.Load()
+	status, payload, unknownID := value.gateway("POST", "/v1/embeddings", embeddingsAliasBody("vector-unbounded"), "", aKey)
+	if status != 502 || unknownID == "" || value.hits.Load()-beforeHits != 1 {
+		test.Fatalf("unknown embeddings terminal status=%d request_id=%q dispatch_delta=%d body=%s", status, unknownID, value.hits.Load()-beforeHits, strings.TrimSpace(string(payload)))
+	}
+	detail := requestDetail(test, value.governedFixture, unknownID)
+	if detail["pending"] != float64(1) || len(detail["attempts"].([]any)) != 1 {
+		test.Fatal("embeddings unknown fee not preserved", detail["pending"], len(detail["attempts"].([]any)))
+	}
+	if snapshot := detail["price_snapshots"].([]any)[0].(map[string]any); snapshot["max_input"] != float64(0) || snapshot["max_output"] != float64(0) {
+		test.Fatal("embeddings unknown fee snapshot must lack a trusted bound", snapshot)
+	}
+	// B with its own hard budget is not blocked by A's unknown embeddings fee.
+	mode.Store(0)
+	beforeHits = value.hits.Load()
+	status, payload, id := value.embeddingsPendingCall("vector", bKey)
+	if status != 200 || id == "" || value.hits.Load()-beforeHits != 1 {
+		test.Fatalf("embeddings key B status=%d code=%q dispatch_delta=%d body=%s (want 200; baseline returns 503 unbounded_usage_pending)", status, meteringErrorCode(payload), value.hits.Load()-beforeHits, strings.TrimSpace(string(payload)))
+	}
+	if got := resourceUsage(test, value.governedFixture, tenant+"/keys/"+bID); got != (ResourceUsage{Calls: 1, RPM: 1, TPM: 7, Fee: 7}) {
+		test.Fatal("embeddings key B known settlement", got)
+	}
+	if got := resourceUsage(test, value.governedFixture, tenant+"/keys/"+aID); got != (ResourceUsage{Calls: 1, RPM: 1, Pending: 1}) {
+		test.Fatal("embeddings key A pending changed by B success", got)
+	}
+	// The responsible key is blocked for itself.
+	if status, _ := value.admin.call("PUT", tenant+"/keys/"+aID+"/limits", ResourceLimits{Revision: 1, Hard: true, Budget: ptrInt64(207), TPM: ptrInt64(10000)}, ""); status != 200 {
+		test.Fatal("embedding key A budget", status)
+	}
+	beforeHits = value.hits.Load()
+	status, payload, rejectedID := value.embeddingsPendingCall("vector-unbounded", aKey)
+	if status != 503 || meteringErrorCode(payload) != "key_unbounded_usage_pending" || rejectedID == "" || value.hits.Load() != beforeHits {
+		test.Fatalf("embeddings key self block status=%d code=%q dispatch_delta=%d", status, meteringErrorCode(payload), value.hits.Load()-beforeHits)
+	}
+	rejectEvidence(test, value.governedFixture, rejectedID, "key_unbounded_usage_pending")
+	// A shared tenant hard budget blocks the whole tenant again.
+	if status, _ := value.admin.call("PUT", tenant+"/limits", ResourceLimits{Revision: 2, Hard: true, Budget: ptrInt64(1000000), TPM: ptrInt64(10000)}, ""); status != 200 {
+		test.Fatal("embedding tenant budget", status)
+	}
+	beforeHits = value.hits.Load()
+	status, payload, rejectedID = value.embeddingsPendingCall("vector", bKey)
+	if status != 503 || meteringErrorCode(payload) != "tenant_unbounded_usage_pending" || rejectedID == "" || value.hits.Load() != beforeHits {
+		test.Fatalf("embeddings tenant block status=%d code=%q dispatch_delta=%d", status, meteringErrorCode(payload), value.hits.Load()-beforeHits)
+	}
+	rejectEvidence(test, value.governedFixture, rejectedID, "tenant_unbounded_usage_pending")
+	test.Logf("EMBEDDINGS_PENDING_SCOPE key_isolation=true key_self_block=key_unbounded_usage_pending tenant_shared=tenant_unbounded_usage_pending pending_preserved=true real_http=%t", actual)
+}
+
+func embeddingsAliasBody(alias string) map[string]any {
+	return map[string]any{"model": alias, "input": "controlled pending vector"}
+}
+
+func (fixture *embeddingsFixture) embeddingsPendingCall(alias, secret string) (int, []byte, string) {
+	fixture.test.Helper()
+	return fixture.gateway("POST", "/v1/embeddings", embeddingsAliasBody(alias), "", secret)
+}
