@@ -1,0 +1,13 @@
+# QA candidate lock (execution 8)
+date_utc: 2026-12-06T04:27:44Z
+pwd: <workspace>
+git_root: <workspace>
+branch: workflow/b0a1e0190945a1f18c2e6b6c6847a6bc
+head: 795b71aa2adcef60342a5ca476e3b72680932343
+base: 795b71aa2adcef60342a5ca476e3b72680932343
+{"files":351,"go":"go1.27.4","head":"795b71aa2adcef60342a5ca476e3b72680932343","scope":"product + tests + build locks + project contracts + historical/current acceptance/design + Trellis specs + React sources; excludes console build output, dependencies and runtime material to avoid self-reference","working_tree_sha256":"5696d3cc40e18149500a9171742f0c1bca5b21b1ce8211b89c1e62e6275909ef"}
+---
+regression receipt working_tree_sha256: 5696d3cc40e18149500a9171742f0c1bca5b21b1ce8211b89c1e62e6275909ef
+regression receipt dir: test-results/verification/20261206T035107Z-1457034778
+code_review candidate snapshot: 9911dade9ff261704a4c6e0f7a22aa4574314c92 (harness-output/review.json)
+architecture snapshot: 92bbe91ac941f9e329e21f275184b50a9e80093d5df5200207e3c12ed34b708b

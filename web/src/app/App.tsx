@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useReducer, useRef, useState, type ReactNode } from 'react';
 import { ApiClient } from '../shared/api';
 import {
   ConsoleContext,
@@ -28,12 +28,7 @@ import { UsagePage } from '../features/usage';
 import { BillingPage } from '../features/billing';
 import { RecordsPage } from '../features/records';
 import { DetailDialog, EditorDialog } from './dialogs';
-
-interface SessionState {
-  user: User;
-  csrf: string;
-  expires_at: string;
-}
+import { initialScope, scopeReducer, type SessionState } from './scope';
 
 interface EditorState {
   config?: EditorConfig;
@@ -64,14 +59,10 @@ const PAGE_COMPONENTS: Record<Page, () => ReactNode> = {
 
 export default function App() {
   const { mode: themeMode, setMode: setThemeMode } = useTheme();
-  const [boot, setBoot] = useState<'loading' | 'signedOut' | 'signedIn'>('loading');
-  const [session, setSession] = useState<SessionState | null>(null);
-  const [tenants, setTenants] = useState<Tenant[]>([]);
-  const [tenant, setTenant] = useState('');
-  const [page, setPage] = useState<Page>(() => bootRoute(parseHash(window.location.hash)).page);
-  const [filters, setFiltersState] = useState<Record<string, string>>({});
-  const [pageNumber, setPageNumberState] = useState(1);
-  const [revision, setRevision] = useState(0);
+  const [scope, dispatch] = useReducer(scopeReducer, undefined, () => initialScope(bootRoute(parseHash(window.location.hash)).page));
+  const { boot, session, tenants, tenant, page, filters, pageNumber, revision, readback } = scope;
+  const scopeRef = useRef(scope);
+  scopeRef.current = scope;
   const [notice, setNotice] = useState<ReactNode>('');
   const [editor, setEditor] = useState<EditorState | null>(null);
   const [detail, setDetail] = useState<DetailState | null>(null);
@@ -83,11 +74,6 @@ export default function App() {
   const [version, setVersion] = useState('运行版本未知');
   const [pageAction, setPageAction] = useState<{ label: string; onClick: () => void | Promise<void> } | null>(null);
   const [forbiddenNonce, setForbiddenNonce] = useState(0);
-  // One acknowledged-write readback at a time. `token` is the ownership guard:
-  // a stale completion can never clear a newer operation's pending/error state.
-  const [readback, setReadback] = useState<{ token: number; pending: boolean; error: Error | null }>({ token: 0, pending: false, error: null });
-  const readbackSeq = useRef(0);
-
   const sessionRef = useRef<SessionState | null>(null);
   const userRef = useRef<User | null>(null);
   const tenantRef = useRef('');
@@ -118,8 +104,7 @@ export default function App() {
     api.bumpEpoch();
     const form = document.getElementById('editor-form');
     if (form?.dataset.readback === 'pending') form.dataset.readback = 'interrupted';
-    readbackSeq.current += 1;
-    setReadback({ token: readbackSeq.current, pending: false, error: null });
+    dispatch({ type: 'invalidate' });
     closeOverlays();
   }, [api, closeOverlays]);
 
@@ -129,12 +114,7 @@ export default function App() {
     sessionRef.current = null;
     userRef.current = null;
     tenantRef.current = '';
-    setSession(null);
-    setTenants([]);
-    setTenant('');
-    setFiltersState({});
-    setPageNumberState(1);
-    setBoot('signedOut');
+    dispatch({ type: 'signedOut' });
   }, [invalidate]);
   signedOutRef.current = signedOut;
 
@@ -144,14 +124,11 @@ export default function App() {
 
   const syncTenants = useCallback(async () => {
     const values = (await api.collection('tenants')) as Tenant[];
-    setTenants(values);
     let current = tenantRef.current;
     if (current && !values.some(value => value.id === current)) current = '';
     if (!userRef.current?.platform && !current) current = values[0]?.id ?? '';
-    if (current !== tenantRef.current) {
-      tenantRef.current = current;
-      setTenant(current);
-    }
+    tenantRef.current = current;
+    dispatch({ type: 'tenantsSynced', tenants: values, tenant: current });
   }, [api]);
 
   const loadVersion = useCallback(() => {
@@ -173,9 +150,9 @@ export default function App() {
     const next: SessionState = { user: value.user, csrf: value.csrf, expires_at: value.expires_at };
     sessionRef.current = next;
     userRef.current = next.user;
-    setSession(next);
+    dispatch({ type: 'sessionSet', session: next });
     await syncTenants();
-    setBoot('signedIn');
+    dispatch({ type: 'signedIn' });
     loadVersion();
   }, [api, loadVersion, syncTenants]);
 
@@ -189,12 +166,9 @@ export default function App() {
     const route = bootRoute(parsed);
     if (!parsed.valid) window.history.replaceState(null, '', '/admin' + hashFor(route.page, ''));
     else if (route.page !== parsed.page) window.history.replaceState(null, '', '/admin' + hashFor(route.page, route.tenant));
-    setPage(route.page);
     pageRef.current = route.page;
-    if (route.tenant) {
-      tenantRef.current = route.tenant;
-      setTenant(route.tenant);
-    }
+    if (route.tenant) tenantRef.current = route.tenant;
+    dispatch({ type: 'routeChanged', page: route.page, tenant: route.tenant || null });
     establish().catch(() => signedOut());
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -209,32 +183,22 @@ export default function App() {
         window.history.replaceState(null, '', '/admin' + hashFor('overview', tenantRef.current));
         invalidate();
         pageRef.current = 'overview';
-        setPage('overview');
+        dispatch({ type: 'routeChanged', page: 'overview', tenant: null });
         return;
       }
       // An explicit tenant in the hash wins; a hash without one keeps the
       // current tenant for members and means “all tenants” for the platform.
       const targetTenant = route.tenant || (userRef.current?.platform ? '' : tenantRef.current);
-      const tenantChanged = targetTenant !== tenantRef.current;
-      const changed = route.page !== pageRef.current || tenantChanged;
       invalidate();
-      if (changed) {
-        // Filters are part of the console's in-session list state, exactly as
-        // the delivered console behaved: page-level actions such as a Key's
-        // “历史” or a request's “在当前范围查看日志” set a filter and then
-        // change page, so the target list must open on that scope. Only a
-        // tenant change, a sign-out or a reload drops filters.
-        setPageNumberState(1);
-      }
-      if (tenantChanged) {
-        tenantRef.current = targetTenant;
-        setTenant(targetTenant);
-        setFiltersState({});
-        setPageNumberState(1);
-      }
+      // Filters are part of the console's in-session list state, exactly as
+      // the delivered console behaved: page-level actions such as a Key's
+      // “历史” or a request's “在当前范围查看日志” set a filter and then
+      // change page, so the target list must open on that scope. Only a
+      // tenant change, a sign-out or a reload drops filters; the reducer owns
+      // that rule.
+      tenantRef.current = targetTenant;
       pageRef.current = route.page;
-      setPage(route.page);
-      setRevision(value => value + 1);
+      dispatch({ type: 'routeChanged', page: route.page, tenant: targetTenant });
     };
     window.addEventListener('hashchange', onHash);
     return () => window.removeEventListener('hashchange', onHash);
@@ -272,8 +236,7 @@ export default function App() {
       if (window.location.hash === hash) {
         invalidate();
         pageRef.current = target;
-        setPage(target);
-        setRevision(value => value + 1);
+        dispatch({ type: 'routeChanged', page: target, tenant: null });
       } else {
         window.location.hash = hash;
       }
@@ -284,11 +247,8 @@ export default function App() {
   const changeTenant = (value: string) => {
     invalidate();
     tenantRef.current = value;
-    setTenant(value);
-    setFiltersState({});
-    setPageNumberState(1);
     window.history.replaceState(null, '', '/admin' + hashFor(pageRef.current, value));
-    setRevision(current => current + 1);
+    dispatch({ type: 'tenantSelected', tenant: value, page: pageRef.current });
   };
 
   const role = () => {
@@ -297,14 +257,18 @@ export default function App() {
   };
 
   const reloadPage = useCallback(() => {
-    setRevision(value => value + 1);
+    dispatch({ type: 'reload' });
   }, []);
 
-  const reloadWaiter = useRef<{ resolve: (success: boolean) => void } | null>(null);
+  // A readback wait is bound to the revision the page will render at. A page
+  // that mounted before a tenant change or reload holds an older revision
+  // closure; its late settle is dropped instead of ending the newer wait.
+  const reloadWaiter = useRef<{ revision: number; resolve: (success: boolean) => void } | null>(null);
   const reloadPageAndWait = useCallback(() => {
     return new Promise<boolean>(resolve => {
-      reloadWaiter.current = { resolve };
-      setRevision(value => value + 1);
+      const target = scopeRef.current.revision + 1;
+      reloadWaiter.current = { revision: target, resolve };
+      dispatch({ type: 'reload' });
       window.setTimeout(() => {
         if (reloadWaiter.current?.resolve === resolve) {
           reloadWaiter.current = null;
@@ -313,24 +277,27 @@ export default function App() {
       }, 15000);
     });
   }, []);
-  const settlePage = useCallback((success: boolean) => {
-    const waiter = reloadWaiter.current;
-    reloadWaiter.current = null;
-    waiter?.resolve(success);
-  }, []);
+  const settlePage = useCallback(
+    (success: boolean) => {
+      const waiter = reloadWaiter.current;
+      if (!waiter || waiter.revision !== scope.revision) return;
+      reloadWaiter.current = null;
+      waiter.resolve(success);
+    },
+    [scope.revision],
+  );
 
   // The post-write readback (tenant list, then the current page) starts as soon
   // as the write is acknowledged; old rows must leave the content area at once
   // and only the settled read may present them again. A failed read shows the
   // error plus an explicit retry, never the stale rows.
   const beginReadback = useCallback(() => {
-    readbackSeq.current += 1;
-    const token = readbackSeq.current;
-    setReadback({ token, pending: true, error: null });
+    const token = scopeRef.current.readback.token + 1;
+    dispatch({ type: 'readbackBegin', token });
     return token;
   }, []);
   const endReadback = useCallback((token: number, error: Error | null) => {
-    setReadback(current => (current.token === token ? { token, pending: false, error } : current));
+    dispatch({ type: 'readbackEnd', token, error });
   }, []);
 
   const retryReadback = useCallback(() => {
@@ -390,11 +357,8 @@ export default function App() {
     reloadPageAndWait,
     settlePage,
     readbackPending: readback.pending,
-    setFilters: values => {
-      setFiltersState(values);
-      setPageNumberState(1);
-    },
-    setPageNumber: value => setPageNumberState(value),
+    setFilters: values => dispatch({ type: 'filtersSet', filters: values }),
+    setPageNumber: value => dispatch({ type: 'pageNumberSet', pageNumber: value }),
     logout: async () => {},
     openCallTest,
     consumeHandoff,
@@ -445,7 +409,7 @@ export default function App() {
         await establish();
       } else {
         setInviteMessage(`已加入租户；请用 ${result.account} 登录。`);
-        setBoot('signedOut');
+        dispatch({ type: 'signedOut' });
       }
     } catch (error) {
       if (isStale(error)) return;
@@ -481,7 +445,7 @@ export default function App() {
               setInvitationToken(null);
             } else {
               setInviteLogin(true);
-              setBoot('signedOut');
+              dispatch({ type: 'signedOut' });
             }
           }}
         />

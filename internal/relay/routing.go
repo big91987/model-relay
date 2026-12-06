@@ -3,29 +3,22 @@ package relay
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
 	"net/http"
-	"sort"
 	"sync"
 	"time"
+
+	"model-relay/internal/routingpolicy"
 )
 
-type routeRuntime struct {
-	Fingerprint string
-	Current     map[int64]int
-	Exploration map[bool]*explorationState
-}
-type routeHealth struct {
-	Sequence           int64
-	InvalidatedThrough int64
-	Cooldown           time.Time
-	State              string
-	Observed           time.Time
-	CandidateRevision  int64
-}
+// The selection algorithm and its runtime types live in internal/routingpolicy;
+// these aliases keep the relay's field access and persisted JSON unchanged.
+type routeRuntime = routingpolicy.Runtime
+type routeHealth = routingpolicy.Health
+type RouteDecision = routingpolicy.Decision
+
 type routeSnapshot struct {
 	Model          RouteModel
 	Upstreams      map[int64]Upstream
@@ -50,16 +43,6 @@ type Attempt struct {
 	Status             *int    `json:"upstream_status"`
 	Usage
 	Sequence int64 `json:"-"`
-}
-type RouteDecision struct {
-	Round      int     `json:"selection_round"`
-	UpstreamID int64   `json:"upstream_id"`
-	Enabled    bool    `json:"snapshot_enabled"`
-	Priority   int     `json:"snapshot_priority"`
-	Weight     int     `json:"snapshot_weight"`
-	Reason     string  `json:"reason"`
-	Observed   string  `json:"observed_at"`
-	Cooldown   *string `json:"cooldown_until"`
 }
 type UsagePart struct {
 	KnownSum        int64  `json:"known_sum"`
@@ -208,13 +191,10 @@ func (server *Server) beginAttempt(ctx context.Context, request *http.Request, r
 		return fail(err)
 	}
 	now := server.routingNow()
-	decisions := []RouteDecision{}
-	eligible := []Candidate{}
-	priority := -1
-	var coolingUntil *time.Time
+	candidates := make([]routingpolicy.Candidate, 0, len(snapshot.Model.Candidates))
+	pools := map[int64]*routingpolicy.LatencyPool{}
 	for _, candidate := range snapshot.Model.Candidates {
 		upstream := snapshot.Upstreams[candidate.UpstreamID]
-		decision := RouteDecision{Round: round, UpstreamID: candidate.UpstreamID, Enabled: candidate.Enabled, Priority: candidate.Priority, Weight: candidate.Weight, Observed: now.UTC().Format(time.RFC3339Nano)}
 		latest, err := server.Store.upstreamByID(candidate.UpstreamID)
 		if err != nil {
 			return fail(err)
@@ -226,124 +206,60 @@ func (server *Server) beginAttempt(ctx context.Context, request *http.Request, r
 			}
 		}
 		health := server.health[healthKey(snapshot.Model.Alias, candidate, upstream)]
-		switch {
-		case !current.Enabled || !snapshot.Model.Enabled:
-			decision.Reason = "disabled_model"
-		case snapshot.Epoch != server.configEpoch || current.Revision != snapshot.Model.Revision || upstream.ExecutionRevision != latest.ExecutionRevision:
-			decision.Reason = "configuration_changed"
-		case !upstream.Enabled || !latest.Enabled:
-			decision.Reason = "disabled_upstream"
-		case !candidate.Enabled || !present:
-			decision.Reason = "disabled_candidate"
-		case !upstream.CredentialConfigured:
-			decision.Reason = "credential_missing"
-		case health != nil && health.Cooldown.After(now):
-			decision.Reason = "cooling"
-			until := health.Cooldown.UTC().Format(time.RFC3339Nano)
-			decision.Cooldown = &until
-			// Every earlier switch arm already excluded permanent
-			// unavailability, so this candidate becomes routable again when its
-			// cooldown ends.
-			if coolingUntil == nil || health.Cooldown.Before(*coolingUntil) {
-				copy := health.Cooldown
-				coolingUntil = &copy
-			}
-		case tried[candidate.UpstreamID]:
-			decision.Reason = "already_attempted"
-		default:
-			eligible = append(eligible, candidate)
-			if candidate.Priority > priority {
-				priority = candidate.Priority
-			}
+		var cooldown *time.Time
+		if health != nil {
+			copy := health.Cooldown
+			cooldown = &copy
 		}
-		decisions = append(decisions, decision)
+		candidates = append(candidates, routingpolicy.Candidate{
+			UpstreamID:           candidate.UpstreamID,
+			RemoteModel:          candidate.RemoteModel,
+			ExecutionRevision:    candidate.ExecutionRevision,
+			Enabled:              candidate.Enabled,
+			Present:              present,
+			UpstreamEnabled:      upstream.Enabled && latest.Enabled,
+			CredentialConfigured: upstream.CredentialConfigured,
+			Priority:             candidate.Priority,
+			Weight:               candidate.Weight,
+			Tried:                tried[candidate.UpstreamID],
+			ConfigurationChanged: snapshot.Epoch != server.configEpoch || current.Revision != snapshot.Model.Revision || upstream.ExecutionRevision != latest.ExecutionRevision,
+			Cooldown:             cooldown,
+		})
+		pools[candidate.UpstreamID] = server.latency[latencyKey(snapshot, candidate, record.Stream)]
 	}
-	group := []Candidate{}
-	for _, candidate := range eligible {
-		if candidate.Priority == priority {
-			group = append(group, candidate)
-		}
-	}
-	sort.Slice(group, func(left, right int) bool { return group[left].UpstreamID < group[right].UpstreamID })
-	var selected *Candidate
-	fingerprint := ""
-	for _, candidate := range group {
-		fingerprint += fmt.Sprintf("%d/%d/%d/%d;", candidate.UpstreamID, candidate.Priority, candidate.Weight, candidate.ExecutionRevision)
-	}
-	if fingerprint != snapshot.Runtime.Fingerprint {
-		snapshot.Runtime.Fingerprint = fingerprint
-		snapshot.Runtime.Current = map[int64]int{}
-		snapshot.Runtime.Exploration = nil
-	}
-	total := 0
-	for _, candidate := range group {
-		snapshot.Runtime.Current[candidate.UpstreamID] += candidate.Weight
-		total += candidate.Weight
-		if selected == nil || snapshot.Runtime.Current[candidate.UpstreamID] > snapshot.Runtime.Current[selected.UpstreamID] {
-			copy := candidate
-			selected = &copy
-		}
-	}
-	if selected != nil {
-		snapshot.Runtime.Current[selected.UpstreamID] -= total
-	}
-	selected, observations := server.chooseLatency(snapshot, group, record.Stream, round, selected, decisions)
-	for index := range decisions {
-		if decisions[index].Reason != "" {
-			continue
-		}
-		switch {
-		case selected != nil && decisions[index].UpstreamID == selected.UpstreamID:
-			decisions[index].Reason = "selected"
-		case decisions[index].Priority < priority:
-			decisions[index].Reason = "lower_priority"
-		default:
-			decisions[index].Reason = "not_selected_same_priority"
-		}
-	}
-	for index := range observations {
-		if observations[index].Reason == "not_selected" {
-			observations[index].Reason = decisions[index].Reason
-		}
-	}
+	// The latency selection is the last read before the atomic decision write;
+	// it keeps its own clock read so a stalled writer is attributed to
+	// begin_attempt, exactly as before the selection algorithm moved out.
+	now = server.routingNow()
+	plan := routingpolicy.Select(routingpolicy.Input{
+		Round:        round,
+		Now:          now,
+		ModelEnabled: current.Enabled && snapshot.Model.Enabled,
+		Strategy:     snapshot.Model.Strategy,
+		Stream:       record.Stream,
+		Epoch:        snapshot.Epoch,
+		Candidates:   candidates,
+		Pools:        pools,
+		Runtime:      snapshot.Runtime,
+	})
 	var attempt *Attempt
-	persist := func() error {
-		cleanup, release := context.WithTimeout(context.Background(), storageAttemptTimeout)
-		defer release()
-		transaction, err := server.Store.DB.BeginTx(cleanup, nil)
-		if err != nil {
-			return err
-		}
-		defer transaction.Rollback()
-		for _, decision := range decisions {
-			if _, err := transaction.ExecContext(cleanup, "INSERT INTO request_route_decisions VALUES(?,?,?,?,?,?,?,?,?)", record.ID, round, decision.UpstreamID, decision.Enabled, decision.Priority, decision.Weight, decision.Reason, decision.Observed, decision.Cooldown); err != nil {
-				return err
+	var selected *Candidate
+	if plan.Selected != nil {
+		for _, value := range snapshot.Model.Candidates {
+			if value.UpstreamID == plan.Selected.UpstreamID {
+				copy := value
+				selected = &copy
+				break
 			}
 		}
-		for _, observation := range observations {
-			raw, marshalErr := json.Marshal(observation)
-			if marshalErr != nil {
-				return marshalErr
-			}
-			if _, err := transaction.ExecContext(cleanup, "INSERT INTO route_selection_evidence VALUES(?,?,?,?)", record.ID, round, observation.UpstreamID, string(raw)); err != nil {
-				return err
-			}
-		}
-		attempt = nil
-		if selected != nil {
-			upstream := snapshot.Upstreams[selected.UpstreamID]
-			server.dispatchSequence++
-			attempt = &Attempt{Ordinal: len(tried) + 1, UpstreamID: upstream.ID, UpstreamName: upstream.Name, RemoteModel: selected.RemoteModel, UpstreamRevision: upstream.Revision, UpstreamExecution: upstream.ExecutionRevision, CandidateExecution: selected.ExecutionRevision, Started: now.UTC().Format(time.RFC3339Nano), State: "dispatching", Sequence: server.dispatchSequence}
-			if _, err := transaction.ExecContext(cleanup, "INSERT INTO request_attempts(request_id,ordinal,upstream_id,upstream_name,remote_model,upstream_revision,upstream_execution_revision,candidate_execution_revision,started_at,state,error_code) VALUES(?,?,?,?,?,?,?,?,?,'dispatching','')", record.ID, attempt.Ordinal, attempt.UpstreamID, attempt.UpstreamName, attempt.RemoteModel, attempt.UpstreamRevision, attempt.UpstreamExecution, attempt.CandidateExecution, attempt.Started); err != nil {
-				return err
-			}
-		}
-		return transaction.Commit()
+		upstream := snapshot.Upstreams[plan.Selected.UpstreamID]
+		server.dispatchSequence++
+		attempt = &Attempt{Ordinal: len(tried) + 1, UpstreamID: upstream.ID, UpstreamName: upstream.Name, RemoteModel: plan.Selected.RemoteModel, UpstreamRevision: upstream.Revision, UpstreamExecution: upstream.ExecutionRevision, CandidateExecution: plan.Selected.CandidateExecution, Started: now.UTC().Format(time.RFC3339Nano), State: "dispatching", Sequence: server.dispatchSequence}
 	}
-	if err := retryStorageWait("begin_attempt", storageAttempts, persist); err != nil {
+	if err := server.Store.recordRouteAttempt(record.ID, plan, attempt); err != nil {
 		return fail(err)
 	}
-	return selected, attempt, "", coolingUntil
+	return selected, attempt, "", plan.CoolingUntil
 }
 
 // cooldownRetryAfter reports whole seconds until the earliest recoverable

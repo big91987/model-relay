@@ -1124,9 +1124,16 @@ func TestSpeechCharacterCountHasOneOwner(t *testing.T) {
 // TestSpeechGrantProjectionLivesWithPolicy pins the grant-projection owner: the
 // speech set form sits beside speechAuthorizedModel, not in the keys adapter.
 func TestSpeechGrantProjectionLivesWithPolicy(t *testing.T) {
+	// The projection moved from the policy file to the speech storage owner when
+	// admission was split into fact reads and a pure decision. The intent is
+	// unchanged: the keys adapter must not own the speech grant projection.
+	store := readRelaySource(t, "speech_store.go")
+	if !strings.Contains(store, "func speechCallableModels(") {
+		t.Fatal("the speech grant projection must live with the speech storage operations")
+	}
 	policy := readRelaySource(t, "speech_policy.go")
-	if !strings.Contains(policy, "func speechCallableModels(") {
-		t.Fatal("the speech grant projection must live beside the speech authorization rule")
+	if strings.Contains(policy, "func speechCallableModels(") || strings.Contains(policy, "database/sql") {
+		t.Fatal("the speech policy must stay free of SQL and storage operations")
 	}
 	keys := readRelaySource(t, "console_keys.go")
 	for _, marker := range []string{"callableKindModels(", "func speechCallableModels("} {
@@ -1508,5 +1515,65 @@ func TestSpeechRetentionWorkerRestartAndCleanup(t *testing.T) {
 		if err := store.DB.QueryRow("SELECT count(*) FROM requests WHERE id=? AND state='success'", requestID).Scan(&successes); err != nil || successes != 1 {
 			t.Fatalf("cleanup changed request %s: %d %v", requestID, successes, err)
 		}
+	}
+}
+
+// TestSpeechAdmissionDecisionKeepsTheFrozenOrder pins the pure rule that the
+// fact reader feeds: the same public code order the sequential SQL checks used.
+func TestSpeechAdmissionDecisionKeepsTheFrozenOrder(t *testing.T) {
+	cases := []struct {
+		facts speechAdmissionFacts
+		code  string
+		ok    bool
+	}{
+		{speechAdmissionFacts{}, "not_found", false},
+		{speechAdmissionFacts{RoleOK: true}, "unauthorized", false},
+		{speechAdmissionFacts{RoleOK: true, KeyExists: true, KeyUsable: false}, "unauthorized", false},
+		{speechAdmissionFacts{RoleOK: true, KeyExists: true, KeyUsable: true, Stage: "model"}, "storage_unavailable", false},
+		{speechAdmissionFacts{RoleOK: true, KeyExists: true, KeyUsable: true}, "model_unavailable", false},
+		{speechAdmissionFacts{RoleOK: true, KeyExists: true, KeyUsable: true, ModelFound: true, ModelKind: "chat", ModelEnabled: true}, "model_not_speech", false},
+		{speechAdmissionFacts{RoleOK: true, KeyExists: true, KeyUsable: true, ModelFound: true, ModelKind: "speech", ModelEnabled: false}, "model_unavailable", false},
+		{speechAdmissionFacts{RoleOK: true, KeyExists: true, KeyUsable: true, ModelFound: true, ModelKind: "speech", ModelEnabled: true, Stage: "grant"}, "storage_unavailable", false},
+		{speechAdmissionFacts{RoleOK: true, KeyExists: true, KeyUsable: true, ModelFound: true, ModelKind: "speech", ModelEnabled: true}, "model_forbidden", false},
+		{speechAdmissionFacts{RoleOK: true, KeyExists: true, KeyUsable: true, ModelFound: true, ModelKind: "speech", ModelEnabled: true, Granted: 1, Stage: "candidate"}, "storage_unavailable", false},
+		{speechAdmissionFacts{RoleOK: true, KeyExists: true, KeyUsable: true, ModelFound: true, ModelKind: "speech", ModelEnabled: true, Granted: 1}, "route_candidate_required", false},
+	}
+	for _, test := range cases {
+		if _, _, code, ok := speechAdmissionDecision(test.facts); code != test.code || ok != test.ok {
+			t.Fatalf("decision %+v = (%q,%t), wanted (%q,%t)", test.facts, code, ok, test.code, test.ok)
+		}
+	}
+	facts := speechAdmissionFacts{RoleOK: true, KeyExists: true, KeyUsable: true, ModelFound: true, ModelKind: "speech", ModelEnabled: true, Granted: 1, CandidateFound: true, CandidateUpstreamID: 9, CandidateRemoteModel: "remote"}
+	if upstream, remote, code, ok := speechAdmissionDecision(facts); !ok || code != "" || upstream != 9 || remote != "remote" {
+		t.Fatalf("accepted decision: %d %q %q %t", upstream, remote, code, ok)
+	}
+}
+
+// TestSpeechAdmissionFactsAreReadOnTheAdmissionTransaction removes the grant
+// table after seeding. The admission read fails inside its transaction, the
+// public code is storage_unavailable, and no request, synthesis or reservation
+// row is written.
+func TestSpeechAdmissionFactsAreReadOnTheAdmissionTransaction(t *testing.T) {
+	fixture := newSpeechFixture(t)
+	if _, err := fixture.server.Store.DB.Exec("DROP TABLE tenant_model_grants"); err != nil {
+		t.Fatal(err)
+	}
+	var requests, syntheses, admissions int
+	fixture.server.Store.DB.QueryRow("SELECT count(*) FROM requests").Scan(&requests)
+	fixture.server.Store.DB.QueryRow("SELECT count(*) FROM speech_syntheses").Scan(&syntheses)
+	fixture.server.Store.DB.QueryRow("SELECT count(*) FROM admissions").Scan(&admissions)
+	status, body := fixture.synthesize("facts-read-failure", map[string]any{"alias": "voice", "voice_id": "male-qn-qingse", "text": "hello"})
+	if status != 503 {
+		t.Fatalf("status %d, wanted 503: %+v", status, body)
+	}
+	if code, _ := body["error"].(map[string]any); code["code"] != "storage_unavailable" {
+		t.Fatalf("error code: %+v", body)
+	}
+	var afterRequests, afterSyntheses, afterAdmissions int
+	fixture.server.Store.DB.QueryRow("SELECT count(*) FROM requests").Scan(&afterRequests)
+	fixture.server.Store.DB.QueryRow("SELECT count(*) FROM speech_syntheses").Scan(&afterSyntheses)
+	fixture.server.Store.DB.QueryRow("SELECT count(*) FROM admissions").Scan(&afterAdmissions)
+	if afterRequests != requests || afterSyntheses != syntheses || afterAdmissions != admissions {
+		t.Fatalf("partial rows after rejected admission: requests %d->%d syntheses %d->%d admissions %d->%d", requests, afterRequests, syntheses, afterSyntheses, admissions, afterAdmissions)
 	}
 }

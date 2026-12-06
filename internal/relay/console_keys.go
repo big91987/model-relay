@@ -27,7 +27,11 @@ type ControlledKey struct {
 	// the set form of the same key∧tenant grant predicate the admission
 	// transaction enforces. Both are safe to expose: neither reveals a
 	// credential or digest.
-	Usable       bool     `json:"usable"`
+	Usable bool `json:"usable"`
+	// Availability is the human/machine reason behind Usable, produced by the
+	// same predicate. The console renders this value instead of re-deriving
+	// key lifecycle state in the browser.
+	Availability string   `json:"availability"`
 	ChatModels   []string `json:"chat_models"`
 	SpeechModels []string `json:"speech_models"`
 }
@@ -49,7 +53,13 @@ type KeyInput struct {
 }
 
 func operationStart(transaction *sql.Tx, actor string, request *http.Request, action string, input any) (string, string, []byte, error) {
-	operation := request.Header.Get("Idempotency-Key")
+	return operationStartFor(transaction, actor, request.Header.Get("Idempotency-Key"), request.URL.Path, action, input)
+}
+
+// operationStartFor is the transport-neutral form of operationStart: the
+// caller passes the already parsed idempotency key and request path so a
+// publish operation never needs an *http.Request.
+func operationStartFor(transaction *sql.Tx, actor, operation, path, action string, input any) (string, string, []byte, error) {
 	if !validName(operation) || len(operation) > 128 {
 		return "", "", nil, errors.New("idempotency_key_required")
 	}
@@ -57,7 +67,7 @@ func operationStart(transaction *sql.Tx, actor string, request *http.Request, ac
 	if err != nil {
 		return "", "", nil, errors.New("invalid_request")
 	}
-	fingerprint := digest(action + ":" + request.URL.Path + ":" + string(encoded))
+	fingerprint := digest(action + ":" + path + ":" + string(encoded))
 	var saved []byte
 	var objectID, savedAction string
 	err = transaction.QueryRow("SELECT fingerprint,object_id,action FROM console_operations WHERE actor=? AND operation=?", actor, operation).Scan(&saved, &objectID, &savedAction)
@@ -124,6 +134,46 @@ func callableChatModels(transaction *sql.Tx, keyID string) ([]string, error) {
 	return stringList(transaction, "SELECT m.alias FROM models m JOIN "+modelGrantJoin+" WHERE k.key_id=? AND m.alias=k.alias AND m.enabled=1 AND m.kind=? ORDER BY m.alias", keyID, endpointChat)
 }
 
+// keyAvailabilityState is the single source of a key's usable flag and its
+// reason. The order mirrors the gateway's real refusal path: disabled, revoked,
+// no live generation, expiry, tenant pause, rotation grace (a not-yet-retired
+// previous generation with a future expiry), then active. usable is exactly the
+// two statuses the gateway accepts.
+func keyAvailabilityState(access keyAccess, generations []map[string]any, tenantActive bool, now time.Time) (bool, string) {
+	// Revocation deliberately wins over the disabled flag: revoke clears
+	// enabled, but the operator-facing reason must stay "revoked" as before.
+	if access.Revoked {
+		return false, "revoked"
+	}
+	if !access.Enabled {
+		return false, "disabled"
+	}
+	if access.LiveGenerations == 0 {
+		return false, "no_live_generation"
+	}
+	if access.Expires != nil {
+		if parsed, err := time.Parse(time.RFC3339Nano, *access.Expires); err != nil || !now.Before(parsed) {
+			return false, "expired"
+		}
+	}
+	if !tenantActive {
+		return false, "tenant_paused"
+	}
+	for _, generation := range generations {
+		if retired, _ := generation["retired"].(int64); retired != 0 {
+			continue
+		}
+		expires, _ := generation["expires"].(string)
+		if expires == "" {
+			continue
+		}
+		if parsed, err := time.Parse(time.RFC3339Nano, expires); err == nil && now.Before(parsed) {
+			return true, "rotation_grace"
+		}
+	}
+	return true, "active"
+}
+
 // fillKeyAvailability sets the derived facts the console renders for a key.
 // Usable applies the shared keyAccess lifecycle predicate plus the tenant
 // active rule the gateway reports as tenant_paused; ChatModels applies the
@@ -131,7 +181,11 @@ func callableChatModels(transaction *sql.Tx, keyID string) ([]string, error) {
 // gateway's confirmation.
 func fillKeyAvailability(transaction *sql.Tx, value *ControlledKey, tenantActive bool, now time.Time) error {
 	access, found := loadKeyAccess(transaction, value.ID, now)
-	value.Usable = found && tenantActive && access.usable(now, nil)
+	if !found {
+		value.Usable, value.Availability = false, "disabled"
+	} else {
+		value.Usable, value.Availability = keyAvailabilityState(access, value.Generations, tenantActive, now)
+	}
 	models, err := callableChatModels(transaction, value.ID)
 	if err != nil {
 		return err

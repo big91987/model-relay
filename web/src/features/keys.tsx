@@ -1,5 +1,5 @@
 import { useConsole } from '../shared/context';
-import { keyStatus, money } from '../shared/format';
+import { keyAvailabilityText, money } from '../shared/format';
 import { usePageAction } from '../shared/usePageAction';
 import { usePageData } from '../shared/usePageData';
 import { Actions, AsyncBody, col, DataTable, FactTree, LimitSummary } from '../shared/ui';
@@ -28,7 +28,7 @@ export function KeysPage() {
               col('应用', 'application'),
               col('安全标识', 'hint'),
               col('模型授权', 'models', value => (Array.isArray(value) ? value.join('、') || '无授权' : '未知')),
-              { label: '状态', render: row => keyStatus(row) },
+              { label: '状态', render: row => <span data-key-availability={typeof row.availability === 'string' ? row.availability : 'unknown'}>{keyAvailabilityText(row)}</span> },
               {
                 label: '在途请求（当前 / 上限）',
                 render: row => {

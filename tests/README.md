@@ -29,6 +29,9 @@ flowchart TD
 | `internal/relay/console_reports.go` | 跑请求列表、详情、权限、导出和关联账本用例，并复验控制台。 |
 | `internal/relay/model_import_test.go` | 跑上游模型读取和导入用例。 |
 | `internal/relay/server.go` | 跑 Relay 包测试和三视口控制台旅程。 |
+| `internal/routingpolicy/**` | 跑选路包 `-race` 单测、完整 Relay 回归和架构负向夹具。 |
+| `web/src/requests/**` | 跑固定 lint、React 组件测试和三视口控制台旅程。 |
+| `tests/architecture/**`、`architecture.json` | 跑 `go-tests-architecture`（archcheck 违规/合规夹具与契约守卫）。 |
 
 固定 lint 入口是 `make lint`：配置在根 `eslint.config.mjs`，依赖版本锁定在 `package.json`/`package-lock.json`，当前范围是 `web/src/features/speech-design.tsx`，`--max-warnings 0`。它用于替代 G112 复评包未随材料交付的原始 ESLint 入口，覆盖音色设计页的两类真实问题（未使用状态与含控制字符的正则），不关闭规则、不缩小范围内联禁用；警告同样失败。新增依赖命中 `toolchain` 规则，因此改动 lint 配置或依赖时 `make verify-change` 会拓宽到整套快测，其中已包含该入口。
 

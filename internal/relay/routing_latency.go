@@ -6,41 +6,18 @@ import (
 	"fmt"
 	"io"
 	"time"
+
+	"model-relay/internal/routingpolicy"
 )
 
-const latencyTTL = 60 * time.Second
+// The latency pool, exploration counter and evidence shape live with the
+// selection algorithm in internal/routingpolicy.
+const latencyTTL = routingpolicy.LatencyTTL
 
-type latencySample struct {
-	Measured     time.Time
-	Milliseconds float64
-	Sequence     int64
-}
-type latencyPool struct {
-	Samples  []latencySample
-	Sequence int64
-	Expired  bool
-}
-type explorationState struct {
-	Counter uint64
-	Last    map[int64]uint64
-}
-type SelectionObservation struct {
-	Round       int      `json:"selection_round"`
-	UpstreamID  int64    `json:"upstream_id"`
-	Strategy    string   `json:"strategy"`
-	Metric      string   `json:"metric_name"`
-	Algorithm   string   `json:"algorithm"`
-	Generation  uint64   `json:"generation"`
-	Reason      string   `json:"selection_reason"`
-	State       string   `json:"sample_state"`
-	Count       int      `json:"sample_count"`
-	EWMA        *float64 `json:"ewma_ms"`
-	Measured    *string  `json:"measured_at"`
-	Age         *float64 `json:"age_ms"`
-	TTL         int      `json:"ttl_seconds"`
-	Exploration uint64   `json:"exploration_sequence"`
-	Bound       int      `json:"exploration_bound"`
-}
+type latencySample = routingpolicy.LatencySample
+type latencyPool = routingpolicy.LatencyPool
+type explorationState = routingpolicy.ExplorationState
+type SelectionObservation = routingpolicy.Observation
 type LatencyResult struct {
 	Ordinal    int      `json:"ordinal"`
 	UpstreamID int64    `json:"upstream_id"`
@@ -76,12 +53,7 @@ func (measurement *latencyMeasurement) mark(now time.Time) {
 		measurement.Value = float64(now.Sub(measurement.Started)) / float64(time.Millisecond)
 	}
 }
-func latencyMetric(stream bool) string {
-	if stream {
-		return "first_output_delta_ms"
-	}
-	return "response_body_first_byte_ms"
-}
+func latencyMetric(stream bool) string { return routingpolicy.Metric(stream) }
 func (server *Server) routingNow() time.Time {
 	if server.latencyClock != nil {
 		return server.latencyClock()
@@ -91,106 +63,37 @@ func (server *Server) routingNow() time.Time {
 func latencyKey(snapshot routeSnapshot, candidate Candidate, stream bool) string {
 	return fmt.Sprintf("%s/%d/%d/%d/%t/%d", snapshot.Model.Alias, snapshot.Model.Revision, candidate.UpstreamID, snapshot.Upstreams[candidate.UpstreamID].ExecutionRevision, stream, candidate.ExecutionRevision)
 }
-func (pool *latencyPool) describe(now time.Time) (string, int, *float64, *string, *float64) {
-	if pool == nil {
-		return "unknown", 0, nil, nil, nil
-	}
-	if len(pool.Samples) == 0 {
-		if pool.Expired {
-			return "expired", 0, nil, nil, nil
-		}
-		return "unknown", 0, nil, nil, nil
-	}
-	recent := pool.Samples[:0]
-	for _, sample := range pool.Samples {
-		age := now.Sub(sample.Measured)
-		if age >= 0 && age <= latencyTTL {
-			recent = append(recent, sample)
-		}
-	}
-	pool.Samples = recent
-	pool.Expired = len(recent) == 0
-	if pool.Expired {
-		return "expired", 0, nil, nil, nil
-	}
-	average := recent[0].Milliseconds
-	for _, sample := range recent[1:] {
-		average = .25*sample.Milliseconds + .75*average
-	}
-	last := recent[len(recent)-1].Measured
-	measured := last.UTC().Format(time.RFC3339Nano)
-	age := float64(now.Sub(last)) / float64(time.Millisecond)
-	state := "ready"
-	if len(recent) < 3 {
-		state = "insufficient"
-		return state, len(recent), nil, &measured, &age
-	}
-	return state, len(recent), &average, &measured, &age
-}
 func (server *Server) chooseLatency(snapshot routeSnapshot, group []Candidate, stream bool, round int, weighted *Candidate, reasons []RouteDecision) (*Candidate, []SelectionObservation) {
-	runtime := snapshot.Runtime
-	if runtime.Exploration == nil {
-		runtime.Exploration = map[bool]*explorationState{}
+	policyGroup := make([]routingpolicy.Candidate, len(group))
+	for index, candidate := range group {
+		policyGroup[index] = routingpolicy.Candidate{UpstreamID: candidate.UpstreamID, RemoteModel: candidate.RemoteModel, ExecutionRevision: candidate.ExecutionRevision, Enabled: candidate.Enabled, Priority: candidate.Priority, Weight: candidate.Weight}
 	}
-	state := runtime.Exploration[stream]
-	if state == nil {
-		state = &explorationState{Last: map[int64]uint64{}}
-		runtime.Exploration[stream] = state
-	}
-	observations := make([]SelectionObservation, 0, len(reasons))
-	now := server.routingNow()
-	for _, reason := range reasons {
-		candidate := Candidate{UpstreamID: reason.UpstreamID}
-		for _, value := range snapshot.Model.Candidates {
-			if value.UpstreamID == reason.UpstreamID {
-				candidate = value
+	var policyWeighted *routingpolicy.Candidate
+	if weighted != nil {
+		for index := range policyGroup {
+			if policyGroup[index].UpstreamID == weighted.UpstreamID {
+				policyWeighted = &policyGroup[index]
 				break
 			}
 		}
-		status, count, average, measured, age := server.latency[latencyKey(snapshot, candidate, stream)].describe(now)
-		observations = append(observations, SelectionObservation{Round: round, UpstreamID: candidate.UpstreamID, Strategy: snapshot.Model.Strategy, Metric: latencyMetric(stream), Algorithm: "ewma-explore-v2", Generation: snapshot.Epoch, Reason: reason.Reason, State: status, Count: count, EWMA: average, Measured: measured, Age: age, TTL: 60, Bound: 5 * len(group)})
 	}
-	selected := weighted
-	selectionReason := "weighted"
-	if len(group) > 0 {
-		state.Counter++
-		if snapshot.Model.Strategy == "low_latency" {
-			if state.Counter%5 == 0 {
-				selected = &group[0]
-				for index := range group {
-					candidate := &group[index]
-					if state.Last[candidate.UpstreamID] < state.Last[selected.UpstreamID] {
-						selected = candidate
-					}
-				}
-				state.Last[selected.UpstreamID] = state.Counter
-				selectionReason = "explore"
-			} else {
-				selectionReason = "weighted_fallback"
-				var best *float64
-				for index := range group {
-					candidate := &group[index]
-					_, _, score, _, _ := server.latency[latencyKey(snapshot, *candidate, stream)].describe(now)
-					if score != nil && (best == nil || *score < *best) {
-						selected = candidate
-						best = score
-						selectionReason = "lowest_latency"
-					}
-				}
-			}
+	pools := map[int64]*latencyPool{}
+	for _, candidate := range snapshot.Model.Candidates {
+		pools[candidate.UpstreamID] = server.latency[latencyKey(snapshot, candidate, stream)]
+	}
+	selected, observations := routingpolicy.ChooseLatency(snapshot.Runtime, policyGroup, stream, round, policyWeighted, reasons, snapshot.Model.Strategy, snapshot.Epoch, pools, server.routingNow())
+	if selected == nil {
+		return nil, observations
+	}
+	for index := range group {
+		if group[index].UpstreamID == selected.UpstreamID {
+			copy := group[index]
+			return &copy, observations
 		}
 	}
-	for index := range observations {
-		observation := &observations[index]
-		observation.Exploration = state.Counter
-		if selected != nil && observation.UpstreamID == selected.UpstreamID {
-			observation.Reason = selectionReason
-		} else if observation.Reason == "" {
-			observation.Reason = "not_selected"
-		}
-	}
-	return selected, observations
+	return nil, observations
 }
+
 func outputDelta(value map[string]json.RawMessage) bool {
 	choices, ok := array(value["choices"])
 	if !ok {
@@ -274,7 +177,7 @@ func (server *Server) acceptLatency(ctx context.Context, id string, snapshot rou
 		pool = &latencyPool{}
 		server.latency[key] = pool
 	}
-	pool.describe(now)
+	pool.Describe(now)
 	pool.Samples = append(pool.Samples, latencySample{Measured: measurement.Measured, Milliseconds: measurement.Value, Sequence: attempt.Sequence})
 	if len(pool.Samples) > 32 {
 		pool.Samples = pool.Samples[len(pool.Samples)-32:]

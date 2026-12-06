@@ -491,7 +491,7 @@ try {
 
   mark('J03-hour-grace');const beforeRotation=await read(owner,`tenants/${firstTenant}/keys/${primary.id}/limits`);
   let current=await rotation(owner,firstTenant,primary.id,'Primary journey key',1);
-  await row(owner,'Primary journey key').getByText('过渡中',{exact:true}).waitFor();
+  await row(owner,'Primary journey key').getByText('过渡中',{exact:true}).waitFor();await row(owner,'Primary journey key').locator('[data-key-availability="rotation_grace"]').waitFor();
   const metadata=items(await read(owner,`tenants/${firstTenant}/keys`)).find(key=>key.id===primary.id);assert.ok(metadata.generations.some(value=>value.expires&&Date.parse(value.expires)-Date.parse(now)===3600000));
   assert.ok(!JSON.stringify(metadata).includes(current.key));
   const shared=await read(owner,`tenants/${firstTenant}/keys/${primary.id}/limits`);assert.deepEqual(shared.usage,beforeRotation.usage);
@@ -502,9 +502,9 @@ try {
   const grace=items(await read(owner,`tenants/${firstTenant}/keys`)).find(key=>key.id===primary.id);assert.ok(grace.generations.some(value=>value.expires&&Date.parse(value.expires)-Date.parse(now)===86400000));
   await call(owner,previous,models[0]);await call(owner,current.key,models[0]);await rotation(owner,firstTenant,primary.id,'Primary journey key',1,409);
   await keyAction(owner,firstTenant,primary.id,'Primary journey key','结束过渡','retire-previous');await call(owner,previous,models[0],401);
-  const revocable=await createKey(owner,firstTenant,'Revoked journey key',models);await keyAction(owner,firstTenant,revocable.id,'Revoked journey key','撤销','revoke');await row(owner,'Revoked journey key').getByText('已撤销',{exact:true}).waitFor();await call(owner,revocable.key,models[0],401);
-  await editKey(owner,firstTenant,primary.id,'Primary journey key',models,false);await row(owner,'Primary journey key').getByText('已停用',{exact:true}).waitFor();await call(owner,current.key,models[0],401);await editKey(owner,firstTenant,primary.id,'Primary journey key',models,true);await row(owner,'Primary journey key').getByText('已启用',{exact:true}).waitFor();
-  const expires=await createKey(owner,firstTenant,'Expiring journey key',models,null,new Date(Date.parse(now)+60000).toISOString());await advance(60);await refresh(owner);await row(owner,'Expiring journey key').getByText('已过期',{exact:true}).waitFor();await call(owner,expires.key,models[0],401);
+  const revocable=await createKey(owner,firstTenant,'Revoked journey key',models);await keyAction(owner,firstTenant,revocable.id,'Revoked journey key','撤销','revoke');await row(owner,'Revoked journey key').getByText('已撤销',{exact:true}).waitFor();await row(owner,'Revoked journey key').locator('[data-key-availability="revoked"]').waitFor();await call(owner,revocable.key,models[0],401);
+  await editKey(owner,firstTenant,primary.id,'Primary journey key',models,false);await row(owner,'Primary journey key').getByText('已停用',{exact:true}).waitFor();await row(owner,'Primary journey key').locator('[data-key-availability="disabled"]').waitFor();await call(owner,current.key,models[0],401);await editKey(owner,firstTenant,primary.id,'Primary journey key',models,true);await row(owner,'Primary journey key').getByText('已启用',{exact:true}).waitFor();await row(owner,'Primary journey key').locator('[data-key-availability="active"]').waitFor();
+  const expires=await createKey(owner,firstTenant,'Expiring journey key',models,null,new Date(Date.parse(now)+60000).toISOString());await advance(60);await refresh(owner);await row(owner,'Expiring journey key').getByText('已过期',{exact:true}).waitFor();await row(owner,'Expiring journey key').locator('[data-key-availability="expired"]').waitFor();await call(owner,expires.key,models[0],401);
   await nav(owner,'API Keys');await row(owner,'Primary journey key').getByRole('button',{name:'历史',exact:true}).click();await ready(owner);const history=await read(owner,`workspace/requests?tenant=${firstTenant}&key=${primary.id}`);assert.ok(history.total>=8);assert.ok(items(history).every(value=>value.key_id===primary.id));
   await safeScreenshot(owner,'key-states');complete('J03');
 

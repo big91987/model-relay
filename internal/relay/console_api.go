@@ -314,104 +314,17 @@ func (server *Server) manageModelFinance(writer http.ResponseWriter, request *ht
 		replyCollection(writer, request, values)
 		return
 	}
-	var input struct {
-		Effective string          `json:"effective_at"`
-		Prices    []PriceSnapshot `json:"prices"`
-	}
-	if request.Method != http.MethodPost || jsonInput(writer, request, &input) != nil || len(input.Prices) == 0 || len(input.Prices) > 100 {
+	var input pricePublishInput
+	if request.Method != http.MethodPost || jsonInput(writer, request, &input) != nil {
 		failure(writer, 400, "invalid_prices", "")
 		return
 	}
-	effectiveText := input.Effective
-	if effectiveText == "" {
-		effectiveText = server.Store.now().Format(time.RFC3339Nano)
-	}
-	effective, err := time.Parse(time.RFC3339Nano, effectiveText)
-	if err != nil {
-		failure(writer, 400, "invalid_effective_at", "")
+	result := publishPrices(transaction, principal, request.URL.Path, request.Header.Get("Idempotency-Key"), alias, input, server.Store.now())
+	if result.Status >= 400 {
+		failure(writer, result.Status, result.Code, "")
 		return
 	}
-	operation, prior, fingerprint, err := operationStart(transaction, principal.ID, request, "price.publish", input)
-	if err != nil {
-		failure(writer, 409, err.Error(), "")
-		return
-	}
-	if prior != "" {
-		reply(writer, 200, map[string]any{"id": prior, "already_applied": true})
-		return
-	}
-	if effective.Before(server.Store.now().Add(-time.Minute)) {
-		failure(writer, 400, "invalid_effective_at", "")
-		return
-	}
-	seen := map[int64]bool{}
-	var candidates int
-	if transaction.QueryRow("SELECT count(*) FROM route_candidates WHERE alias=?", alias).Scan(&candidates) != nil {
-		failure(writer, 503, "storage_unavailable", "")
-		return
-	}
-	if candidates != len(input.Prices) {
-		failure(writer, 400, "all_candidate_prices_required", "")
-		return
-	}
-	var kind string
-	if transaction.QueryRow("SELECT kind FROM models WHERE alias=?", alias).Scan(&kind) != nil {
-		failure(writer, 404, "not_found", "")
-		return
-	}
-	for _, price := range input.Prices {
-		if seen[price.Upstream] {
-			failure(writer, 400, "duplicate_price", "")
-			return
-		}
-		seen[price.Upstream] = true
-		if kind == endpointSpeech {
-			// The speech row-shape/rate rule is owned by speech_policy.go; the
-			// handler only maps the returned public code to a 400 response.
-			if code := speechPricePublishError(price, input.Prices[0]); code != "" {
-				failure(writer, 400, code, "")
-				return
-			}
-		} else {
-			if price.CostCharacters != nil || price.FeeCharacters != nil {
-				failure(writer, 400, "invalid_prices", "")
-				return
-			}
-			if price.FeeIn != input.Prices[0].FeeIn || price.FeeOut != input.Prices[0].FeeOut {
-				failure(writer, 400, "tenant_rates_must_match", "")
-				return
-			}
-			for _, rate := range []int64{price.CostIn, price.CostOut, price.FeeIn, price.FeeOut} {
-				if rate < 0 || rate > 1000000000000 {
-					failure(writer, 400, "invalid_rate", "")
-					return
-				}
-			}
-		}
-		price.ID = randomSecret(16)
-		var sourceExecution, candidateExecution int64
-		if transaction.QueryRow("SELECT u.execution_revision,c.execution_revision FROM route_candidates c JOIN upstream u ON u.id=c.upstream_id WHERE c.alias=? AND c.upstream_id=?", alias, price.Upstream).Scan(&sourceExecution, &candidateExecution) != nil {
-			failure(writer, 400, "route_candidate_required", "")
-			return
-		}
-		var costCharacters, feeCharacters any
-		if price.CostCharacters != nil {
-			costCharacters = *price.CostCharacters
-		}
-		if price.FeeCharacters != nil {
-			feeCharacters = *price.FeeCharacters
-		}
-		if _, err := transaction.Exec("INSERT INTO prices(id,alias,upstream_id,effective,cost_input,cost_output,tenant_input,tenant_output,upstream_execution,candidate_execution,cost_characters,tenant_characters) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)", price.ID, alias, price.Upstream, effective.UTC().Format(time.RFC3339Nano), price.CostIn, price.CostOut, price.FeeIn, price.FeeOut, sourceExecution, candidateExecution, costCharacters, feeCharacters); err != nil {
-			failure(writer, 503, "storage_unavailable", "")
-			return
-		}
-	}
-	unit := kindRateUnit(kind)
-	if operationFinish(transaction, principal.ID, operation, fingerprint, "price.publish", alias, "") != nil || transaction.Commit() != nil {
-		failure(writer, 503, "storage_unavailable", "")
-		return
-	}
-	reply(writer, 201, map[string]any{"id": alias, "currency": "USD", "unit": unit})
+	reply(writer, result.Status, result.Body)
 }
 
 func (server *Server) catalog(writer http.ResponseWriter, request *http.Request, transaction *sql.Tx, principal Principal) {

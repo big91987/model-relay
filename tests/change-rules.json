@@ -290,6 +290,32 @@
         "report_name": "real-speech-design.md",
         "default_path": "test-results/private/minimax-tts-design.env"
       }
+    },
+    "go-routing-policy": {
+      "commands": [
+        [
+          "go",
+          "test",
+          "-race",
+          "-count=1",
+          "-v",
+          "./internal/routingpolicy"
+        ]
+      ],
+      "budget_ms": 300000
+    },
+    "go-tests-architecture": {
+      "commands": [
+        [
+          "go",
+          "test",
+          "-race",
+          "-count=1",
+          "-v",
+          "./tests/architecture"
+        ]
+      ],
+      "budget_ms": 300000
     }
   },
   "rules": [
@@ -532,6 +558,50 @@
       ],
       "groups": [],
       "note": "documentation-only changes run the core toolchain smoke checks with zero test groups"
+    },
+    {
+      "id": "routing-policy",
+      "match": [
+        "internal/routingpolicy/**"
+      ],
+      "groups": [
+        "go-routing-policy",
+        "go-relay",
+        "go-tests-architecture"
+      ],
+      "note": "选路算法包运行自身单测、完整 Relay 回归与架构负向夹具。"
+    },
+    {
+      "id": "console-request-read",
+      "match": [
+        "web/src/requests/**"
+      ],
+      "groups": [
+        "node-lint",
+        "node-react-components",
+        "browser-console-quick"
+      ],
+      "note": "请求详情与导出模块运行 lint、组件测试和三视口控制台旅程。"
+    },
+    {
+      "id": "architecture-tests",
+      "match": [
+        "tests/architecture/**"
+      ],
+      "groups": [
+        "go-tests-architecture"
+      ],
+      "note": "架构负向与合规夹具自检。"
+    },
+    {
+      "id": "architecture-contract",
+      "match": [
+        "architecture.json"
+      ],
+      "groups": [
+        "go-tests-architecture"
+      ],
+      "note": "架构声明变更必须同时保持边界守卫可执行。"
     }
   ],
   "fallback": {

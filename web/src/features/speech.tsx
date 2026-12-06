@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useConsole } from '../shared/context';
+import { usePageReadback } from '../shared/pageReadback';
 import { ConsoleError, errorMessage } from '../shared/errors';
 import { characterCount, list, money, speechCountedCharacters } from '../shared/format';
 import { SpeechAsyncDetail, SpeechAsyncTaskList, asyncStateText } from './speech-async';
@@ -127,6 +128,9 @@ export function SpeechPage() {
   const [schemaRequired, setSchemaRequired] = useState(false);
   const [audioDownload, setAudioDownload] = useState('');
   const submitted = useRef<{ operation: string; fingerprint: string } | null>(null);
+
+  // Speech primary reads: the callable catalog and the selected tenant's keys.
+  usePageReadback(models === null || keys === null, catalogError ? new Error(catalogError) : keyError ? new Error(keyError) : null);
   const voiceEpoch = useRef(0);
   const playbackEpoch = useRef(0);
   const objectURL = useRef('');

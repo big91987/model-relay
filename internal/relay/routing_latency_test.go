@@ -47,21 +47,21 @@ func TestLatencySamplesExpireFromMeasurement(t *testing.T) {
 	for index := 0; index < 3; index++ {
 		pool.Samples = append(pool.Samples, latencySample{Measured: origin.Add(time.Duration(index) * time.Second), Milliseconds: float64(10 + index), Sequence: int64(index + 1)})
 	}
-	state, count, score, _, _ := pool.describe(origin.Add(60 * time.Second))
+	state, count, score, _, _ := pool.Describe(origin.Add(60 * time.Second))
 	if state != "ready" || count != 3 || score == nil {
 		t.Fatal("60s boundary", state, count)
 	}
-	state, count, score, _, _ = pool.describe(origin.Add(60*time.Second + time.Nanosecond))
+	state, count, score, _, _ = pool.Describe(origin.Add(60*time.Second + time.Nanosecond))
 	if state != "insufficient" || count != 2 || score != nil {
 		t.Fatal("individual expiry", state, count)
 	}
 	pool.Samples = append(pool.Samples, latencySample{Measured: origin.Add(61 * time.Second), Milliseconds: 100, Sequence: 4})
-	_, count, _, _, _ = pool.describe(origin.Add(63 * time.Second))
+	_, count, _, _, _ = pool.Describe(origin.Add(63 * time.Second))
 	if count != 1 {
 		t.Fatal("new sample renewed old observations", count)
 	}
 	for index := 0; index < 2; index++ {
-		state, count, score, _, _ = pool.describe(origin.Add(122 * time.Second))
+		state, count, score, _, _ = pool.Describe(origin.Add(122 * time.Second))
 		if state != "expired" || count != 0 || score != nil {
 			t.Fatal("expired explanation lost", state, count)
 		}

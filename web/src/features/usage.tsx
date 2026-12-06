@@ -3,7 +3,7 @@ import { money } from '../shared/format';
 import { usePageAction } from '../shared/usePageAction';
 import { usePageData } from '../shared/usePageData';
 import { AsyncBody, col, DataTable, FilterForm, TechnicalValue } from '../shared/ui';
-import { exportData } from './editors';
+import { exportData } from '../requests';
 
 const TOTALS_FIELDS = [
   'requests',

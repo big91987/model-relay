@@ -1,0 +1,36 @@
+package relay
+
+import (
+	"net/http/httptest"
+	"strings"
+	"testing"
+)
+
+func qaModelsStatus(fixture *speechFixture, key string) int {
+	request := httptest.NewRequest("GET", "http://127.0.0.1:5544/v1/models", nil)
+	request.Header.Set("Authorization", "Bearer "+key)
+	response := httptest.NewRecorder()
+	fixture.server.ServeHTTP(response, request)
+	return response.Code
+}
+
+func qaChatStatus(fixture *speechFixture, key string) int {
+	request := httptest.NewRequest("POST", "http://127.0.0.1:5544/v1/chat/completions", strings.NewReader(ordinary))
+	request.Header.Set("Authorization", "Bearer "+key)
+	request.Header.Set("Content-Type", "application/json")
+	response := httptest.NewRecorder()
+	fixture.server.ServeHTTP(response, request)
+	return response.Code
+}
+
+// TestQADiagnoseGatewayStatusOnActiveSpeechFixture prints what an active key in
+// the shipped speech fixture actually receives, so QA can judge whether the
+// tenant_paused 403 assertion is discriminating.
+func TestQADiagnoseGatewayStatusOnActiveSpeechFixture(t *testing.T) {
+	fixture := newSpeechFixture(t)
+	t.Logf("active chat status=%d models status=%d", qaChatStatus(fixture, fixture.key), qaModelsStatus(fixture, fixture.key))
+	if _, err := fixture.server.Store.DB.Exec("UPDATE tenants SET active=0 WHERE id=?", fixture.tenant); err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("paused chat status=%d models status=%d", qaChatStatus(fixture, fixture.key), qaModelsStatus(fixture, fixture.key))
+}

@@ -33,11 +33,25 @@
       ]
     },
     {
+      "name": "routing-policy",
+      "paths": [
+        "internal/routingpolicy/**"
+      ],
+      "allow": [],
+      "allow_external": [],
+      "forbid_imports": [
+        "database/sql*",
+        "net/http*"
+      ]
+    },
+    {
       "name": "relay",
       "paths": [
         "internal/relay/*.go"
       ],
-      "allow": []
+      "allow": [
+        "routing-policy"
+      ]
     },
     {
       "name": "console-shell",
@@ -58,12 +72,25 @@
       "allow": []
     },
     {
+      "name": "console-request-read",
+      "paths": [
+        "web/src/requests/**"
+      ],
+      "allow": [
+        "console-shared"
+      ],
+      "public": [
+        "web/src/requests/index.ts"
+      ]
+    },
+    {
       "name": "console-features",
       "paths": [
         "web/src/features/**"
       ],
       "allow": [
-        "console-shared"
+        "console-shared",
+        "console-request-read"
       ]
     },
     {
@@ -91,6 +118,22 @@
     {
       "name": "frontend_features",
       "requirement": "Features own business UI, interaction state, business API and cleanup; shared transport is business-neutral, public entry points constrain dependencies. Apply these responsibilities to the React console: features may only import shared, shared must not import app or features, and the shell composes routes."
+    },
+    {
+      "name": "gateway_routing_storage_separation",
+      "requirement": "路由选择是只消费事实的纯策略；决策、选择证据与尝试记录由一个存储操作原子写入；选择函数不持有数据库或 HTTP；运行时状态受同一锁保护。"
+    },
+    {
+      "name": "speech_admission_facts_ownership",
+      "requirement": "语音授权与候选由同一准入事务上的存储操作提供事实，策略判定不执行 SQL；共享日志通过复刻/设计能力的结果组合音色来源，不直接读能力表。"
+    },
+    {
+      "name": "price_publish_operation_ownership",
+      "requirement": "定价发布在一个操作内完成报价完整性、租户费率一致性、范围、生效时间、候选对应、幂等与原子写入；HTTP 只解析和映射。"
+    },
+    {
+      "name": "console_availability_and_readback_ownership",
+      "requirement": "Key 可用状态与理由、模型来源与延迟、写后读回结算各只有一处权威；功能页不重复推导服务端已给出的状态。"
     }
   ]
 }

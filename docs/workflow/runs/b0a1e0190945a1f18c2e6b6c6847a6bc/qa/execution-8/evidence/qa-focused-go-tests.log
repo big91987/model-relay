@@ -1,0 +1,7 @@
+## routing policy + architecture fixtures
+ok  	model-relay/internal/routingpolicy	0.433s
+ok  	model-relay/tests/architecture	1.156s
+exit=0
+## focused relay tests (listener-free subset; the listener-dependent atomic test is covered by the host receipt)
+ok  	model-relay/internal/relay	2.135s
+exit=0

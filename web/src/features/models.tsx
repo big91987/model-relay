@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useConsole } from '../shared/context';
-import { enumLabel, money, sourceKind } from '../shared/format';
+import { enumLabel, modelLatencyText, modelSourcesText, money } from '../shared/format';
 import { usePageAction } from '../shared/usePageAction';
 import { usePageData } from '../shared/usePageData';
 import { Actions, AsyncBody, col, DataTable, FactTree } from '../shared/ui';
@@ -19,22 +19,12 @@ export function protocol(value: any): string {
   return `能力类型（${String(kind)}）（以服务核验和调用证据为准）`;
 }
 
-function sources(model: any): string {
-  const items = model.summary?.sources ?? [];
-  return items.map((source: any) => `${source.name} · ${sourceKind(source.source_kind)}`).join('；') || '无候选服务';
-}
-
 function prices(model: any): string {
   const items = model.summary?.sources ?? [];
   if (model.kind === 'speech') {
     return items.map((source: any) => `${source.name}：${money(source.tenant_character_rate)} / 百万字符`).join('；') || '未定价';
   }
   return items.map((source: any) => `${source.name}：输入 ${money(source.tenant_input_rate)} / 输出 ${money(source.tenant_output_rate)} / 百万Token`).join('；') || '未定价';
-}
-
-function latency(model: any): string {
-  const value = model.summary?.average_duration_ms;
-  return value === null || value === undefined ? '未测（当前范围无已结束调用）' : `${value.toFixed(0)} ms（当前范围已结束调用均值）`;
 }
 
 export function ModelsPage() {
@@ -143,12 +133,12 @@ function ModelsTable({ values, favorites, favoritesFailed, onImport }: { values:
           columns={[
             ...(favoritesFailed ? [] : [{ label: '收藏', render: (row: any) => favoriteButton(row) }]),
             col('公共模型', 'alias'),
-            { label: '来源 / 类型', render: row => sources(row) },
+            { label: '来源 / 类型', render: row => modelSourcesText(row) },
             { label: '路由策略', render: row => enumLabel('routing_strategy', row.routing_strategy ?? 'weighted') },
             { label: '协议能力', render: row => protocol(row) },
             col('状态', 'enabled', value => (value ? '启用' : '停用')),
             { label: '当前租户价格（USD）', render: row => prices(row) },
-            { label: '调用延迟', render: row => latency(row) },
+            { label: '调用延迟', render: row => modelLatencyText(row) },
             col('版本', 'revision'),
             {
               label: '操作',
