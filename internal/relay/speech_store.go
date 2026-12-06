@@ -37,6 +37,107 @@ var errSettlementLost = errors.New("speech_settlement_lost")
 // candidate. Both character rates must be non-null and in range, and the price
 // must be effective; otherwise the request is rejected before the provider is
 // called. The stored-row check reuses the publish rule from speech_policy.go.
+// speechStoredCharacterRates adapts the nullable stored columns to the same
+// rule speechCharacterRatesValid enforces at publish time.
+func speechStoredCharacterRates(cost, tenant sql.NullInt64) bool {
+	if !cost.Valid || !tenant.Valid {
+		return false
+	}
+	costValue, tenantValue := cost.Int64, tenant.Int64
+	return speechCharacterRatesValid(&costValue, &tenantValue)
+}
+
+// speechAdmissionFacts is the fact set one admission transaction reads before
+// the pure speech admission rule runs. Stage records which read failed so the
+// decision can still report the same public code the sequential reads did.
+type speechAdmissionFacts struct {
+	RoleOK               bool
+	KeyExists            bool
+	KeyUsable            bool
+	ModelFound           bool
+	ModelEnabled         bool
+	ModelKind            string
+	Granted              int
+	CandidateFound       bool
+	CandidateUpstreamID  int64
+	CandidateRemoteModel string
+	Stage                string
+}
+
+// readSpeechCandidate returns the deterministic speech upstream for an alias:
+// enabled model, enabled candidate, enabled upstream, non-empty credential,
+// ordered by priority DESC, weight DESC, upstream_id ASC. There is no
+// cross-upstream fallback (decision D-2).
+func readSpeechCandidate(transaction *sql.Tx, alias string) (int64, string, bool, error) {
+	var upstreamID int64
+	var remoteModel string
+	err := transaction.QueryRow(`SELECT c.upstream_id,c.remote_model FROM route_candidates c JOIN models m ON m.alias=c.alias JOIN upstream u ON u.id=c.upstream_id WHERE c.alias=? AND m.enabled=1 AND c.enabled=1 AND u.enabled=1 AND length(u.token)>0 ORDER BY c.priority DESC,c.weight DESC,c.upstream_id ASC LIMIT 1`, alias).Scan(&upstreamID, &remoteModel)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, "", false, nil
+	}
+	if err != nil {
+		return 0, "", false, err
+	}
+	return upstreamID, remoteModel, true, nil
+}
+
+// readSpeechAdmissionFacts loads the authorization chain and deterministic
+// candidate on the caller's admission transaction. The caller passes these
+// facts to speechAdmissionDecision; storage never decides and policy never
+// queries.
+func readSpeechAdmissionFacts(transaction *sql.Tx, principal Principal, tenantID, keyID, alias string, now time.Time) speechAdmissionFacts {
+	facts := speechAdmissionFacts{}
+	if _, err := scopedRole(transaction, principal, tenantID); err != nil {
+		return facts
+	}
+	facts.RoleOK = true
+	exists, usable := consoleKeyAccess(transaction, principal, tenantID, keyID, now)
+	facts.KeyExists, facts.KeyUsable = exists, usable
+	var enabled bool
+	var kind string
+	if err := transaction.QueryRow("SELECT enabled,kind FROM models WHERE alias=?", alias).Scan(&enabled, &kind); err != nil {
+		if !errors.Is(err, sql.ErrNoRows) {
+			facts.Stage = "model"
+		}
+		return facts
+	}
+	facts.ModelFound, facts.ModelEnabled, facts.ModelKind = true, enabled, kind
+	if kind != endpointSpeech || !enabled {
+		return facts
+	}
+	var granted int
+	if err := transaction.QueryRow("SELECT count(*) FROM "+modelGrantJoin+" WHERE k.key_id=? AND k.alias=?", keyID, alias).Scan(&granted); err != nil {
+		facts.Stage = "grant"
+		return facts
+	}
+	facts.Granted = granted
+	if granted == 0 {
+		return facts
+	}
+	upstreamID, remoteModel, ok, err := readSpeechCandidate(transaction, alias)
+	if err != nil {
+		facts.Stage = "candidate"
+		return facts
+	}
+	facts.CandidateFound, facts.CandidateUpstreamID, facts.CandidateRemoteModel = ok, upstreamID, remoteModel
+	return facts
+}
+
+// speechAuthorizedModel is the storage adapter used by the sync and async
+// admission paths: read the facts on the caller's transaction, then apply the
+// pure decision rule.
+func speechAuthorizedModel(transaction *sql.Tx, principal Principal, tenantID, keyID, alias string, now time.Time) (int64, string, string, bool) {
+	return speechAdmissionDecision(readSpeechAdmissionFacts(transaction, principal, tenantID, keyID, alias, now))
+}
+
+// speechCallableModels is the set form of the speech grant predicate
+// speechAdmissionDecision confirms: the enabled speech aliases a key may use
+// right now. It lives with the speech storage operations (not in the keys
+// adapter) so the console projection and admission share one grant join.
+func speechCallableModels(transaction *sql.Tx, keyID string) ([]string, error) {
+	return stringList(transaction, "SELECT m.alias FROM models m JOIN "+modelGrantJoin+" WHERE k.key_id=? AND m.alias=k.alias AND m.enabled=1 AND m.kind=? ORDER BY m.alias", keyID, endpointSpeech)
+}
+
 func speechPriceFor(transaction *sql.Tx, alias string, upstreamID int64, now time.Time) (speechPrice, bool, error) {
 	var price speechPrice
 	var cost, tenant sql.NullInt64
@@ -471,21 +572,18 @@ func enrichSpeechRows(transaction *sql.Tx, values []map[string]any, now time.Tim
 	}
 	// A synthesis that used a private cloned voice is marked with its source;
 	// the voice id lookup is the durable discriminator (the create row's own
-	// projection comes from the clone owner).
-	rows, err = transaction.Query("SELECT voice_id FROM speech_clone_jobs WHERE voice_id IN (SELECT voice_id FROM speech_syntheses WHERE request_id IN ("+placeholders+"))", arguments...)
+	// projection comes from the clone owner). The shared log composes that
+	// answer through the clone capability's read instead of querying its table.
+	voiceIDs := []string{}
+	for _, value := range values {
+		if voiceID, ok := value["voice_id"].(string); ok {
+			voiceIDs = append(voiceIDs, voiceID)
+		}
+	}
+	cloned, err := speechCloneVoiceIDs(transaction, voiceIDs)
 	if err != nil {
 		return err
 	}
-	cloned := map[string]bool{}
-	for rows.Next() {
-		var voiceID string
-		if err := rows.Scan(&voiceID); err != nil {
-			rows.Close()
-			return err
-		}
-		cloned[voiceID] = true
-	}
-	rows.Close()
 	for _, value := range values {
 		if voiceID, _ := value["voice_id"].(string); cloned[voiceID] {
 			value["voice_source"] = "cloned"

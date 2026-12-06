@@ -1,0 +1,15 @@
+## tsc --noEmit
+exit=0
+## vitest run (all)
+Not implemented: HTMLMediaElement's play() method
+Not implemented: HTMLMediaElement's play() method
+
+ Test Files  32 passed (32)
+      Tests  216 passed (216)
+   Start at  12:28:07
+   Duration  3.31s (environment 47%, tests 36%, setup 11%, transform 3%, import 2%, worker 1%)
+
+Environment  jsdom was created 32 times · 13.12s total, 47% of tracked time
+             create it once per worker with pool: 'vmThreads' (keeps per-file isolation) or isolate: false (shares it across files)
+             learn more: https://vitest.dev/guide/improving-performance#test-environments
+

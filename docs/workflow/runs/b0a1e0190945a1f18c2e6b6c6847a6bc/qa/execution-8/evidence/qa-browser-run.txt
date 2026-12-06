@@ -1,0 +1,32 @@
+# QA independent browser run (project browser check)
+
+tool: workspace project browser runtime 3a92277ecccb32ab6ec0039e0ab068918388118625aff090a4dd9e85bf8b1c06
+scope: default (real Go service, controlled loopback upstream, three viewports)
+started_utc: 2026-12-06T04:18:07Z
+finished_utc: 2026-12-06T04:23:30Z
+exit_code: 0
+
+BROWSER_CONSOLE_SETUP width=1280 schema=13 sqlite=custom serve=in-process-production-handler policy=controlled-loopback video_poll=1s
+- console-editor-interruption: passed
+- console-faults: passed (issuance/rotation lost-response single mutation, double-normal/double-sse single dispatch)
+- speech-stream-timeline: first_play_before_terminal=true
+- console-theme: passed
+- console-real-go-ui: passed (twelve pages; video text/first-frame submit idempotent-success-preview-download-failure-correction-refresh; keys list search filter and clear recovery; scoped issuance/call/ledger/limit rejection; dialog keyboard; secret cleanup; playground multi-turn streaming context; markdown export states; speech instant/streaming playback download stop; background long-text; speech text-design create/trial/select/synthesise/delete; records request-id exact query)
+- BROWSER_CONSOLE width=1280 result=passed provider=controlled_http_not_supplier
+
+BROWSER_CONSOLE_SETUP width=1440 ... same suites passed; BROWSER_CONSOLE width=1440 result=passed
+BROWSER_CONSOLE_SETUP width=390 ... same suites passed; BROWSER_CONSOLE width=390 result=passed
+BROWSER_PHASE name=console state=end elapsed_ms=323115 ok=true
+
+Screenshots captured by this run (sanitized, controlled data):
+- qa-browser-console-1280.png
+- qa-browser-console-1440.png
+- qa-browser-console-390.png
+The 1280/1440 captures show the candidate API Keys page with 已撤销 / 已启用 / 过渡中
+rows produced by the real Go service; 390 capture shows the responsive sidebar/table.
+
+Not covered by this scope: tests/browser/journeys.mjs J01-J07 (the full browser gate),
+including the J03 data-key-availability assertions and the key-states screenshot.
+That journey was not selected by make verify-change either; QA covered the same key
+states with a temporary React list check (qa-key-availability-ui.log) and the Go
+cross-layer check (qa-key-consistency.log).

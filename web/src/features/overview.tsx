@@ -1,18 +1,8 @@
 import { useConsole } from '../shared/context';
-import { money } from '../shared/format';
+import { modelLatencyText, modelSourcesText, money } from '../shared/format';
 import { usePageAction } from '../shared/usePageAction';
 import { usePageData } from '../shared/usePageData';
 import { AsyncBody, col, DataTable, TechnicalValue } from '../shared/ui';
-
-function sources(model: any): string {
-  const items = model.summary?.sources ?? [];
-  return items.map((source: any) => `${source.name} · ${source.source_kind === 'provider' ? '供应商API' : source.source_kind === 'self_hosted' ? '已有自托管' : '待确认'}`).join('；') || '无候选服务';
-}
-
-function latency(model: any): string {
-  const value = model.summary?.average_duration_ms;
-  return value === null || value === undefined ? '未测（当前范围无已结束调用）' : `${value.toFixed(0)} ms（当前范围已结束调用均值）`;
-}
 
 export function OverviewPage() {
   const c = useConsole();
@@ -81,8 +71,8 @@ export function OverviewPage() {
                 columns={[
                   col('公共模型', 'alias'),
                   col('状态', 'enabled', value => (value ? '启用' : '停用')),
-                  { label: '来源 / 类型', render: row => sources(row) },
-                  { label: '调用延迟', render: row => latency(row) },
+                  { label: '来源 / 类型', render: row => modelSourcesText(row) },
+                  { label: '调用延迟', render: row => modelLatencyText(row) },
                   {
                     label: '操作',
                     render: row => (

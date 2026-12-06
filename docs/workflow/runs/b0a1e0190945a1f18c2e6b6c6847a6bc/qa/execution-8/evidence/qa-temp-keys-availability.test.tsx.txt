@@ -1,0 +1,93 @@
+// TEMPORARY QA check for Issue #201 AC-4.3: the React key list must render the
+// server-provided availability reason verbatim and expose it as
+// data-key-availability, never re-deriving usability in the browser. This file
+// is moved out of the candidate after execution; it is not part of the change.
+import { fireEvent, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { renderApp } from './app-harness';
+
+const tenant = { id: 'tenant-qa', name: 'QA Tenant', active: true, role: 'administrator' };
+
+// Every server availability value the backend can emit, plus a legacy payload
+// with no availability field at all.
+const rows = [
+  ['key-active', 'active', '已启用', 'active'],
+  ['key-grace', 'rotation_grace', '过渡中', 'rotation_grace'],
+  ['key-expired', 'expired', '已过期', 'expired'],
+  ['key-revoked', 'revoked', '已撤销', 'revoked'],
+  ['key-disabled', 'disabled', '已停用', 'disabled'],
+  ['key-nogen', 'no_live_generation', '无可用代际', 'no_live_generation'],
+  ['key-paused', 'tenant_paused', '租户已暂停', 'tenant_paused'],
+  ['key-legacy', undefined, '未知', 'unknown'],
+  ['key-future', 'future_state', '未知（future_state）', 'future_state'],
+] as const;
+
+const keys = rows.map(([id, availability]) => ({
+  id,
+  name: `Key ${id}`,
+  application: 'qa',
+  hint: 'sk-…qa',
+  models: ['qa-model'],
+  enabled: availability === 'disabled' ? false : true,
+  revoked: availability === 'revoked',
+  expires_at: null,
+  revision: 1,
+  availability,
+}));
+
+let calls: Array<{ method: string; url: string }> = [];
+
+function json(value: unknown): Response {
+  return new Response(JSON.stringify(value), { status: 200, headers: { 'Content-Type': 'application/json' } });
+}
+
+function handle(url: URL): Response {
+  const path = url.pathname;
+  if (path === '/healthz') return json({ version: 'qa', storage_schema: 13 });
+  if (path === '/admin/api/session') {
+    return json({ user: { id: 'user-owner', account: 'owner@example.test', platform: false }, csrf: 'csrf', expires_at: '2099-01-01T00:00:00Z' });
+  }
+  if (path === '/admin/api/tenants') return json([tenant]);
+  if (path === `/admin/api/tenants/${tenant.id}/keys`) return json(keys);
+  const limits = path.match(new RegExp(`^/admin/api/tenants/${tenant.id}/keys/([^/]+)/limits$`));
+  if (limits) {
+    return json({ limits: { calls: null, rpm: null, tpm: null, concurrency: null, budget_micro_usd: null, hard: false }, usage: { fee_micro_usd: '0', reserved_micro_usd: '0', calls: 0, rpm: 0, tpm: 0, concurrency: 0, pending: 0 } });
+  }
+  return new Response(JSON.stringify({ error: { code: 'not_found' } }), { status: 404, headers: { 'Content-Type': 'application/json' } });
+}
+
+beforeEach(() => {
+  calls = [];
+  vi.stubGlobal('fetch', vi.fn(async (input: any, init: any = {}) => {
+    const raw = typeof input === 'string' ? input : String(input.url ?? input);
+    const url = new URL(raw, 'http://localhost');
+    calls.push({ method: init.method ?? 'GET', url: url.pathname + url.search });
+    return handle(url);
+  }));
+  window.history.replaceState(null, '', '/admin');
+  window.location.hash = '';
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+describe('QA key availability rendering', () => {
+  it('renders every server availability reason without re-deriving it', async () => {
+    renderApp();
+    await screen.findByRole('button', { name: 'API Keys' });
+    fireEvent.click(screen.getByRole('button', { name: 'API Keys' }));
+
+    await waitFor(() => expect(document.querySelectorAll('[data-key-availability]').length).toBe(rows.length));
+
+    const rendered = Array.from(document.querySelectorAll('[data-key-availability]')).map(node => ({
+      attribute: node.getAttribute('data-key-availability'),
+      text: node.textContent,
+    }));
+    // The table rows render in server order; assert the exact pair for each.
+    const byAttribute = new Map(rendered.map(value => [value.attribute, value.text]));
+    for (const [, , label, attribute] of rows) {
+      expect(byAttribute.get(attribute)).toBe(label);
+    }
+  });
+});

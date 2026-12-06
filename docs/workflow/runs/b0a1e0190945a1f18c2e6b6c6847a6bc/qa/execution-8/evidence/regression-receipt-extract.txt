@@ -1,0 +1,63 @@
+# Automated regression receipt extract (node tests, execution 6)
+receipt_dir: test-results/verification/20261206T035107Z-1457034778
+command: make verify-change -> isolated change selection
+gate_exit: 0 exit_code: 0 cancelled: False
+base: 795b71aa2adcef60342a5ca476e3b72680932343
+candidate_head: 795b71aa2adcef60342a5ca476e3b72680932343
+candidate_worktree_diff_sha256: b953ec2673b92c4f78698309595c566688c0c8439a8bd7336211022cb4082d7e
+source_unchanged: True candidate_unchanged: True
+working_tree_sha256(before): 5696d3cc40e18149500a9171742f0c1bca5b21b1ce8211b89c1e62e6275909ef
+working_tree_sha256(after): 5696d3cc40e18149500a9171742f0c1bca5b21b1ce8211b89c1e62e6275909ef
+versions: {'go': 'go version go1.27.4 darwin/arm64', 'node': 'v26.13.0', 'npm': '11.20.0'}
+dependency_receipt: playwright=1.59.1; resolution=candidate/node_modules; playwright-core=1.59.1; resolution=candidate/node_modules; react=19.3.1; resolution=candidate/node_modules; react-dom=19.3.1; resolution=candidate/node_modules; vite=7.3.8; resolution=candidate/node_modules; typescript=5.9.3; resolution=candidate/node_modules; esbuild=0.28.2; rollup=4.68.8; platform binaries=candidate/node_modules; chromium=Google Chrome for Testing 147.0.7727.15
+
+## CHANGE_SELECTION (from verify.log)
+CHANGE_SELECTION {"status":"ok","groups":[{"id":"full-quick","reason":"rule toolchain via architecture.json (+1 more trigger paths)","commands":[["make","verify-quick-gates"]],"needs_node_deps":true,"budget_ms":1500000},{"id":"go-routing-policy","reason":"rule routing-policy via internal/routingpolicy/policy.go (+1 more trigger paths)","commands":[["go","test","-race","-count=1","-v","./internal/routingpolicy"]],"budget_ms":300000},{"id":"go-tests-architecture","reason":"rule architecture-contract via architecture.json (+11 more trigger paths)","commands":[["go","test","-race","-count=1","-v","./tests/architecture"]],"budget_ms":300000},{"id":"go-relay","reason":"rule relay-go-shared via internal/relay/console_api.go (+16 more trigger paths)","commands":[["go","test","-race","-count=1","-v","-timeout=0","./internal/relay","-parallel=4"]],"uncapped":true,"budget_ms":0}],"outside_rules":[],"widenings":[{"to":"full-quick","reason":"full quick gate already runs: node-frontend, node-react-components, node-lint, browser-console-quick"}],"test_group_count":4}
+
+## Selected groups and stage exits
+- full-quick: make verify-quick-gates: exit=0 execute_ms=447633
+- go-routing-policy: go test -race -count=1 -v ./internal/routingpolicy: exit=0 execute_ms=2742
+- go-tests-architecture: go test -race -count=1 -v ./tests/architecture: exit=0 execute_ms=3623
+- go-relay: go test -race -count=1 -v -timeout=0 ./internal/relay -parallel=4: exit=0 execute_ms=1016023
+
+## Post groups (real suppliers)
+- real-seedance-private: not_run (private_config_absent)
+- real-speech-async-private: not_run (private_config_absent)
+- real-speech-clone-private: not_run (private_config_absent)
+- real-speech-design-private: not_run (private_config_absent)
+- real-speech-private: not_run (private_config_absent)
+- real-speech-stream-private: not_run (private_config_absent)
+
+## Log scan
+PASS lines: 966
+FAIL lines: 0
+DATA RACE lines: 0
+SKIP lines: ['--- SKIP: TestConsoleClockRecoveryWorker (0.00s)']
+
+## Key AC tests observed as PASS in the receipt log
+- TestRouteDecisionWriteFailureIsAtomic: PASS
+- TestSpeechAdmissionFactsAreReadOnTheAdmissionTransaction: PASS
+- TestSpeechAdmissionDecisionKeepsTheFrozenOrder: PASS
+- TestPricePublishRejectionMatrixIsAtomic: PASS
+- TestPricePublishWriteFailureLeavesNoPartialRows: PASS
+- TestPricePublishAppliesAndReplaysIdempotently: PASS
+- TestKeyAvailabilityMatchesGateway: PASS
+- TestRoutingRealHTTPCommittedStreamNeverReplays: PASS
+- TestLatencyRealHTTPConcurrentGenerationAndSequence: PASS
+- TestBeginAttemptRetriesWhileWriterIsBusy: PASS
+- TestSpeechAsyncConcurrentDuplicateSubmits: PASS
+- TestConsoleOperationTypeProjection: PASS
+- TestSpeechCloneCreateDemoSynthesizeDeleteJourney: PASS
+- TestSpeechDesignJourneySelectSynthesizeDelete: PASS
+- TestExplicitUpgradeConservation: PASS
+- TestBackupAndRestore: not found
+- TestKeyConcurrencyLifecycle: PASS
+- TestMeteringCompetitionActualHTTP: PASS
+- TestEmbeddingsBudgetMixedCompetitionActualHTTP: PASS
+
+## Browser stage in the fixed gate
+- BROWSER_PHASE name=console state=start utc=2026-12-06T03:53:32.204514Z
+- BROWSER_CONSOLE width=1280 result=passed provider=controlled_http_not_supplier
+- BROWSER_CONSOLE width=1440 result=passed provider=controlled_http_not_supplier
+- BROWSER_CONSOLE width=390 result=passed provider=controlled_http_not_supplier
+- BROWSER_PHASE name=console state=end utc=2026-12-06T03:58:53.062298Z elapsed_ms=320828 ok=true

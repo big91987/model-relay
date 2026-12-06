@@ -3,7 +3,6 @@ package relay
 import (
 	"bytes"
 	"context"
-	"database/sql"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -174,16 +173,6 @@ func speechCharacterRatesValid(cost, tenant *int64) bool {
 	return cost != nil && tenant != nil && speechCharacterRateValid(*cost) && speechCharacterRateValid(*tenant)
 }
 
-// speechStoredCharacterRates adapts the nullable stored columns to the same
-// rule speechCharacterRatesValid enforces at publish time.
-func speechStoredCharacterRates(cost, tenant sql.NullInt64) bool {
-	if !cost.Valid || !tenant.Valid {
-		return false
-	}
-	costValue, tenantValue := cost.Int64, tenant.Int64
-	return speechCharacterRatesValid(&costValue, &tenantValue)
-}
-
 // speechPricePublishError validates one candidate's speech price row against
 // the first candidate's row: speech rows carry character rates only (token
 // rates stay zero), every candidate shares the tenant character rate, and
@@ -234,21 +223,42 @@ func speechTextDigest(text string) []byte {
 	return digest(text)
 }
 
-// speechCandidate returns the deterministic speech upstream for an alias:
-// enabled model, enabled candidate, enabled upstream, non-empty credential,
-// ordered by priority DESC, weight DESC, upstream_id ASC. There is no
-// cross-upstream fallback (decision D-2).
-func speechCandidate(transaction *sql.Tx, alias string) (int64, string, bool, error) {
-	var upstreamID int64
-	var remoteModel string
-	err := transaction.QueryRow(`SELECT c.upstream_id,c.remote_model FROM route_candidates c JOIN models m ON m.alias=c.alias JOIN upstream u ON u.id=c.upstream_id WHERE c.alias=? AND m.enabled=1 AND c.enabled=1 AND u.enabled=1 AND length(u.token)>0 ORDER BY c.priority DESC,c.weight DESC,c.upstream_id ASC LIMIT 1`, alias).Scan(&upstreamID, &remoteModel)
-	if errors.Is(err, sql.ErrNoRows) {
-		return 0, "", false, nil
+// speechAdmissionDecision is the pure admission rule: given the facts one
+// admission transaction has read, return either the bound candidate or the
+// public rejection code. It performs no I/O, so the transport and the async
+// admission share one rule without owning SQL.
+func speechAdmissionDecision(facts speechAdmissionFacts) (int64, string, string, bool) {
+	if !facts.RoleOK {
+		return 0, "", "not_found", false
 	}
-	if err != nil {
-		return 0, "", false, err
+	if !facts.KeyExists || !facts.KeyUsable {
+		return 0, "", "unauthorized", false
 	}
-	return upstreamID, remoteModel, true, nil
+	if facts.Stage == "model" {
+		return 0, "", "storage_unavailable", false
+	}
+	if !facts.ModelFound {
+		return 0, "", "model_unavailable", false
+	}
+	if facts.ModelKind != endpointSpeech {
+		return 0, "", "model_not_speech", false
+	}
+	if !facts.ModelEnabled {
+		return 0, "", "model_unavailable", false
+	}
+	if facts.Stage == "grant" {
+		return 0, "", "storage_unavailable", false
+	}
+	if facts.Granted == 0 {
+		return 0, "", "model_forbidden", false
+	}
+	if facts.Stage == "candidate" {
+		return 0, "", "storage_unavailable", false
+	}
+	if !facts.CandidateFound {
+		return 0, "", "route_candidate_required", false
+	}
+	return facts.CandidateUpstreamID, facts.CandidateRemoteModel, "", true
 }
 
 // speechSchemaReady reports whether the speech capability's storage domain is
@@ -256,57 +266,6 @@ func speechCandidate(transaction *sql.Tx, alias string) (int64, string, bool, er
 // this one predicate instead of comparing the threshold themselves.
 func speechSchemaReady(schema int) bool {
 	return schema >= speechKindSchema
-}
-
-// speechAuthorizedModel validates the tenant/key/model authorization chain and
-// binds the deterministic candidate. Every rejection happens before any
-// provider call; the transport only maps the returned code to an HTTP status.
-func speechAuthorizedModel(transaction *sql.Tx, principal Principal, tenantID, keyID, alias string, now time.Time) (int64, string, string, bool) {
-	if _, err := scopedRole(transaction, principal, tenantID); err != nil {
-		return 0, "", "not_found", false
-	}
-	exists, usable := consoleKeyAccess(transaction, principal, tenantID, keyID, now)
-	if !exists || !usable {
-		return 0, "", "unauthorized", false
-	}
-	var enabled bool
-	var kind string
-	if err := transaction.QueryRow("SELECT enabled,kind FROM models WHERE alias=?", alias).Scan(&enabled, &kind); err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return 0, "", "model_unavailable", false
-		}
-		return 0, "", "storage_unavailable", false
-	}
-	if kind != endpointSpeech {
-		return 0, "", "model_not_speech", false
-	}
-	if !enabled {
-		return 0, "", "model_unavailable", false
-	}
-	var granted int
-	if err := transaction.QueryRow("SELECT count(*) FROM "+modelGrantJoin+" WHERE k.key_id=? AND k.alias=?", keyID, alias).Scan(&granted); err != nil {
-		return 0, "", "storage_unavailable", false
-	}
-	if granted == 0 {
-		return 0, "", "model_forbidden", false
-	}
-	upstreamID, remoteModel, ok, err := speechCandidate(transaction, alias)
-	if err != nil {
-		return 0, "", "storage_unavailable", false
-	}
-	if !ok {
-		return 0, "", "route_candidate_required", false
-	}
-	return upstreamID, remoteModel, "", true
-}
-
-// speechCallableModels is the set form of the speech grant predicate
-// speechAuthorizedModel confirms: the enabled speech aliases a key may use
-// right now. It lives with the speech authorization rule (not in the keys
-// adapter) so the console projection and the admission decision share one
-// owner and one grant join (architecture review: business_rule_ownership).
-func speechCallableModels(transaction *sql.Tx, keyID string) ([]string, error) {
-	return stringList(transaction, "SELECT m.alias FROM models m JOIN "+modelGrantJoin+" WHERE k.key_id=? AND m.alias=k.alias AND m.enabled=1 AND m.kind=? ORDER BY m.alias", keyID, endpointSpeech)
 }
 
 // speechReconciliationInput is the platform operator's confirmed character

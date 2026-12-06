@@ -3,7 +3,7 @@ import { money } from '../shared/format';
 import { usePageAction } from '../shared/usePageAction';
 import { usePageData } from '../shared/usePageData';
 import { ActionButton, AsyncBody, col, DataTable, FactTree, FilterForm } from '../shared/ui';
-import { exportData, requestDetail } from './editors';
+import { exportData, requestDetail } from '../requests';
 
 export function RecordsPage() {
   const c = useConsole();

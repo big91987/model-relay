@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { useConsole } from '../shared/context';
 import { errorMessage } from '../shared/errors';
-import { requestDetail } from './editors';
+import { requestDetail } from '../requests';
+import { usePageReadback } from '../shared/pageReadback';
 import { playgroundMarkdownFilename, savePlaygroundMarkdown } from './playground-export';
 
 // 会话内 Key 与对话轮只存在于本页面组件状态：外壳以 pageKey 挂载页面，切页、
@@ -170,6 +171,9 @@ export function PlaygroundPage() {
   const busyRef = useRef(false);
   const controllerRef = useRef<AbortController | null>(null);
   const roundSeq = useRef(0);
+
+  // The playground's primary reads are the chat catalog and the selectable keys.
+  usePageReadback(chatModels === null || availableKeys === null, catalogError ? new Error(catalogError) : keyChoicesError ? new Error(keyChoicesError) : null);
 
   // 模型选择来自当前范围目录；只读 catalog 响应携带 kind，页面过滤启用且
   // kind=chat 的模型。读取失败保持显式错误与重试，不降级为自由文本输入。

@@ -111,18 +111,40 @@ export function enumLabel(field: string, value: any, record: Record<string, any>
   return value;
 }
 
-export function keyStatus(key: any, now: number = Date.now()): string {
-  if (key.revoked === true) return '已撤销';
-  if (key.enabled === false) return '已停用';
-  if (key.enabled !== true || key.revoked !== false) return '未知';
-  if (key.expires_at !== null && key.expires_at !== undefined) {
-    const expiry = Date.parse(key.expires_at);
-    if (!Number.isFinite(expiry)) return '未知';
-    if (expiry <= now) return '已过期';
-  }
-  if (!Array.isArray(key.generations)) return '未知';
-  const grace = key.generations.some((generation: any) => !generation.retired && generation.expires !== null && generation.expires !== undefined && Date.parse(generation.expires) > now);
-  return grace ? '过渡中' : '已启用';
+// keyAvailabilityText is presentation only: the server's `availability` field is
+// the sole authority for whether a key may be used and why. A missing or
+// unrecognised value stays visibly unknown instead of being shown as available.
+const keyAvailability: Record<string, string> = {
+  active: '已启用',
+  rotation_grace: '过渡中',
+  expired: '已过期',
+  revoked: '已撤销',
+  disabled: '已停用',
+  no_live_generation: '无可用代际',
+  tenant_paused: '租户已暂停',
+};
+export function keyAvailabilityText(key: any): string {
+  const value = key?.availability;
+  if (typeof value !== 'string' || value === '') return '未知';
+  return Object.prototype.hasOwnProperty.call(keyAvailability, value) ? keyAvailability[value] : `未知（${value}）`;
+}
+
+// modelSourcesText is the single display rule for a model's candidate sources,
+// shared by the overview and model pages. unspecified/absent kinds read as
+// pending confirmation; an unknown kind stays diagnosable.
+export function modelSourcesText(model: any): string {
+  const items = Array.isArray(model?.summary?.sources) ? model.summary.sources : [];
+  if (items.length === 0) return '无候选服务';
+  return items.map((source: any) => `${source?.name ?? '未知'} · ${sourceKind(source?.source_kind)}`).join('；');
+}
+
+// modelLatencyText is the single display rule for the observed average of ended
+// calls. No sample is an explicit "not measured", never zero or blank.
+export function modelLatencyText(model: any): string {
+  const value = model?.summary?.average_duration_ms ?? model?.average_duration_ms;
+  if (value === null || value === undefined) return '未测（当前范围无已结束调用）';
+  if (typeof value !== 'number' || !Number.isFinite(value)) return '未知';
+  return `${value.toFixed(0)} ms（当前范围已结束调用均值）`;
 }
 
 export const TECHNICAL_FIELDS = ['url', 'alias', 'id', 'hint', 'account'];

@@ -1,0 +1,49 @@
+package relay
+
+import (
+	"encoding/json"
+	"testing"
+)
+
+// TestQAKeyAvailabilityRotationEndMatchesGateway is a QA temporary check (run
+// through go test -overlay; not part of the candidate). It covers the one
+// lifecycle transition the shipped key_availability_test does not: after an
+// hour-long grace window is ended with retire-previous, the list must report the
+// key as active/usable again while the retired credential is refused.
+func TestQAKeyAvailabilityRotationEndMatchesGateway(t *testing.T) {
+	fixture := newSpeechFixture(t)
+	if row := listedKey(t, fixture, fixture.keyID); row["availability"] != "active" || row["usable"] != true {
+		t.Fatalf("initial state: %+v", row)
+	}
+	detail := listedKey(t, fixture, fixture.keyID)
+	rotation := speechAdminOp(t, fixture, "POST", "tenants/"+fixture.tenant+"/keys/"+fixture.keyID+"/rotations", map[string]any{"transition_hours": 1, "expected_revision": detail["revision"]}, "qa-rotation-end-rotate")
+	if rotation.Code != 200 {
+		t.Fatalf("rotate: %d %s", rotation.Code, rotation.Body.String())
+	}
+	var issued map[string]any
+	if err := json.Unmarshal(rotation.Body.Bytes(), &issued); err != nil {
+		t.Fatal(err)
+	}
+	fresh, _ := issued["key"].(string)
+	if fresh == "" {
+		t.Fatalf("rotation did not return a secret: %s", rotation.Body.String())
+	}
+	if row := listedKey(t, fixture, fixture.keyID); row["availability"] != "rotation_grace" || row["usable"] != true {
+		t.Fatalf("grace state: %+v", row)
+	}
+	detail = listedKey(t, fixture, fixture.keyID)
+	retire := speechAdminOp(t, fixture, "POST", "tenants/"+fixture.tenant+"/keys/"+fixture.keyID+"/retire-previous", map[string]any{"expected_revision": detail["revision"]}, "qa-rotation-end-retire")
+	if retire.Code != 200 {
+		t.Fatalf("retire: %d %s", retire.Code, retire.Body.String())
+	}
+	row := listedKey(t, fixture, fixture.keyID)
+	if row["availability"] != "active" || row["usable"] != true {
+		t.Fatalf("state after ending the transition: %+v", row)
+	}
+	if status := speechGatewayStatus(fixture, fixture.key); status != 401 {
+		t.Fatalf("retired credential status %d, wanted 401", status)
+	}
+	if status := speechGatewayStatus(fixture, fresh); status != 200 {
+		t.Fatalf("current credential status %d, wanted 200", status)
+	}
+}

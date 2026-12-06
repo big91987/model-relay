@@ -1,0 +1,6 @@
+## make format-check
+exit=0
+## make vet
+console build up to date (9dc1cad54d85)
+go vet ./...
+exit=0

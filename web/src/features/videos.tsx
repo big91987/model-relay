@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useConsole } from '../shared/context';
+import { usePageReadback } from '../shared/pageReadback';
 import { errorMessage } from '../shared/errors';
 import { COPY } from '../shared/copy';
 import { AsyncBody } from '../shared/ui';
@@ -198,6 +199,10 @@ export function VideosPage() {
   const [listError, setListError] = useState('');
   const [schemaRequired, setSchemaRequired] = useState(false);
   const nonce = useRef(0);
+
+  // The page's primary reads are the catalog and the task list; the shell's
+  // acknowledged-write readback waits for both and reports a real failure.
+  usePageReadback(models === null || tasks === null, catalogError ? new Error(catalogError) : listError ? new Error(listError) : null);
 
   const fingerprint = () => JSON.stringify({ provider, alias, prompt, duration, resolution, ratio, audio, image: image?.id ?? '' });
 

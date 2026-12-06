@@ -2,7 +2,8 @@ import { useConsole } from '../shared/context';
 import { money } from '../shared/format';
 import { usePageData } from '../shared/usePageData';
 import { Actions, AsyncBody, col, DataTable, FactTree, LimitSummary } from '../shared/ui';
-import { editorAction, exportData, priceEditor } from './editors';
+import { exportData } from '../requests';
+import { editorAction, priceEditor } from './editors';
 
 // A bill is addressed by two different server route shapes and both are
 // correct. Listing and closing a period live under the tenant

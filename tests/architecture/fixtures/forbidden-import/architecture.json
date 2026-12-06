@@ -1,0 +1,15 @@
+{
+  "source_roots": ["internal"],
+  "languages": ["go"],
+  "exclude": ["**/*_test.go"],
+  "documents": ["README.md"],
+  "modules": [
+    {
+      "name": "routing-policy",
+      "paths": ["internal/routingpolicy/**"],
+      "allow": [],
+      "allow_external": [],
+      "forbid_imports": ["database/sql*", "net/http*"]
+    }
+  ]
+}

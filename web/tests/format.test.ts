@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { characterCount, enumLabel, keyStatus, money } from '../src/shared/format';
+import { characterCount, enumLabel, keyAvailabilityText, modelLatencyText, modelSourcesText, money } from '../src/shared/format';
 
 describe('money', () => {
   it('uses integer micro USD with six decimals', () => {
@@ -34,14 +34,36 @@ describe('enum labels', () => {
   });
 });
 
-describe('key status', () => {
-  const now = Date.parse('2027-01-01T00:00:00Z');
-  it('distinguishes grace and revocation', () => {
-    expect(keyStatus({ enabled: true, revoked: false, generations: [] }, now)).toBe('已启用');
-    expect(keyStatus({ enabled: true, revoked: false, generations: [{ retired: false, expires: '2027-01-01T01:00:00Z' }] }, now)).toBe('过渡中');
-    expect(keyStatus({ enabled: true, revoked: true, generations: [] }, now)).toBe('已撤销');
-    expect(keyStatus({ enabled: false, revoked: false, generations: [] }, now)).toBe('已停用');
-    expect(keyStatus({ enabled: true, revoked: false, expires_at: '2026-01-01T00:00:00Z', generations: [] }, now)).toBe('已过期');
+describe('key availability', () => {
+  it('renders the server reason for every lifecycle state', () => {
+    expect(keyAvailabilityText({ availability: 'active' })).toBe('已启用');
+    expect(keyAvailabilityText({ availability: 'rotation_grace' })).toBe('过渡中');
+    expect(keyAvailabilityText({ availability: 'expired' })).toBe('已过期');
+    expect(keyAvailabilityText({ availability: 'revoked' })).toBe('已撤销');
+    expect(keyAvailabilityText({ availability: 'disabled' })).toBe('已停用');
+    expect(keyAvailabilityText({ availability: 'no_live_generation' })).toBe('无可用代际');
+    expect(keyAvailabilityText({ availability: 'tenant_paused' })).toBe('租户已暂停');
+  });
+  it('never infers availability in the browser', () => {
+    // A legacy payload without the field must not be shown as usable.
+    expect(keyAvailabilityText({ enabled: true, revoked: false, generations: [] })).toBe('未知');
+    expect(keyAvailabilityText({ availability: 'future_state' })).toBe('未知（future_state）');
+  });
+});
+
+describe('model source and latency display', () => {
+  it('shares one source rule and keeps unknown kinds diagnosable', () => {
+    expect(modelSourcesText({ summary: { sources: [{ name: 'alpha', source_kind: 'provider' }, { name: 'beta', source_kind: 'self_hosted' }] } })).toBe('alpha · 供应商API；beta · 已有自托管');
+    expect(modelSourcesText({ summary: { sources: [{ name: 'gamma', source_kind: 'unspecified' }] } })).toBe('gamma · 待确认');
+    expect(modelSourcesText({ summary: { sources: [{ name: 'delta', source_kind: 'future' }] } })).toBe('delta · 未知（future）');
+    expect(modelSourcesText({ summary: { sources: [] } })).toBe('无候选服务');
+    expect(modelSourcesText({})).toBe('无候选服务');
+  });
+  it('distinguishes no samples from measured values', () => {
+    expect(modelLatencyText({ summary: { average_duration_ms: null } })).toBe('未测（当前范围无已结束调用）');
+    expect(modelLatencyText({ summary: {} })).toBe('未测（当前范围无已结束调用）');
+    expect(modelLatencyText({ summary: { average_duration_ms: 12.6 } })).toBe('13 ms（当前范围已结束调用均值）');
+    expect(modelLatencyText({ summary: { average_duration_ms: '12' } })).toBe('未知');
   });
 });
 

@@ -22,6 +22,34 @@ type speechCloneProfile struct {
 	Revision   int64
 }
 
+// speechCloneVoiceIDs reports which of the given voice ids were created by the
+// clone capability. The shared request log composes voice_source through this
+// capability-owned read instead of querying speech_clone_jobs itself.
+func speechCloneVoiceIDs(transaction *sql.Tx, voiceIDs []string) (map[string]bool, error) {
+	values := map[string]bool{}
+	if len(voiceIDs) == 0 {
+		return values, nil
+	}
+	placeholders := strings.TrimSuffix(strings.Repeat("?,", len(voiceIDs)), ",")
+	arguments := make([]any, len(voiceIDs))
+	for position, voiceID := range voiceIDs {
+		arguments[position] = voiceID
+	}
+	rows, err := transaction.Query("SELECT voice_id FROM speech_clone_jobs WHERE voice_id IN ("+placeholders+")", arguments...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var voiceID string
+		if err := rows.Scan(&voiceID); err != nil {
+			return nil, err
+		}
+		values[voiceID] = true
+	}
+	return values, rows.Err()
+}
+
 func speechCloneProfileFor(source videoQueryer, alias string) (speechCloneProfile, bool, error) {
 	var profile speechCloneProfile
 	var price sql.NullInt64

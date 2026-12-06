@@ -1,0 +1,6 @@
+=== RUN   TestQADiagnoseGatewayStatusOnActiveSpeechFixture
+    qa_temp_diag_test.go:31: active chat status=403 models status=200
+    qa_temp_diag_test.go:35: paused chat status=403 models status=403
+--- PASS: TestQADiagnoseGatewayStatusOnActiveSpeechFixture (0.31s)
+PASS
+ok  	model-relay/internal/relay	0.759s

@@ -1,0 +1,139 @@
+package relay
+
+import (
+	"encoding/json"
+	"net/http/httptest"
+	"testing"
+)
+
+// qaCredentialStatus probes the public credential path with an endpoint the
+// shipped speech fixture key is actually allowed to use. Unlike the chat
+// completion probe, an active key gets 200 here, so a 403/401 is discriminating.
+func qaCredentialStatus(t *testing.T, fixture *speechFixture, key string) (int, string) {
+	t.Helper()
+	request := httptest.NewRequest("GET", "http://127.0.0.1:5544/v1/models", nil)
+	request.Header.Set("Authorization", "Bearer "+key)
+	response := httptest.NewRecorder()
+	fixture.server.ServeHTTP(response, request)
+	var body struct {
+		Error struct {
+			Code string `json:"code"`
+		} `json:"error"`
+	}
+	_ = json.Unmarshal(response.Body.Bytes(), &body)
+	return response.Code, body.Error.Code
+}
+
+// TestQAKeyAvailabilityConsistency is a QA temporary check (go test -overlay;
+// not part of the candidate). It re-verifies the AC-4.2 user result on the
+// shipped operations with a discriminating credential probe: the list reason
+// and the actual call result must agree for every lifecycle state, including
+// the rotation end state the shipped test does not cover.
+func TestQAKeyAvailabilityConsistency(t *testing.T) {
+	fixture := newSpeechFixture(t)
+	assert := func(want string, usable bool, status int, code string) {
+		t.Helper()
+		row := listedKey(t, fixture, fixture.keyID)
+		if row["availability"] != want || row["usable"] != usable {
+			t.Fatalf("list %v/%v, wanted %s/%t", row["availability"], row["usable"], want, usable)
+		}
+		got, gotCode := qaCredentialStatus(t, fixture, fixture.key)
+		if got != status || (code != "" && gotCode != code) {
+			t.Fatalf("%s: call %d %q, wanted %d %q", want, got, gotCode, status, code)
+		}
+	}
+	assert("active", true, 200, "")
+
+	if _, err := fixture.server.Store.DB.Exec("UPDATE tenants SET active=0 WHERE id=?", fixture.tenant); err != nil {
+		t.Fatal(err)
+	}
+	assert("tenant_paused", false, 403, "tenant_paused")
+	if _, err := fixture.server.Store.DB.Exec("UPDATE tenants SET active=1 WHERE id=?", fixture.tenant); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := fixture.server.Store.DB.Exec("UPDATE key_controls SET expires=? WHERE key_id=?", "2020-01-01T00:00:00Z", fixture.keyID); err != nil {
+		t.Fatal(err)
+	}
+	assert("expired", false, 401, "")
+	if _, err := fixture.server.Store.DB.Exec("UPDATE key_controls SET expires=NULL WHERE key_id=?", fixture.keyID); err != nil {
+		t.Fatal(err)
+	}
+
+	// Rotation grace: old credential still accepted.
+	detail := listedKey(t, fixture, fixture.keyID)
+	rotation := speechAdminOp(t, fixture, "POST", "tenants/"+fixture.tenant+"/keys/"+fixture.keyID+"/rotations", map[string]any{"transition_hours": 1, "expected_revision": detail["revision"]}, "qa-consistency-rotate")
+	if rotation.Code != 200 {
+		t.Fatalf("rotate: %d %s", rotation.Code, rotation.Body.String())
+	}
+	var issued map[string]any
+	if err := json.Unmarshal(rotation.Body.Bytes(), &issued); err != nil {
+		t.Fatal(err)
+	}
+	fresh, _ := issued["key"].(string)
+	previous := fixture.key
+	row := listedKey(t, fixture, fixture.keyID)
+	if row["availability"] != "rotation_grace" || row["usable"] != true {
+		t.Fatalf("grace list: %+v", row)
+	}
+	if status, code := qaCredentialStatus(t, fixture, previous); status != 200 {
+		t.Fatalf("grace previous credential %d %q", status, code)
+	}
+	if status, code := qaCredentialStatus(t, fixture, fresh); status != 200 {
+		t.Fatalf("grace current credential %d %q", status, code)
+	}
+
+	// End the transition: the retired credential is refused, the current one
+	// works, and the list returns to active.
+	detail = listedKey(t, fixture, fixture.keyID)
+	retire := speechAdminOp(t, fixture, "POST", "tenants/"+fixture.tenant+"/keys/"+fixture.keyID+"/retire-previous", map[string]any{"expected_revision": detail["revision"]}, "qa-consistency-retire")
+	if retire.Code != 200 {
+		t.Fatalf("retire: %d %s", retire.Code, retire.Body.String())
+	}
+	row = listedKey(t, fixture, fixture.keyID)
+	if row["availability"] != "active" || row["usable"] != true {
+		t.Fatalf("post-transition list: %+v", row)
+	}
+	if status, code := qaCredentialStatus(t, fixture, previous); status != 401 {
+		t.Fatalf("retired credential %d %q", status, code)
+	}
+	if status, code := qaCredentialStatus(t, fixture, fresh); status != 200 {
+		t.Fatalf("current credential %d %q", status, code)
+	}
+	fixture.key = fresh
+
+	// Disabled through the shipped update operation.
+	detail = listedKey(t, fixture, fixture.keyID)
+	models, _ := detail["models"].([]any)
+	modelList := []string{}
+	for _, model := range models {
+		modelList = append(modelList, model.(string))
+	}
+	update := func(enabled bool) map[string]any {
+		return map[string]any{"name": detail["name"], "application": detail["application"], "expires_at": detail["expires_at"], "enabled": enabled, "models": modelList, "diagnostic_members": []string{}, "expected_revision": detail["revision"]}
+	}
+	if response := speechAdminOp(t, fixture, "PATCH", "tenants/"+fixture.tenant+"/keys/"+fixture.keyID, update(false), "qa-consistency-disable"); response.Code != 200 {
+		t.Fatalf("disable: %d %s", response.Code, response.Body.String())
+	}
+	assert("disabled", false, 401, "")
+	detail = listedKey(t, fixture, fixture.keyID)
+	if response := speechAdminOp(t, fixture, "PATCH", "tenants/"+fixture.tenant+"/keys/"+fixture.keyID, update(true), "qa-consistency-enable"); response.Code != 200 {
+		t.Fatalf("enable: %d", response.Code)
+	}
+
+	// No live generation.
+	if _, err := fixture.server.Store.DB.Exec("UPDATE key_generations SET retired=1 WHERE key_id=?", fixture.keyID); err != nil {
+		t.Fatal(err)
+	}
+	assert("no_live_generation", false, 401, "")
+	if _, err := fixture.server.Store.DB.Exec("UPDATE key_generations SET retired=0 WHERE key_id=?", fixture.keyID); err != nil {
+		t.Fatal(err)
+	}
+
+	// Revocation.
+	detail = listedKey(t, fixture, fixture.keyID)
+	if response := speechAdminOp(t, fixture, "POST", "tenants/"+fixture.tenant+"/keys/"+fixture.keyID+"/revoke", map[string]any{"expected_revision": detail["revision"]}, "qa-consistency-revoke"); response.Code != 200 {
+		t.Fatalf("revoke: %d", response.Code)
+	}
+	assert("revoked", false, 401, "")
+}
