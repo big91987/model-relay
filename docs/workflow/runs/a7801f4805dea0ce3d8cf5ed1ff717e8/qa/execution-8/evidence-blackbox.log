@@ -1,0 +1,132 @@
+== AC-1 version entries ==
+PASS AC1 candidate-dev `version` exit 0 :: rc=0
+PASS AC1 candidate-dev `version` stdout exactly 'dev'+LF :: stdout=b'dev\n'
+PASS AC1 candidate-dev `version` stderr empty :: stderr=b''
+PASS AC1 candidate-dev `version` creates nothing :: entries=[]
+PASS AC1 candidate-dev `--version` exit 0 :: rc=0
+PASS AC1 candidate-dev `--version` stdout exactly 'dev'+LF :: stdout=b'dev\n'
+PASS AC1 candidate-dev `--version` stderr empty :: stderr=b''
+PASS AC1 candidate-dev `--version` creates nothing :: entries=[]
+PASS AC1 candidate-injected `version` exit 0 :: rc=0
+PASS AC1 candidate-injected `version` stdout exactly 'qa207-4.2.1'+LF :: stdout=b'qa207-4.2.1\n'
+PASS AC1 candidate-injected `version` stderr empty :: stderr=b''
+PASS AC1 candidate-injected `version` creates nothing :: entries=[]
+PASS AC1 candidate-injected `--version` exit 0 :: rc=0
+PASS AC1 candidate-injected `--version` stdout exactly 'qa207-4.2.1'+LF :: stdout=b'qa207-4.2.1\n'
+PASS AC1 candidate-injected `--version` stderr empty :: stderr=b''
+PASS AC1 candidate-injected `--version` creates nothing :: entries=[]
+PASS AC1/AC3 dev deployment-contract exit 0 :: rc=0 stderr=b''
+PASS AC1/AC3 dev deployment-contract byte-identical to baseline :: candidate=b'{"binary_version":"dev","contract_version":1,"storage":{"backup_schemas":[1,2,3,4,5,6,7,8,9,10,11,12,13],"explicit_upgra' baseline=b'{"binary_version":"dev","contract_version":1,"storage":{"backup_schemas":[1,2,3,4,5,6,7,8,9,10,11,12,13],"explicit_upgra'
+PASS AC3 dev deployment-contract single JSON value :: trailing=''
+PASS AC1 dev contract binary_version=dev :: binary_version='dev'
+PASS AC3 dev contract_version=1 and storage fields preserved :: keys=['binary_version', 'contract_version', 'storage'] storage_keys=['backup_schemas', 'explicit_upgrade', 'init_schema', 'restore_schemas', 'serve_schemas', 'sqlite_path', 'upgrade_from']
+PASS AC1/AC3 injected deployment-contract exit 0 :: rc=0 stderr=b''
+PASS AC1/AC3 injected deployment-contract byte-identical to baseline :: candidate=b'{"binary_version":"qa207-4.2.1","contract_version":1,"storage":{"backup_schemas":[1,2,3,4,5,6,7,8,9,10,11,12,13],"explic' baseline=b'{"binary_version":"qa207-4.2.1","contract_version":1,"storage":{"backup_schemas":[1,2,3,4,5,6,7,8,9,10,11,12,13],"explic'
+PASS AC3 injected deployment-contract single JSON value :: trailing=''
+PASS AC1 injected contract binary_version=qa207-4.2.1 :: binary_version='qa207-4.2.1'
+PASS AC3 injected contract_version=1 and storage fields preserved :: keys=['binary_version', 'contract_version', 'storage'] storage_keys=['backup_schemas', 'explicit_upgrade', 'init_schema', 'restore_schemas', 'serve_schemas', 'sqlite_path', 'upgrade_from']
+== AC-2 local state independence ==
+PASS AC2 `version` fresh empty workspace, SQLITE_PATH unset: exit 0 + dev\n :: rc=0 stdout=b'dev\n' stderr=b''
+PASS AC2 `version` fresh empty workspace, SQLITE_PATH unset: workspace unchanged :: before={} after={}
+PASS AC2 `version` invalid SQLITE_PATH: exit 0 + dev\n :: rc=0 stdout=b'dev\n' stderr=b''
+PASS AC2 `version` invalid SQLITE_PATH: workspace unchanged :: before={} after={}
+PASS AC2 `version` blank SQLITE_PATH: exit 0 + dev\n :: rc=0 stdout=b'dev\n' stderr=b''
+PASS AC2 `version` blank SQLITE_PATH: workspace unchanged :: before={} after={}
+PASS AC2 `version` nonexistent data dir in SQLITE_PATH: exit 0 + dev\n :: rc=0 stdout=b'dev\n' stderr=b''
+PASS AC2 `version` nonexistent data dir in SQLITE_PATH: workspace unchanged :: before={} after={}
+PASS AC2 `version` read-only workspace: exit 0 + dev\n :: rc=0 stdout=b'dev\n' stderr=b''
+PASS AC2 `version` read-only workspace: still empty :: entries=[]
+PASS AC2 `version` trap db/key workspace: exit 0 + dev\n :: rc=0 stdout=b'dev\n' stderr=b''
+PASS AC2 `version` trap db/key workspace: untouched :: before={'relay.db': ('file', '0o600', 30, 'f31e12c11c94e56844df79ee132fc812aa0a50c69024276e554b2207335978f5'), 'relay.key': ('file', '0o0', 36, '<unreadable>')} after={'relay.db': ('file', '0o600', 30, 'f31e12c11c94e56844df79ee132fc812aa0a50c69024276e554b2207335978f5'), 'relay.key': ('file', '0o0', 36, '<unreadable>')}
+PASS AC2 `--version` fresh empty workspace, SQLITE_PATH unset: exit 0 + dev\n :: rc=0 stdout=b'dev\n' stderr=b''
+PASS AC2 `--version` fresh empty workspace, SQLITE_PATH unset: workspace unchanged :: before={} after={}
+PASS AC2 `--version` invalid SQLITE_PATH: exit 0 + dev\n :: rc=0 stdout=b'dev\n' stderr=b''
+PASS AC2 `--version` invalid SQLITE_PATH: workspace unchanged :: before={} after={}
+PASS AC2 `--version` blank SQLITE_PATH: exit 0 + dev\n :: rc=0 stdout=b'dev\n' stderr=b''
+PASS AC2 `--version` blank SQLITE_PATH: workspace unchanged :: before={} after={}
+PASS AC2 `--version` nonexistent data dir in SQLITE_PATH: exit 0 + dev\n :: rc=0 stdout=b'dev\n' stderr=b''
+PASS AC2 `--version` nonexistent data dir in SQLITE_PATH: workspace unchanged :: before={} after={}
+PASS AC2 `--version` read-only workspace: exit 0 + dev\n :: rc=0 stdout=b'dev\n' stderr=b''
+PASS AC2 `--version` read-only workspace: still empty :: entries=[]
+PASS AC2 `--version` trap db/key workspace: exit 0 + dev\n :: rc=0 stdout=b'dev\n' stderr=b''
+PASS AC2 `--version` trap db/key workspace: untouched :: before={'relay.db': ('file', '0o600', 30, 'f31e12c11c94e56844df79ee132fc812aa0a50c69024276e554b2207335978f5'), 'relay.key': ('file', '0o0', 36, '<unreadable>')} after={'relay.db': ('file', '0o600', 30, 'f31e12c11c94e56844df79ee132fc812aa0a50c69024276e554b2207335978f5'), 'relay.key': ('file', '0o0', 36, '<unreadable>')}
+PASS AC2 injected `version` invalid SQLITE_PATH: exit 0 + injected value :: rc=0 stdout=b'qa207-4.2.1\n' stderr=b''
+PASS AC2 nonexistent SQLITE_PATH parent not created :: exists=False
+== AC-3 argument errors, usage discovery, contract regression ==
+PASS AC3 `'version' 'extra'` non-zero exit :: rc=1
+PASS AC3 `'version' 'extra'` empty stdout :: stdout=b''
+PASS AC3 `'version' 'extra'` fixed error without sentinel/path :: stderr=b'Model Relay operation failed: version accepts no arguments\n'
+PASS AC3 `'version' 'extra'` creates nothing :: entries=[]
+PASS AC3 `'version' '--unknown'` non-zero exit :: rc=1
+PASS AC3 `'version' '--unknown'` empty stdout :: stdout=b''
+PASS AC3 `'version' '--unknown'` fixed error without sentinel/path :: stderr=b'Model Relay operation failed: version accepts no arguments\n'
+PASS AC3 `'version' '--unknown'` creates nothing :: entries=[]
+PASS AC3 `'version' '--help'` non-zero exit :: rc=1
+PASS AC3 `'version' '--help'` empty stdout :: stdout=b''
+PASS AC3 `'version' '--help'` fixed error without sentinel/path :: stderr=b'Model Relay operation failed: version accepts no arguments\n'
+PASS AC3 `'version' '--help'` creates nothing :: entries=[]
+PASS AC3 `'version' '--data-dir' '/nonexistent/version-qa-secret-sentinel'` non-zero exit :: rc=1
+PASS AC3 `'version' '--data-dir' '/nonexistent/version-qa-secret-sentinel'` empty stdout :: stdout=b''
+PASS AC3 `'version' '--data-dir' '/nonexistent/version-qa-secret-sentinel'` fixed error without sentinel/path :: stderr=b'Model Relay operation failed: version accepts no arguments\n'
+PASS AC3 `'version' '--data-dir' '/nonexistent/version-qa-secret-sentinel'` creates nothing :: entries=[]
+PASS AC3 `'version' '--key-file' '/nonexistent/version-qa-secret-sentinel'` non-zero exit :: rc=1
+PASS AC3 `'version' '--key-file' '/nonexistent/version-qa-secret-sentinel'` empty stdout :: stdout=b''
+PASS AC3 `'version' '--key-file' '/nonexistent/version-qa-secret-sentinel'` fixed error without sentinel/path :: stderr=b'Model Relay operation failed: version accepts no arguments\n'
+PASS AC3 `'version' '--key-file' '/nonexistent/version-qa-secret-sentinel'` creates nothing :: entries=[]
+PASS AC3 `'version' '--data-dir=/nonexistent/version-qa-secret-sentinel'` non-zero exit :: rc=1
+PASS AC3 `'version' '--data-dir=/nonexistent/version-qa-secret-sentinel'` empty stdout :: stdout=b''
+PASS AC3 `'version' '--data-dir=/nonexistent/version-qa-secret-sentinel'` fixed error without sentinel/path :: stderr=b'Model Relay operation failed: version accepts no arguments\n'
+PASS AC3 `'version' '--data-dir=/nonexistent/version-qa-secret-sentinel'` creates nothing :: entries=[]
+PASS AC3 `'version' ''` non-zero exit :: rc=1
+PASS AC3 `'version' ''` empty stdout :: stdout=b''
+PASS AC3 `'version' ''` fixed error without sentinel/path :: stderr=b'Model Relay operation failed: version accepts no arguments\n'
+PASS AC3 `'version' ''` creates nothing :: entries=[]
+PASS AC3 `'version' '--listen' '127.0.0.1:5544'` non-zero exit :: rc=1
+PASS AC3 `'version' '--listen' '127.0.0.1:5544'` empty stdout :: stdout=b''
+PASS AC3 `'version' '--listen' '127.0.0.1:5544'` fixed error without sentinel/path :: stderr=b'Model Relay operation failed: version accepts no arguments\n'
+PASS AC3 `'version' '--listen' '127.0.0.1:5544'` creates nothing :: entries=[]
+PASS AC3 `'--version' 'extra'` non-zero exit :: rc=1
+PASS AC3 `'--version' 'extra'` empty stdout :: stdout=b''
+PASS AC3 `'--version' 'extra'` fixed error without sentinel/path :: stderr=b'Model Relay operation failed: version accepts no arguments\n'
+PASS AC3 `'--version' 'extra'` creates nothing :: entries=[]
+PASS AC3 `'--version' '--unknown'` non-zero exit :: rc=1
+PASS AC3 `'--version' '--unknown'` empty stdout :: stdout=b''
+PASS AC3 `'--version' '--unknown'` fixed error without sentinel/path :: stderr=b'Model Relay operation failed: version accepts no arguments\n'
+PASS AC3 `'--version' '--unknown'` creates nothing :: entries=[]
+PASS AC3 `'--version' '--help'` non-zero exit :: rc=1
+PASS AC3 `'--version' '--help'` empty stdout :: stdout=b''
+PASS AC3 `'--version' '--help'` fixed error without sentinel/path :: stderr=b'Model Relay operation failed: version accepts no arguments\n'
+PASS AC3 `'--version' '--help'` creates nothing :: entries=[]
+PASS AC3 `'--version' '--data-dir' '/nonexistent/version-qa-secret-sentinel'` non-zero exit :: rc=1
+PASS AC3 `'--version' '--data-dir' '/nonexistent/version-qa-secret-sentinel'` empty stdout :: stdout=b''
+PASS AC3 `'--version' '--data-dir' '/nonexistent/version-qa-secret-sentinel'` fixed error without sentinel/path :: stderr=b'Model Relay operation failed: version accepts no arguments\n'
+PASS AC3 `'--version' '--data-dir' '/nonexistent/version-qa-secret-sentinel'` creates nothing :: entries=[]
+PASS AC3 `'--version' '--key-file' '/nonexistent/version-qa-secret-sentinel'` non-zero exit :: rc=1
+PASS AC3 `'--version' '--key-file' '/nonexistent/version-qa-secret-sentinel'` empty stdout :: stdout=b''
+PASS AC3 `'--version' '--key-file' '/nonexistent/version-qa-secret-sentinel'` fixed error without sentinel/path :: stderr=b'Model Relay operation failed: version accepts no arguments\n'
+PASS AC3 `'--version' '--key-file' '/nonexistent/version-qa-secret-sentinel'` creates nothing :: entries=[]
+PASS AC3 `'--version' '--data-dir=/nonexistent/version-qa-secret-sentinel'` non-zero exit :: rc=1
+PASS AC3 `'--version' '--data-dir=/nonexistent/version-qa-secret-sentinel'` empty stdout :: stdout=b''
+PASS AC3 `'--version' '--data-dir=/nonexistent/version-qa-secret-sentinel'` fixed error without sentinel/path :: stderr=b'Model Relay operation failed: version accepts no arguments\n'
+PASS AC3 `'--version' '--data-dir=/nonexistent/version-qa-secret-sentinel'` creates nothing :: entries=[]
+PASS AC3 `'--version' ''` non-zero exit :: rc=1
+PASS AC3 `'--version' ''` empty stdout :: stdout=b''
+PASS AC3 `'--version' ''` fixed error without sentinel/path :: stderr=b'Model Relay operation failed: version accepts no arguments\n'
+PASS AC3 `'--version' ''` creates nothing :: entries=[]
+PASS AC3 `'--version' '--listen' '127.0.0.1:5544'` non-zero exit :: rc=1
+PASS AC3 `'--version' '--listen' '127.0.0.1:5544'` empty stdout :: stdout=b''
+PASS AC3 `'--version' '--listen' '127.0.0.1:5544'` fixed error without sentinel/path :: stderr=b'Model Relay operation failed: version accepts no arguments\n'
+PASS AC3 `'--version' '--listen' '127.0.0.1:5544'` creates nothing :: entries=[]
+PASS AC3 `version --version` rejected :: rc=1 stdout=b'' stderr=b'Model Relay operation failed: version accepts no arguments\n'
+PASS AC3 non-entry `-version` fails with empty stdout :: rc=1 stdout=b'' stderr=b'Model Relay operation failed: unknown command\n'
+PASS AC3 non-entry `-version` creates nothing :: entries=[]
+PASS AC3 non-entry `--version=true` fails with empty stdout :: rc=1 stdout=b'' stderr=b'Model Relay operation failed: unknown command\n'
+PASS AC3 non-entry `--version=true` creates nothing :: entries=[]
+PASS AC3 no args fails with empty stdout :: rc=1 stdout=b''
+PASS AC3 usage mentions version and --version :: stderr='Model Relay operation failed: usage: model-relay version|init|serve|backup|restore|upgrade|deployment-contract|reset-password (or --version)'
+PASS AC3 usage lists version command :: stderr='Model Relay operation failed: usage: model-relay version|init|serve|backup|restore|upgrade|deployment-contract|reset-password (or --version)'
+USAGE_BASELINE: Model Relay operation failed: usage: model-relay init|serve|backup|restore|upgrade|deployment-contract|reset-password
+USAGE_CANDIDATE: Model Relay operation failed: usage: model-relay version|init|serve|backup|restore|upgrade|deployment-contract|reset-password (or --version)
+PASS AC3 deployment-contract extra rejected, empty stdout, same as baseline :: cand=(1,b'',b'Model Relay operation failed: unexpected arguments\n') base=(1,b'',b'Model Relay operation failed: unexpected arguments\n')
+== SUMMARY ==
+total=125 passed=125 failed=0

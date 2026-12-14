@@ -23,7 +23,17 @@ var buildVersion = "dev"
 
 func run(args []string) error {
 	if len(args) == 0 {
-		return errors.New("usage: model-relay init|serve|backup|restore|upgrade|deployment-contract|reset-password")
+		return errors.New("usage: model-relay version|init|serve|backup|restore|upgrade|deployment-contract|reset-password (or --version)")
+	}
+	// Version reporting is a read-only local query: handle it before flag
+	// parsing, SQLITE_PATH lookup or any installation access so it works
+	// without initialized data or keys.
+	if args[0] == "version" || args[0] == "--version" {
+		if len(args) != 1 {
+			return errors.New("version accepts no arguments")
+		}
+		fmt.Fprintln(os.Stdout, buildVersion)
+		return nil
 	}
 	flags := flag.NewFlagSet(args[0], flag.ContinueOnError)
 	directory := flags.String("data-dir", "data", "installation directory")
