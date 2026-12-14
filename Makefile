@@ -123,6 +123,34 @@ verify-relay-module:
 vet: console-build
 	go vet ./...
 
+.PHONY: dev-console dev-go-test dev-browser
+# The development workspace already has its locked JS dependencies. Refresh
+# the embedded assets before Go compiles packages that use go:embed.
+dev-console:
+	@if test -f node_modules/vite/bin/vite.js && git diff --quiet HEAD -- package.json package-lock.json; then \
+		node web/scripts/console-build.mjs; \
+	else \
+		$(MAKE) console-build; \
+	fi
+
+dev-browser: dev-console
+	@mkdir -p bin
+	go build -buildvcs=false -o bin/model-relay ./cmd/model-relay
+	go run ./tests/browser -quick $(if $(BROWSER_RECHECK_WIDTH),-console-width=$(BROWSER_RECHECK_WIDTH))
+
+dev-go-test:
+	@test -n "$(PKG)" && test -n "$(RUN)" || { echo 'Usage: make dev-go-test PKG=./path RUN=TestName' >&2; exit 2; }
+	@$(MAKE) dev-console
+	@mkdir -p test-results/dev-go
+	@export TMPDIR="$(CURDIR)/test-results/dev-go"; \
+	log=$$(mktemp) || exit 2; \
+	trap 'rm -f "$$log"' EXIT; \
+	result=0; \
+	go test -v -count=1 -timeout=0 -run '$(RUN)' '$(PKG)' >"$$log" 2>&1 || result=$$?; \
+	cat "$$log"; \
+	test "$$result" -eq 0 || exit "$$result"; \
+	grep -q '^--- PASS: Test' "$$log" || { echo "No matching Go test passed" >&2; exit 1; }
+
 test: console-build
 	go test -race -count=1 -v ./... -parallel=4
 
@@ -137,8 +165,7 @@ browser: build console-deps
 browser-focus-before:
 	@node tests/browser/focus-before.mjs
 
-browser-focus:
-	@node web/scripts/console-build.mjs
+browser-focus: dev-console
 	go run ./tests/browser -focus
 
 browser-quick: verification-deps

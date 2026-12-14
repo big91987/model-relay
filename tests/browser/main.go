@@ -49,11 +49,14 @@ func main() {
 			os.Exit(1)
 		}
 	}
-	console := func() error { return consoleJourney() }
+	console, phase := consoleJourney, "console"
 	if *consoleWidth != 0 {
+		phase = fmt.Sprintf("console-%d", *consoleWidth)
 		console = func() error { return consoleJourneyAtWidth(*consoleWidth) }
+	} else if *quick {
+		console = quickConsole
 	}
-	if err := browserPhase(os.Stdout, "console", console); err != nil {
+	if err := browserPhase(os.Stdout, phase, console); err != nil {
 		fmt.Fprintln(os.Stderr, "console browser verification failed:", err)
 		os.Exit(1)
 	}
