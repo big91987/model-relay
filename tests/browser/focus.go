@@ -84,7 +84,11 @@ func runFocusedPage(file string, width int) (err error) {
 	}
 	defer func() { err = errors.Join(err, ui.stop()) }()
 	cmd := exec.Command("node", "tests/browser/focused.mjs", file, fmt.Sprint(width))
-	cmd.Env = append(os.Environ(), "RELAY_CONSOLE_ORIGIN="+ui.origin, "RELAY_CONSOLE_PASSWORD="+password)
+	cmd.Env = append(os.Environ(),
+		"RELAY_CONSOLE_ORIGIN="+ui.origin,
+		"RELAY_CONSOLE_PASSWORD="+password,
+		"RELAY_CONSOLE_SEED_TOKEN="+ui.seedToken,
+	)
 	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
 	return cmd.Run()
 }

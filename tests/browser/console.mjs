@@ -1,3 +1,4 @@
+import {seedUsage} from './usage-fixture.mjs';
 import assert from 'node:assert/strict';
 import {mkdir,readFile,writeFile} from 'node:fs/promises';
 import {createHash} from 'node:crypto';
@@ -2274,12 +2275,7 @@ try {
     // Harness-only fixture preparation: one isolated tenant with 26 alias
     // groups, an inclusive 2026-09-01 window, every fee state and a >2^53 fee.
     // The route lives only in tests/browser and needs the per-run capability.
-    const usageSeeded=await page.request.post(origin+'/test/seed-usage',{headers:{'X-Test-Seed-Token':process.env.RELAY_CONSOLE_SEED_TOKEN||''}});
-    assert.equal(usageSeeded.status(),200,'usage fixture seed');
-    const usageFixture=await usageSeeded.json();
-    await page.reload();
-    await page.locator('#workspace').waitFor({state:'visible'});
-    await page.locator(`#tenant option[value="${usageFixture.tenant}"]`).waitFor({state:'attached'});
+    const usageFixture=await seedUsage(page, origin, process.env.RELAY_CONSOLE_SEED_TOKEN);
     await page.locator('#tenant').selectOption(usageFixture.tenant);
     await page.waitForFunction(id=>new URLSearchParams(location.hash.split('?')[1]||'').get('tenant')===id,usageFixture.tenant);
     await pressNav('用量分析');
