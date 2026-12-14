@@ -8,10 +8,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -85,8 +87,9 @@ type changeBaseReceipt struct {
 }
 
 type changedFile struct {
-	Path   string `json:"path"`
-	Status string `json:"status"`
+	Path          string `json:"path"`
+	Status        string `json:"status"`
+	LocalStyleFor string `json:"local_style_for,omitempty"`
 }
 
 type changeCandidateReceipt struct {
@@ -231,6 +234,12 @@ func computeCandidateDiff(ctx context.Context, directory, base string, state *re
 	candidate.WorktreeDiffSHA256, err = candidateContentDigest(directory, files)
 	if err != nil {
 		return candidate, err
+	}
+	// Keep every changed path in the receipt, even when its only consumer is one page.
+	for i, f := range files {
+		if f.Status == "M" && path.Dir(f.Path) == "web/src/styles" && path.Ext(f.Path) == ".css" {
+			files[i].LocalStyleFor = addedStyleOwner(ctx, directory, base, f.Path, files, state)
+		}
 	}
 	return candidate, nil
 }
@@ -597,6 +606,87 @@ func changePostEnv(inherited []string, post changePost, configPath, reportPath s
 	return environment
 }
 
+// Recognize a small, positive subset of CSS additions. Anything that could
+// change an old rule, target other elements or introduce nested rules keeps
+// the console sweep. Eligibility requires a literal class on the page and no
+// other reference to its full name in the UI source.
+var appendedClass = regexp.MustCompile(`^\s*\.([a-z][a-z0-9]*-[a-z0-9-]+)\s*\{[a-zA-Z0-9 \t\r\n.,%#:;()-]+\}`)
+
+func addedStyleOwner(ctx context.Context, directory, base, sheet string, files []changedFile, state *receipt) string {
+	var page string
+	for _, f := range files {
+		if f.Status == "M" && path.Dir(f.Path) == "web/src/features" && path.Ext(f.Path) == ".tsx" {
+			if page != "" {
+				return ""
+			}
+			page = f.Path
+		}
+	}
+	if page == "" {
+		return ""
+	}
+	root, err := openCopyRoot(directory)
+	if err != nil {
+		return ""
+	}
+	defer root.Close()
+	css, err := root.ReadFile(sheet)
+	if err != nil {
+		return ""
+	}
+	view, err := root.ReadFile(page)
+	if err != nil {
+		return ""
+	}
+	// Do not copy the old stylesheet into the public verification log.
+	prior, err := changeGit(ctx, "style-base", directory, state, io.Discard, "cat-file", "blob", base+":"+sheet)
+	prior = bytes.TrimRight(prior, " \t\r\n")
+	if err != nil || !bytes.HasSuffix(prior, []byte("}")) || !bytes.HasPrefix(css, prior) {
+		return ""
+	}
+	extra := bytes.Trim(css[len(prior):], " \t\r\n")
+	if len(extra) == 0 {
+		return ""
+	}
+	var names [][]byte
+	for len(extra) > 0 {
+		rule := appendedClass.FindSubmatch(extra)
+		if rule == nil || bytes.Contains(prior, rule[1]) || !bytes.Contains(view, []byte(` className="`+string(rule[1])+`"`)) {
+			return ""
+		}
+		names = append(names, rule[1])
+		extra = bytes.Trim(extra[len(rule[0]):], " \t\r\n")
+	}
+	err = fs.WalkDir(root.FS(), "web", func(name string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if name == "web/tests" || name == "web/node_modules" {
+			return fs.SkipDir
+		}
+		if entry.IsDir() || name == page || name == sheet {
+			return nil
+		}
+		if !entry.Type().IsRegular() {
+			return errors.New("non-regular UI input")
+		}
+		body, err := root.ReadFile(name)
+		if err != nil {
+			return err
+		}
+		for _, class := range names {
+			if bytes.Contains(body, class) {
+				return errors.New("class used outside the page")
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return ""
+	}
+	return page
+}
+
 // A new or strengthened journey for the exact existing feature replaces
 // only that page's one-width sweep. Never narrow shared or unknown changes.
 func localPageJourney(files []changedFile, journeys []string) bool {
@@ -604,12 +694,15 @@ func localPageJourney(files []changedFile, journeys []string) bool {
 		return false
 	}
 	found := false
+	expected := "web/src/features/" + strings.TrimSuffix(path.Base(journeys[0]), ".mjs") + ".tsx"
 	for _, file := range files {
 		switch {
+		case file.LocalStyleFor == expected:
+			continue
 		case file.Path == journeys[0], strings.HasPrefix(file.Path, "docs/"), strings.HasPrefix(file.Path, "web/tests/"):
 			continue
 		case file.Status == "M" && path.Dir(file.Path) == "web/src/features" && strings.HasSuffix(file.Path, ".tsx"):
-			if found || "tests/browser/focus/"+strings.TrimSuffix(path.Base(file.Path), ".tsx")+".mjs" != journeys[0] {
+			if found || file.Path != expected || path.Dir(journeys[0]) != "tests/browser/focus" {
 				return false
 			}
 			found = true
