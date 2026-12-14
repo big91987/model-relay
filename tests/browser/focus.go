@@ -1,14 +1,13 @@
 package main
 
 import (
-	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
-	"sort"
 
 	"model-relay/internal/relay"
 )
@@ -18,30 +17,21 @@ var focusFile = regexp.MustCompile("^tests/browser/focus/[a-zA-Z0-9_-]+[.]mjs$")
 // The Agent tool has a fixed command. Only the project's checked-in or
 // newly written journey modules are selectable, never an arbitrary command.
 func editedJourneys() ([]string, error) {
-	files := map[string]bool{}
-	for _, args := range [][]string{
-		{"diff", "--name-only", "--diff-filter=AM", "-z", "HEAD", "--", "tests/browser/focus/"},
-		{"ls-files", "--others", "--exclude-standard", "-z", "--", "tests/browser/focus/"},
-	} {
-		out, err := exec.Command("git", args...).Output()
-		if err != nil {
-			return nil, fmt.Errorf("select browser journeys: %w", err)
-		}
-		for _, name := range bytes.Split(out, []byte{0}) {
-			if len(name) > 0 {
-				files[string(name)] = true
-			}
-		}
+	cmd := exec.Command("node", "tests/browser/focus-plan.mjs")
+	cmd.Stderr = os.Stderr
+	out, err := cmd.Output()
+	if err != nil {
+		return nil, fmt.Errorf("select browser journeys: %w", err)
 	}
-	var names []string
-	for name := range files {
-		names = append(names, name)
+	var plan struct {
+		Base  string
+		Files []string
 	}
-	sort.Strings(names)
-	if len(names) == 0 {
-		return nil, errors.New("no new or changed tests/browser/focus/<page>.mjs journey")
+	if err := json.Unmarshal(out, &plan); err != nil {
+		return nil, fmt.Errorf("read browser selection: %w", err)
 	}
-	return names, nil
+	fmt.Println("FOCUS_BASE", plan.Base)
+	return plan.Files, nil
 }
 
 func runFocused(files []string) error {
