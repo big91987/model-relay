@@ -2,6 +2,18 @@
 
 开发时可用 `make verify-change` 按改动选测试，`make verify-quick` 跑整套快测，`make verify` 跑完整回归。
 
+## 本地复现与独立复核
+
+Go 用例先用 `make dev-go-test PKG=./tests/browser RUN=TestBrowserPhasePreservesResult`。把包路径和正则换成本次目标，单次只选一个包。该命令在工作区准备嵌入的前端资源，复用已安装且依赖清单未变的环境，缺依赖或清单变化时走原构建入口。Go 缓存与临时目录在工作区，未命中通过的用例会失败。该命令仅用于定向复验，固定节点继续独立执行 `make verify-change`。
+
+浏览器工具应使用项目入口，避免只启动浏览器而没有可运行的当前候选。安装时给 `--development-browser-command-json` 传下面的映射。`focus` 用于当前页面，`before` 对照原始版本。某宽度公共旅程失败时指定该宽度复验，工具会先构建必需的资源和程序。固定回归在单独的干净副本内仍由项目统一准备。
+
+```json
+{"default":["make","dev-browser"],"390":["make","dev-browser","BROWSER_RECHECK_WIDTH=390"],"1280":["make","dev-browser","BROWSER_RECHECK_WIDTH=1280"],"1440":["make","dev-browser","BROWSER_RECHECK_WIDTH=1440"],"focus":["make","browser-focus"],"before":["make","browser-focus-before"]}
+```
+
+快测选中全部三个视口时，每四个可用的 Go 并行执行槽分配一个浏览器进程，最多三个。`GOMAXPROCS=4` 可在低资源机器上顺序运行。每个并行进程使用独立的受控上游、数据库、浏览器和按宽度命名的截图。任一失败会保留该宽度的错误，等待所有宽度完成后整组失败。显式单宽度与完整回归保留原执行方式。
+
 ## 按改动选测
 
 Harness 建任务分支时记录起点，并通过 `HARNESS_BASE_COMMIT` 交给测试命令。本机可以用 `VERIFY_CHANGE_BASE=origin/main make verify-change`，把 `origin/main` 换成实际比较起点。

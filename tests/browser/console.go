@@ -1059,7 +1059,7 @@ func consoleJourneyAtWidth(width int) error {
 	defer upstream.Close()
 	upstreamAddress := "http://" + upstreamListener.Addr().String() + "/v1"
 
-	widths := []int{1280, 1440, 390}
+	widths := consoleWidths[:]
 	if width != 0 {
 		widths = []int{width}
 	}
