@@ -1098,3 +1098,51 @@ func TestChangePostGroupBlockedReceipt(test *testing.T) {
 		test.Fatalf("marker must not relabel a failed command: %+v", value)
 	}
 }
+
+func TestFocusedFeatureSelection(t *testing.T) {
+	rules := loadProjectChangeRules(t)
+	view := changedFile{Path: "web/src/features/example.tsx", Status: "M"}
+	test := changedFile{Path: "tests/browser/focus/example.mjs", Status: "A"}
+	for _, tt := range []struct {
+		name  string
+		files []changedFile
+		want  []string
+	}{
+		{"matched journey", []changedFile{view, test, {Path: "web/tests/example.test.tsx", Status: "M"}}, []string{"core", "node-lint", "node-react-components", "browser-focus-matched"}},
+		{"unrelated journey", []changedFile{view, {Path: "tests/browser/focus/other.mjs", Status: "A"}}, []string{"core", "node-lint", "node-react-components", "browser-console-one-width", "browser-focus-matched"}},
+		{"second page", []changedFile{view, test, {Path: "web/src/features/other.tsx", Status: "M"}}, []string{"core", "node-lint", "node-react-components", "browser-console-one-width", "browser-focus-matched"}},
+		{"shared source", []changedFile{view, test, {Path: "web/src/shared/format.ts", Status: "M"}}, []string{"core", "node-lint", "node-react-components", "browser-console-quick", "browser-focus-matched"}},
+		{"deleted scenario", []changedFile{view, {Path: test.Path, Status: "D"}}, []string{"core", "node-lint", "node-react-components", "browser-console-quick"}},
+		{"global styles", []changedFile{view, test, {Path: "web/src/styles/app.css", Status: "M"}}, []string{"core", "node-lint", "node-react-components", "browser-console-one-width", "browser-focus-matched"}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			selected := selectChangeGroups(rules, tt.files)
+			if got := selectionGroupIDs(selected); !reflect.DeepEqual(got, tt.want) {
+				t.Fatalf("groups=%v want=%v", got, tt.want)
+			}
+			if tt.name == "matched journey" {
+				cmd := selected.Groups[len(selected.Groups)-1].Commands[0]
+				if cmd[len(cmd)-1] != test.Path {
+					t.Fatal(cmd)
+				}
+			}
+		})
+	}
+}
+
+func TestReviewedPageJourneySurvivesLaterEdits(t *testing.T) {
+	rules := loadProjectChangeRules(t)
+	p := changedFile{Path: "web/src/features/example.tsx", Status: "M"}
+	f := "tests/browser/focus/example.mjs"
+	s := selectChangeGroups(rules, []changedFile{p}, f, "tests/browser/focus/other.mjs")
+	if got := selectionGroupIDs(s); !reflect.DeepEqual(got, []string{"core", "node-lint", "node-react-components", "browser-console-one-width", "browser-focus-matched"}) {
+		t.Fatal(got)
+	}
+	for _, files := range [][]changedFile{{p}, {p, {Path: f, Status: "M"}}} {
+		s := selectChangeGroups(rules, files, f, "tests/browser/focus/other.mjs")
+		got := s.Groups[len(s.Groups)-1].Commands[0]
+		if !reflect.DeepEqual(got, []string{"go", "run", "./tests/browser", "-focus", f}) {
+			t.Fatal(got)
+		}
+	}
+}

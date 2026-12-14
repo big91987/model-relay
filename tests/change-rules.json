@@ -467,6 +467,17 @@
       "note": "journey/helper modules are shared by the real-service journey and the static frontend checks"
     },
     {
+      "id": "browser-focus",
+      "match": ["tests/browser/focus/*.mjs"],
+      "groups": ["browser-console-quick"],
+      "run_matched": {
+        "command": ["go", "run", "./tests/browser", "-focus"],
+        "needs_node_deps": true,
+        "budget_ms": 420000
+      },
+      "note": "执行本次新增或修改的页面旅程。删除旅程时保留三视口控制台检查。"
+    },
+    {
       "id": "node-test-files",
       "match": [
         "tests/browser/*.test.mjs"
