@@ -1,7 +1,8 @@
 name: Claude role workflow Issue entry
 on:
   issues:
-    types: [opened, labeled]
+    # Opening an Issue with the form label also emits labeled.
+    types: [labeled]
   issue_comment:
     types: [created]
   workflow_dispatch:
@@ -24,7 +25,13 @@ concurrency:
   queue: max
 jobs:
   forward:
-    if: github.actor == github.repository_owner && github.triggering_actor == github.repository_owner && !github.event.issue.pull_request && !contains(github.event.issue.labels.*.name, 'harness-opensandbox') && (github.event_name == 'workflow_dispatch' || contains(github.event.issue.labels.*.name, 'harness-claude'))
+    if: >-
+      github.actor == github.repository_owner && github.triggering_actor == github.repository_owner &&
+      !github.event.issue.pull_request &&
+      !contains(github.event.issue.labels.*.name, 'harness-opensandbox') &&
+      (github.event_name == 'workflow_dispatch' ||
+        (contains(github.event.issue.labels.*.name, 'harness-claude') &&
+          (github.event_name != 'issues' || github.event.label.name == 'harness-claude')))
     runs-on: [self-hosted, macOS, ARM64, 'he-intake']
     steps:
       - name: Configure GitHub transport
