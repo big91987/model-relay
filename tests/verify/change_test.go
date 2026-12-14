@@ -68,6 +68,12 @@ func TestChangeSelectionFixtures(test *testing.T) {
 		{"relay_go_shared_glob", []changedFile{{Path: "internal/relay/console_api.go", Status: "M"}}, "ok", []string{"core", "browser-console-quick", "go-relay"}, 2},
 		{"relay_go_test_stays_local", []changedFile{{Path: "internal/relay/console_test.go", Status: "M"}}, "ok", []string{"core", "go-relay"}, 1},
 		{"docs_only", []changedFile{{Path: "docs/roadmap.md", Status: "M"}}, "ok", []string{"core"}, 0},
+		{"cli_entry", []changedFile{{Path: "cmd/model-relay/main.go", Status: "M"}}, "ok", []string{"core", "go-cli", "go-relay-smoke"}, 2},
+		{"cli_test", []changedFile{{Path: "cmd/model-relay/args_test.go", Status: "A"}}, "ok", []string{"core", "go-cli"}, 1},
+		{"cli_and_shared_relay", []changedFile{{Path: "cmd/model-relay/main.go", Status: "M"}, {Path: "internal/relay/server.go", Status: "M"}}, "ok", []string{"core", "go-cli", "browser-console-quick", "go-relay"}, 3},
+		{"cli_and_shared_ui", []changedFile{{Path: "cmd/model-relay/main.go", Status: "M"}, {Path: "web/src/shared/helpers.ts", Status: "M"}}, "ok", []string{"core", "go-cli", "go-relay-smoke", "node-react-components", "browser-console-quick"}, 4},
+		{"cli_and_unknown", []changedFile{{Path: "cmd/model-relay/main.go", Status: "M"}, {Path: "unmapped.dat", Status: "M"}}, "widened", []string{"full-quick", "go-cli"}, 2},
+		{"other_command", []changedFile{{Path: "cmd/other/main.go", Status: "A"}}, "ok", []string{"full-quick"}, 1},
 		{"toolchain_widens", []changedFile{{Path: "Makefile", Status: "M"}}, "ok", []string{"full-quick"}, 1},
 		{"unknown_path_widens", []changedFile{{Path: "third_party/new.bin", Status: "A"}}, "widened", []string{"full-quick"}, 1},
 		{"fallback_preserves_relay_package", []changedFile{

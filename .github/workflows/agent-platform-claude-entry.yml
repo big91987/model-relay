@@ -63,6 +63,11 @@ jobs:
           https_proxy: ${{ steps.github_transport.outputs.https_proxy }}
         with:
           persist-credentials: false
+          # Intake only imports the adapter and SDK and checks peer entry routes.
+          # The SDK prepares the separate complete development checkout.
+          sparse-checkout: |
+            .github/workflows
+            .harness/agent-platform
       - name: Submit event through Workflow SDK
         env:
           GH_TOKEN: ${{ github.token }}
