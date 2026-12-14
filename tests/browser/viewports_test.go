@@ -14,7 +14,7 @@ func TestWidthsIndependentAndFailuresRetained(t *testing.T) {
 	ready := make(chan struct{})
 	stop1 := errors.New("first assertion")
 	stop2 := errors.New("second assertion")
-	err := checkViewports(2, func(w int) error {
+	err := checkViewports(consoleWidths[:], 2, func(w int) error {
 		mu.Lock()
 		counts[w]++
 		active++
@@ -51,7 +51,25 @@ func TestWidthsIndependentAndFailuresRetained(t *testing.T) {
 
 func TestWidthsCanRunOnSingleWorker(t *testing.T) {
 	var seen []int
-	if err := checkViewports(1, func(w int) error { seen = append(seen, w); return nil }); err != nil || len(seen) != 3 || seen[0] != 1280 || seen[1] != 1440 || seen[2] != 390 {
+	if err := checkViewports(consoleWidths[:], 1, func(w int) error { seen = append(seen, w); return nil }); err != nil || len(seen) != 3 || seen[0] != 1280 || seen[1] != 1440 || seen[2] != 390 {
 		t.Fatalf("viewports=%v result=%v", seen, err)
+	}
+}
+
+func TestFocusedWidthsKeepNarrowFailure(t *testing.T) {
+	narrow := errors.New("missing control")
+	var mu sync.Mutex
+	seen := map[int]int{}
+	err := checkViewports([]int{1280, 390}, 2, func(width int) error {
+		mu.Lock()
+		defer mu.Unlock()
+		seen[width]++
+		if width == 390 {
+			return narrow
+		}
+		return nil
+	})
+	if !errors.Is(err, narrow) || len(seen) != 2 || seen[1280] != 1 || seen[390] != 1 {
+		t.Fatalf("visits=%v error=%v", seen, err)
 	}
 }
