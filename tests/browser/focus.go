@@ -62,10 +62,13 @@ func runFocused(files []string) error {
 				return fmt.Errorf("not a regular project journey: %s", file)
 			}
 		}
-		for _, width := range []int{1280, 390} {
-			if err := runFocusedPage(file, width); err != nil {
-				failures = errors.Join(failures, fmt.Errorf("focused journey %s at %d: %w", file, width, err))
-			}
+		// Each call owns its SQLite installation, loopback service, and browser.
+		// Keep files sequential so the worker limit applies across all journeys.
+		widths := []int{1280, 390}
+		if err := checkViewports(widths, viewportWorkers(widths), func(width int) error {
+			return runFocusedPage(file, width)
+		}); err != nil {
+			failures = errors.Join(failures, fmt.Errorf("focused journey %s: %w", file, err))
 		}
 	}
 	return failures
