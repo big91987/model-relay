@@ -1,3 +1,4 @@
+import {seedUsage} from './usage-fixture.mjs';
 import assert from 'node:assert/strict';
 import {mkdir, mkdtemp} from 'node:fs/promises';
 import {basename} from 'node:path';
@@ -8,7 +9,9 @@ const [, , file, rawWidth] = process.argv;
 const width = Number(rawWidth);
 const origin = process.env.RELAY_CONSOLE_ORIGIN;
 const password = process.env.RELAY_CONSOLE_PASSWORD;
+const token = process.env.RELAY_CONSOLE_SEED_TOKEN;
 delete process.env.RELAY_CONSOLE_PASSWORD;
+delete process.env.RELAY_CONSOLE_SEED_TOKEN;
 assert.match(origin, /^http:\/\/127\.0\.0\.1:\d+$/);
 assert.ok(password && [1280, 390].includes(width));
 const {default: exercise} = await import(pathToFileURL(file));
@@ -51,7 +54,7 @@ try {
     checks++;
   };
   try {
-    await exercise({page, nav, width, capture, check});
+    await exercise({page, nav, width, capture, check, seedUsage: () => seedUsage(page, origin, token)});
     assert.ok(checks > 0, 'missing page check(condition, label)');
     assert.deepEqual(faults, []);
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'page overflows');

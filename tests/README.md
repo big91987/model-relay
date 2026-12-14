@@ -8,8 +8,17 @@ Go 用例先用 `make dev-go-test PKG=./tests/browser RUN=TestBrowserPhasePreser
 
 浏览器工具应使用项目入口，避免只启动浏览器而没有可运行的当前候选。安装时给 `--development-browser-command-json` 传下面的映射。`focus` 用于当前页面，`before` 对照原始版本。某宽度公共旅程失败时指定该宽度复验，工具会先构建必需的资源和程序。固定回归在单独的干净副本内仍由项目统一准备。
 
+以下映射适用于支持范围说明的工作流模板（Agent Platform 提交 `f8c0cab7b` 起）。旧模板可继续使用各项的 `command` 数组。升级时传入带说明的映射，研发和 QA 都能在调用工具前看到范围。
+
 ```json
-{"default":["make","dev-browser"],"390":["make","dev-browser","BROWSER_RECHECK_WIDTH=390"],"1280":["make","dev-browser","BROWSER_RECHECK_WIDTH=1280"],"1440":["make","dev-browser","BROWSER_RECHECK_WIDTH=1440"],"focus":["make","browser-focus"],"before":["make","browser-focus-before"]}
+{
+  "focus": {"command": ["make", "browser-focus"], "description": "验证本次改动的页面。一次覆盖 1280 和 390，可用 seedUsage 准备独立的非空用量数据。"},
+  "before": {"command": ["make", "browser-focus-before"], "description": "用相同旅程取改前证据，已有有效对照时无需再取。"},
+  "390": {"command": ["make", "dev-browser", "BROWSER_RECHECK_WIDTH=390"], "description": "整个控制台 390 宽度，仅复验此宽度的公共旅程失败或补充未覆盖的跨页行为。"},
+  "1280": {"command": ["make", "dev-browser", "BROWSER_RECHECK_WIDTH=1280"], "description": "整个控制台 1280 宽度，仅复验此宽度的公共旅程失败或补充未覆盖的跨页行为。"},
+  "1440": {"command": ["make", "dev-browser", "BROWSER_RECHECK_WIDTH=1440"], "description": "整个控制台 1440 宽度，仅复验此宽度的公共旅程失败或补充未覆盖的跨页行为。"},
+  "default": {"command": ["make", "dev-browser"], "description": "整个控制台三个宽度。只在需要三宽度公共旅程时选用。"}
+}
 ```
 
 快测选中全部三个视口时，每四个可用的 Go 并行执行槽分配一个浏览器进程，最多三个。`GOMAXPROCS=4` 可在低资源机器上顺序运行。每个并行进程使用独立的受控上游、数据库、浏览器和按宽度命名的截图。任一失败会保留该宽度的错误，等待所有宽度完成后整组失败。显式单宽度与完整回归保留原执行方式。
@@ -70,7 +79,9 @@ Relay 模块组使用 `make verify-relay-module MODULE=<模块>`，在同一 Go 
 
 若已修改页面，可调用浏览器工具的 `before`（本机 `make browser-focus-before`）。此命令从任务 HEAD 单独构建原始前端与 Go 服务，复用当前已锁定的开发依赖，从工作区运行同一组新用例。依赖清单变化时拒绝复用。日志 `FOCUS_BASE` 给出实际版本；用例捕捉到旧行为时会真实失败，只有断言对应本次差异且有匹配截图时才是有效的修前证据。修后仍须用 `focus` 检查新源码。
 
-默认导出异步函数，参数为 `{page, nav, width, capture, check}`。每个视口都有独立临时库、真实 Go 控制台与已登录的 Chromium。用 `await nav('左侧菜单标题')` 导航，用 Playwright 等待具体控件或结果就绪。在相同状态下调用 `await capture()`，然后用 `check(布尔值, 描述)` 断言。先跑修前版本，再跑修后版本。每次截图写入独立的 `test-results/focus/` 子目录，日志中的 `FOCUS_IMAGE` 会给出路径。发布前核对图像、版本和脱敏结果。没有断言、页面异常、外部页面请求、页面根部溢出或任一视口失败，命令都会失败。需要外部上游、已有业务数据或跨页面协作时，沿用现有集成旅程。
+默认导出异步函数，参数为 `{page, nav, width, capture, check}`。每个视口都有独立临时库、真实 Go 控制台与已登录的 Chromium。用 `await nav('左侧菜单标题')` 导航，用 Playwright 等待具体控件或结果就绪。在相同状态下调用 `await capture()`，然后用 `check(布尔值, 描述)` 断言。先跑修前版本，再跑修后版本。每次截图写入独立的 `test-results/focus/` 子目录，日志中的 `FOCUS_IMAGE` 会给出路径。发布前核对图像、版本和脱敏结果。没有断言、页面异常、外部页面请求、页面根部溢出或任一视口失败，命令都会失败。需要外部上游或本用例无法覆盖的跨页协作时，沿用集成旅程。
+
+日志和用量页需要非空数据时，可从同一参数对象取出 `seedUsage`。在填写表单和监听请求之前调用一次 `const {tenant} = await seedUsage()`。它使用公共旅程的同一组 27 条请求和 26 组模型身份，在当前视口独立的临时库中准备租户并重新加载页面。用 `await page.locator('#tenant').selectOption(tenant)` 切到该租户，等当前范围的结果就绪，再验证筛选、非空导出等业务行为。需要空库就不要调用。此入口只准备受控数据，不调用厂商。
 
 `make verify-change` 总是运行改动的旅程。页面有改动时也会重放同名的已有旅程。仅当改动集中在一个现有页面和同名旅程（可附文档与组件测试）时，用 1280 和 390 两个视口的该旅程替代遍历控制台的单视口检查。工具链、构建和组件检查保持。共享文件、跨页面、删除或缺少匹配旅程时保留原有选测范围。完整 `make verify` 也会发现所有页面旅程。
 
