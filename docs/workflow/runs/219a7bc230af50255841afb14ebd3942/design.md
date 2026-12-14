@@ -1,8 +1,8 @@
 # 设计方案：用量分析与调用日志快捷填写最近时间范围（Issue #213）
 
-- Run：`219a7bc230af50255841afb14ebd3942`；节点 design；执行 4
-- 来源：Issue #213、`docs/workflow/runs/219a7bc230af50255841afb14ebd3942/requirements.md`
-- 结论：**设计就绪，可交研发**。改动限定在 `console-shared` 的 `FilterForm` 本地草稿交互；不新增接口、状态、依赖或模块边界。
+- Run：`219a7bc230af50255841afb14ebd3942`；节点 design；执行 19（重跑，沿用执行 4 的设计基线并补充主干整合方案）
+- 来源：Issue #213、`docs/workflow/runs/219a7bc230af50255841afb14ebd3942/requirements.md`、上游交接（执行 18）
+- 结论：**设计就绪，可交研发**。功能实现已在分支 `51dfb9d`；本次重跑只需完成与主干 `485efbd`（#216 租户名称搜索）的整合：解决 `web/src/styles/app.css` 文末样式追加冲突、保留两侧规则，并在整合后重跑受影响页面与租户页验证。改动仍限定在 `console-shared` 的 `FilterForm` 本地草稿交互；不新增接口、状态、依赖或模块边界。
 
 ## 1. 架构评估与选定做法
 
@@ -71,6 +71,42 @@
 - `web/src/shared/ui.tsx` 命中 `react-shared` 规则，自动执行 `node-react-components` 与三视口 `browser-console-quick`；若改 `app.css` 会额外命中 390px 控制台规则；`web/tests/**` 与 `tests/browser/*.mjs` 也已归入现有组，无需新增 `tests/change-rules.json` 规则。
 - 研发在 `implementation.md` 按 AC-1～AC-3 记录新增用例与运行证据；最终由回归节点运行项目配置的 `make verify-change`，独立 QA 按 AC 核对。
 
-## 5. 未决问题
+## 5. 未决问题（执行 4）
 
 无。需求边界、时间格式、状态边界和验证入口均已明确，可进入研发实现。
+
+## 6. 重跑补充：整合主干 `485efbd` 的合并方案（执行 19）
+
+当前工作区处于合并 `485efbd` 的未完成状态，唯一未合并路径为 `web/src/styles/app.css`（`git diff --check` 报第 12/15/17 行冲突标记）。两侧差异仅在文件末尾的 CSS 追加，`.filter-quick` 与 `.tenant-search` 为互不相关的独立选择器，无属性覆盖或级联顺序依赖。
+
+### 6.1 冲突解决（必须保留两侧）
+
+- 合并结果保留一份共有的 `#speech-form,[data-speech-design-form]…` 规则行，在其后依次保留本分支新增的 `.filter-quick{display:flex;flex-wrap:wrap;gap:8px}` 与主干新增的 `.tenant-search{display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin-bottom:16px}` 和 `.tenant-search input{flex:1 1 220px;min-width:0}`。不得使用 `--ours` / `--theirs` 整文件覆盖而丢掉任一侧规则。
+- 解决后清除所有冲突标记，`git diff --check` 通过，并以 `git add web/src/styles/app.css` 标记冲突已解决、完成本地合并状态（推送与 PR 由平台处理）。
+- 对账方法：`git diff 485efbd -- web/src/styles/app.css` 只应显示新增 `.filter-quick` 一行；`git diff 51dfb9d -- web/src/styles/app.css` 只应显示新增 `.tenant-search` 两段规则（与主干原样一致）。这同时证明冲突解决没有丢失 #216 的租户搜索样式或本分支的快捷区样式。
+- 除该冲突外不得改动 #216 带入的 `web/src/features/tenants.tsx`、`web/tests/tenants.test.tsx`、`tests/browser/focus/tenants.mjs`、视口/焦点工具文件，也不得回退 `51dfb9d` 的功能实现。
+
+### 6.2 390px 布局确认（不新增样式改动）
+
+- 快捷项位于现有 `<form className="filters">`（已有 `display:flex;flex-wrap:wrap;gap:12px`）内，`.filter-quick` 自身 `flex-wrap:wrap`、无固定宽度/`nowrap`，按钮沿用全局 `min-height:36px;padding:7px 12px`，390px 下内容宽约 358px（`main` 左右 16px），两个按钮按需换行或并排，不会撑出页面横向滚动。
+- `.tenant-search` 是租户页独立容器（`role="search"`），`input{flex:1 1 220px;min-width:0}` 允许收缩换行；它只在「租户与成员」页出现，不与 `.filters`/`.filter-quick` 同页嵌套，两条规则互不影响。
+- 不新增或修改 CSS 规则；现有浏览器旅程已断言两页 `document.documentElement.scrollWidth <= innerWidth` 且按钮 boundingBox 在视口内（`tests/browser/focus/usage.mjs:40-43`、`tests/browser/focus/records.mjs:111-114`、`tests/browser/console.mjs:2395,2456`），租户页已有同类断言（`tests/browser/focus/tenants.mjs:107,125`）。
+
+### 6.3 整合后的验证范围
+
+合入主干后验证基线变为 `485efbd`。受影响与需回归的入口如下（正式回归仍由自动化回归节点执行 `make verify-change`）：
+
+| 范围 | 入口 | 核对 AC/回归点 |
+| --- | --- | --- |
+| 组件（快捷项） | `web/tests/filter-time-quick.test.tsx`；并跑 `web/tests/records-clear-filters.test.tsx`、`web/tests/usage-summary.test.tsx` | AC-1～AC-3、#208 清除筛选兼容 |
+| 组件（租户搜索） | `web/tests/tenants.test.tsx` | #216 搜索/清除/空结果、筛选顺序不受影响 |
+| 用量分析 / 调用日志 1280/390 真实服务旅程 | `go run ./tests/browser -focus tests/browser/focus/usage.mjs tests/browser/focus/records.mjs`（或 `make browser-focus`） | AC-1～AC-3、快捷区可见可点且 390px 无横向滚动、UTC 格式与精确差值、只填草稿不查询 |
+| 租户页 1280/390 真实服务旅程 | `go run ./tests/browser -focus tests/browser/focus/tenants.mjs` | #216 租户名称搜索、清除、空结果与 390px 无横向滚动；因 `tenants.mjs` 相对新基线 `485efbd` 未改动，自动选测可能不包含它，需显式运行 |
+| 共享控制台三视口回归 | `make verify-change` 中的 `node-react-components`、`browser-console-quick`（含 `recent-range-${width}` stage 与 `console-real-go-ui`） | AC-1～AC-3 及全站现存旅程 |
+
+- 合入后 `git diff 485efbd` 的变更面应为：功能实现文件（`web/src/shared/ui.tsx`、`web/src/styles/app.css` 中的 `.filter-quick`、测试/旅程及文档），不包含主干已有文件的无意改动。
+- 研发在 `implementation.md` 记录冲突解决对账命令结果与整合后定向运行证据（组件 + 上述三段 focus 旅程），并注明正式回归由门禁 `make verify-change` 执行；`architecture.json` 无需变更。
+
+### 6.4 未决问题
+
+无。

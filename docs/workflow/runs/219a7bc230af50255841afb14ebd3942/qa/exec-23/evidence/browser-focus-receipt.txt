@@ -1,0 +1,26 @@
+独立 QA 浏览器定向实测回执（执行 23，项目浏览器工具 scope=focus，host-only）
+- 命令: make browser-focus（dev-console 构建就绪，console build 0594579b7414）
+  实际执行: go run ./tests/browser -focus（自动选中相对 HEAD 有差异的 tenants.mjs 及本轮临时独立旅程 qa213.mjs）
+- 开始/结束（UTC）: 2026-12-14T16:47:08.252999Z / 2026-12-14T16:47:12.912502Z
+- 范围: 每旅程独立临时 Go 服务/数据库/浏览器，1280 与 390 两个视口；受控测试上游（不依赖真实供应商）
+- 结果（exit_code=0）:
+  - tests/browser/focus/qa213.mjs width=1280 checks=81 shots=3 result=passed
+  - tests/browser/focus/qa213.mjs width=390 checks=81 shots=3 result=passed
+  - tests/browser/focus/tenants.mjs width=1280 checks=47 shots=3 result=passed
+  - tests/browser/focus/tenants.mjs width=390 checks=47 shots=3 result=passed
+- 独立旅程源码归档: qa-independent-focus-journey.mjs.txt（复跑时恢复为 tests/browser/focus/qa213.mjs 后调用浏览器工具 scope=focus；已从候选测试树移除）
+- 截图（已打开核对）:
+  - qa-independent-usage-1280-after-click.png / qa-independent-usage-390-after-click.png
+  - qa-independent-records-1280-after-click.png / qa-independent-records-390-after-click.png
+  - qa-independent-records-1280-recovered.png / qa-independent-records-390-recovered.png
+- 本轮独立组件测试（vitest，4 文件）: filter-time-quick、tenants、records-clear-filters、usage-summary → Test Files 4 passed (4), Tests 32 passed (32), exit=0（见 vitest-quick-and-regression.log）
+- 架构/代码评审回执（连接器节点 code_review，执行 22，作为事实输入）:
+  exit_code=0, review_mode=incremental, base=485efbd63e1bed01ca1a2f8210321d7dd3efd93d, candidate=3164e0595d78a44eef29ecdbb9edd11f67738162,
+  changed_paths=1, architecture_model_status=no_findings, model_called=true, model_batches 1/1,
+  baseline_findings=0, regressions=0, advisories=0, unresolved=0, source_unchanged=true,
+  tool_exit_codes.archcheck=0, source_inventory_sha256=148f783da485a4abddabf226aabf427de208c9d79702368df5ece2b8081618f8
+- 合并状态对账（独立执行）:
+  - git rev-parse HEAD=51dfb9d96e5852b34af2fa0b2daa923d425b8c9c, MERGE_HEAD=485efbd63e1bed01ca1a2f8210321d7dd3efd93d, git ls-files -u 为空, git diff --check exit 0
+  - git diff 51dfb9d -- web/src/styles/app.css: 仅新增 .tenant-search 两规则（1 行）
+  - git diff 485efbd -- web/src/styles/app.css: 原共享行拆出 .tenant-search 到独立行（规则内容不变），并新增 .filter-quick 1 行
+  - git diff --name-status 485efbd -- . ':(exclude)docs/workflow': 仅 6 个功能/测试文件（M console.mjs, M records.mjs, A usage.mjs, M ui.tsx, M app.css, A filter-time-quick.test.tsx）；租户页与 #216 相关文件相对 485efbd 无差异；architecture.json 未改

@@ -1,8 +1,21 @@
+import { useState } from 'react';
 import { useConsole } from '../shared/context';
 import { enumLabel, money } from '../shared/format';
 import { usePageAction } from '../shared/usePageAction';
 import { usePageData } from '../shared/usePageData';
 import { Actions, AsyncBody, col, DataTable } from '../shared/ui';
+
+function normalizeTenantQuery(query: string): string {
+  return query.trim().toLocaleLowerCase();
+}
+
+// Name-only local filter: keeps the server-returned visible tenant order and
+// never decides visibility or fetches another tenant set.
+function filterTenantsByName(tenants: any[], query: string): any[] {
+  const needle = normalizeTenantQuery(query);
+  if (!needle) return tenants;
+  return tenants.filter(row => String(row?.name ?? '').toLocaleLowerCase().includes(needle));
+}
 
 function tenantBudget(summary: any): string {
   if (!summary) return '需租户管理员权限';
@@ -11,6 +24,7 @@ function tenantBudget(summary: any): string {
 
 export function TenantsPage() {
   const c = useConsole();
+  const [tenantQuery, setTenantQuery] = useState('');
   usePageAction(c.user.platform ? '创建租户' : null, () => {
     c.edit({
       title: '创建租户',
@@ -29,9 +43,25 @@ export function TenantsPage() {
   });
   return (
     <AsyncBody state={state}>
-      {({ tenants, members, invitations }) => (
+      {({ tenants, members, invitations }) => {
+        const needle = normalizeTenantQuery(tenantQuery);
+        const visibleTenants = filterTenantsByName(tenants, tenantQuery);
+        return (
         <section>
+          {tenants.length > 0 ? (
+            <div className="tenant-search" role="search">
+              <input
+                type="search"
+                aria-label="按名称搜索租户"
+                placeholder="按名称搜索租户"
+                value={tenantQuery}
+                onChange={event => setTenantQuery(event.target.value)}
+              />
+              <button type="button" disabled={!tenantQuery} onClick={() => setTenantQuery('')}>清除搜索</button>
+            </div>
+          ) : null}
           <DataTable
+            key={needle}
             columns={[
               col('租户', 'name'),
               col('状态', 'active', value => (value ? '活跃' : '暂停')),
@@ -64,7 +94,9 @@ export function TenantsPage() {
                 },
               },
             ]}
-            values={tenants}
+            values={visibleTenants}
+            filtered
+            empty={tenants.length > 0 ? '没有名称匹配的租户，可修改关键词或清除搜索' : undefined}
           />
           {members && invitations ? (
             <>
@@ -149,7 +181,8 @@ export function TenantsPage() {
             </>
           ) : null}
         </section>
-      )}
+        );
+      }}
     </AsyncBody>
   );
 }

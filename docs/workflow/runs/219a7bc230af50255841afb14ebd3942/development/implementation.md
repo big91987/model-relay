@@ -1,8 +1,8 @@
 # 实现记录：用量分析与调用日志快捷填写最近时间范围（Issue #213）
 
-- Run：`219a7bc230af50255841afb14ebd3942`；节点 development；执行 5
+- Run：`219a7bc230af50255841afb14ebd3942`；节点 development；执行 20（重跑：在功能提交 `51dfb9d` 上整合主干 `485efbd` 并复验；实现细节沿用执行 5）
 - 设计输入：`docs/workflow/runs/219a7bc230af50255841afb14ebd3942/design.md`
-- 基线：`f05c1d8d21a7384096c6d3630f41141a72e6300e`
+- 基线：功能实现原基线 `f05c1d8d21a7384096c6d3630f41141a72e6300e`；整合基线 `485efbd63e1bed01ca1a2f8210321d7dd3efd93d`（#216 租户名称搜索）
 
 ## 改动
 
@@ -41,9 +41,31 @@
 ## 截图版本与复现
 
 - 基线截图：HEAD `f05c1d8d21a7384096c6d3630f41141a72e6300e`，`scope=before` 生成，存于 `development/evidence/before-{usage,records}-{1280,390}-{initial,after-click}.png`。
-- 候选截图：当前工作区候选构建（JS `94ea508ccb65`），`scope=focus` 生成，存于 `development/evidence/after-{usage,records}-{1280,390}-{initial,after-click}.png`。
+- 候选截图：整合后工作区构建（JS `0594579b7414`），执行 20 `focus` 重放生成，存于 `development/evidence/after-{usage,records}-{1280,390}-{initial,after-click}.png`。
 - 配对场景：`initial` 为进入页面并填写其他草稿字段后、点击快捷项前；`after-click` 为点击「最近 1 小时」后（基线因无按钮保持原样）。场景、视口、主题（浅色/跟随系统）与操作时刻一致。
 - 复现：
-  - `./node_modules/.bin/vitest run --config web/vite.config.ts web/tests/filter-time-quick.test.tsx`
+  - `./node_modules/.bin/vitest run --config web/vite.config.ts web/tests/filter-time-quick.test.tsx web/tests/tenants.test.tsx web/tests/records-clear-filters.test.tsx web/tests/usage-summary.test.tsx`
   - 浏览器工具 `scope=before` → `scope=focus`（同序列截图）
-  - 浏览器工具 `scope=390` / `scope=1280`（或完整 `make verify-change`）
+  - 浏览器工具 `scope=default`（三视口真实控制台旅程）或完整 `make verify-change`
+
+## 执行 20：整合主干 `485efbd` 与整合后验证
+
+### 冲突解决与对账
+
+- 工作区在功能提交 `51dfb9d` 上合并 `485efbd`（`MERGE_HEAD=485efbd63e1bed01ca1a2f8210321d7dd3efd93d`），唯一冲突路径 `web/src/styles/app.css`。
+- 解决方式：保留一份共有的 `#speech-form,[data-speech-design-form]…` 行，其后依次保留本分支 `.filter-quick{display:flex;flex-wrap:wrap;gap:8px}` 与主干 `.tenant-search{display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin-bottom:16px}`、`.tenant-search input{flex:1 1 220px;min-width:0}`；未丢弃任一侧规则。
+- `git diff --check` exit 0；已 `git add web/src/styles/app.css`，`git status --porcelain` 无未合并路径；本地合并保持未提交状态，由平台发布器提交/推送。
+- 对账：`git diff 51dfb9d -- web/src/styles/app.css` 仅新增 `.tenant-search` 两规则（1 行）；`git diff 485efbd -- web/src/styles/app.css` 仅新增 `.filter-quick`（公共 `#speech-form…` 行拆分出 `.tenant-search` 到独立行，规则内容不变）。
+- `git diff --name-status 485efbd -- . ':(exclude)docs/workflow'` 仅包含本次功能文件：`web/src/shared/ui.tsx`、`web/src/styles/app.css`、`web/tests/filter-time-quick.test.tsx`、`tests/browser/console.mjs`、`tests/browser/focus/records.mjs`、`tests/browser/focus/usage.mjs`；#216 带入的 `web/src/features/tenants.tsx`、`web/tests/tenants.test.tsx`、`tests/browser/focus/tenants.mjs`、`tests/browser/focus.go`、`tests/browser/viewports*.go`、`tests/README.md` 相对 `485efbd` 无差异，未回退或改动。`architecture.json` 无需变更。
+- 390px 布局未新增样式：`.filter-quick` 位于 `flex-wrap:wrap` 的 `.filters` 内，`.tenant-search` 独立容器可换行；由 focus 旅程的 `scrollWidth <= innerWidth` 与按钮视口内断言验证。
+
+### 整合后定向运行结果
+
+- 组件测试（整合后工作区）：`./node_modules/.bin/vitest run --config web/vite.config.ts web/tests/filter-time-quick.test.tsx web/tests/tenants.test.tsx web/tests/records-clear-filters.test.tsx web/tests/usage-summary.test.tsx` → 4 files / 32 tests passed（新增快捷项 10 例、租户搜索、#208 清除筛选、用量汇总全部通过）。
+- 真实服务 focus 旅程（浏览器工具 `scope=focus` → `make browser-focus`，1280/390 独立 Go 安装与临时库）：
+  - `tests/browser/focus/usage.mjs`：1280 12 checks passed，390 12 checks passed。
+  - `tests/browser/focus/records.mjs`：1280 35 checks passed，390 35 checks passed。
+  - `tests/browser/focus/tenants.mjs`：1280 47 checks passed，390 47 checks passed。
+- 真实服务三视口控制台快测（浏览器工具 `scope=default` → `make dev-browser` → `go run ./tests/browser -quick`）：1280/1440/390 均 `console-real-go-ui passed`，包含 `recent-range-${width}` 快捷范围检查与全站已有旅程。
+- 截图：执行 20 的整合后 focus 运行已刷新 `after-*` 8 张 PNG（构建 `0594579b7414`），`before-*` 保持原基线配对。
+- 待固定回归节点执行：`make verify-change`（覆盖 `core`、`node-frontend`、`node-react-components`、`browser-console-quick` 与选中 focus 旅程）；独立 QA 按 AC 复核。

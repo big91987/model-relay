@@ -1,0 +1,23 @@
+固定回归回执摘要（同版回执复核，执行 21，连接器节点 tests）
+- 回执目录: test-results/verification/20261214T164235Z-3979595324
+- 命令: make verify-change -> isolated change selection
+- base_commit: 485efbd63e1bed01ca1a2f8210321d7dd3efd93d (HARNESS_BASE_COMMIT)
+- head: 51dfb9d96e5852b34af2fa0b2daa923d425b8c9c
+- candidate worktree_diff_sha256: b5e360116ec2f8f335dfaeb3aadd2b8f10d0f4e5dd466522759df0a14f745012
+- changed_files: 45 (6 product/test paths + 39 docs/workflow paths)
+  product/test paths: tests/browser/console.mjs, tests/browser/focus/records.mjs, tests/browser/focus/usage.mjs, web/src/shared/ui.tsx, web/src/styles/app.css, web/tests/filter-time-quick.test.tsx
+- source_before/source_after: files=365, working_tree_sha256=9f7a20f7b8cc77f1267ed51e0e572e13d057cb31bd0b68416fe468060f6f972f
+- source_unchanged=true, candidate_unchanged=true, NODE_PATH=unset
+- gate_exit=0, exit_code=0, failed_commands=0, cancelled=false
+- 选测分组与结果（均 exit 0）:
+  - core: make format-check (79ms), make vet (24328ms), make build (2159ms)
+  - node-frontend: node --test tests/browser/*.test.mjs (316ms)
+  - node-react-components: make console-test (11306ms); Test Files 35 passed (35), Tests 243 passed (243)
+  - browser-console-quick: go run ./tests/browser -quick (119545ms); console-real-go-ui width=1280/1440/390 result=passed provider=controlled_http_not_supplier；含 recent-range-${width} stage 与 console-theme
+  - browser-focus-matched: go run ./tests/browser -focus tests/browser/focus/records.mjs tests/browser/focus/usage.mjs (3840ms)
+    - records.mjs width=1280 checks=35 result=passed; width=390 checks=35 result=passed (shots=3 each)
+    - usage.mjs width=1280 checks=12 result=passed; width=390 checks=12 result=passed (shots=2 each)
+- post 组: real-seedance/speech-async/speech-clone/speech-design/speech/speech-stream 均 status=not_run reason=private_config_absent
+- 固定回执未包含 tests/browser/focus/tenants.mjs（相对基线 485efbd 未改动，选测未匹配）→ 由本轮独立 QA focus 运行补足：
+  tenants.mjs width=1280 checks=47 result=passed; width=390 checks=47 result=passed
+- 备注: 固定回执完成后至本轮 QA 独立运行前，product/test 源文件无修改（133 个 web/src、web/tests、tests/browser 文件 mtime 均早于回执完成时刻）

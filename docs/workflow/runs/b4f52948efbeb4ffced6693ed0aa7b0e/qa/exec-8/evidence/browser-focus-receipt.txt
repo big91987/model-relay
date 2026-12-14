@@ -1,0 +1,15 @@
+QA independent browser tool run, scope=focus (make browser-focus -> go run ./tests/browser -focus)
+timestamp (local): 2026-12-15 00:30:54 - 00:30:56 (UTC 16:30:54 - 16:30:56)
+exit_code: 0
+console build: up to date (86e4bb5ddd1b)
+output:
+BROWSER_PHASE name=focused state=start utc=2026-12-14T16:30:54.006277Z
+FOCUS_IMAGE test-results/focus/tenants-1280-9Aj0i0/1.png
+FOCUS_IMAGE test-results/focus/tenants-1280-9Aj0i0/2.png
+FOCUS_IMAGE test-results/focus/tenants-1280-9Aj0i0/3.png
+{"suite":"focused","file":"tests/browser/focus/tenants.mjs","width":1280,"checks":47,"shots":3,"result":"passed"}
+FOCUS_IMAGE test-results/focus/tenants-390-JwhTF1/1.png
+FOCUS_IMAGE test-results/focus/tenants-390-JwhTF1/2.png
+FOCUS_IMAGE test-results/focus/tenants-390-JwhTF1/3.png
+{"suite":"focused","file":"tests/browser/focus/tenants.mjs","width":390,"checks":47,"shots":3,"result":"passed"}
+BROWSER_PHASE name=focused state=end utc=2026-12-14T16:30:56.884622Z elapsed_ms=2878 ok=true
