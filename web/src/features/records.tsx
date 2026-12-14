@@ -5,8 +5,15 @@ import { usePageData } from '../shared/usePageData';
 import { ActionButton, AsyncBody, col, DataTable, FactTree, FilterForm } from '../shared/ui';
 import { exportData, requestDetail } from '../requests';
 
+// "Applied" follows the query state, not the form's unsubmitted draft: any
+// condition that survives trim() is actually in use by the list and export.
+function appliedFilters(filters: Record<string, string>) {
+  return Object.entries(filters).filter(([, value]) => (value ?? '').trim() !== '');
+}
+
 export function RecordsPage() {
   const c = useConsole();
+  const hasFilters = appliedFilters(c.filters).length > 0;
   usePageAction('导出筛选', () => exportData(c, `workspace/requests/export?${new URLSearchParams(c.filters)}`));
   const state = usePageData(async () => {
     const query = new URLSearchParams({ ...c.filters, page: String(c.pageNumber) }).toString();
@@ -21,7 +28,11 @@ export function RecordsPage() {
           replaces only the result area with the error and retry action. Keeping
           the form editable lets the user correct the value and submit again;
           stale rows stay withheld because they are rendered inside AsyncBody. */}
-      <FilterForm />
+      <FilterForm>
+        {hasFilters ? (
+          <button type="button" onClick={() => c.setFilters({})}>清除筛选</button>
+        ) : null}
+      </FilterForm>
       <AsyncBody state={state}>
         {({ report }) => (
           <>
@@ -52,7 +63,7 @@ export function RecordsPage() {
 // the shared default copy.
 function RecordsTable({ report }: { report: any }) {
   const c = useConsole();
-  const active = Object.entries(c.filters).filter(([, value]) => value.trim() !== '');
+  const active = appliedFilters(c.filters);
   let empty: string | undefined;
   if (report.total === 0 && active.length > 0) {
     empty = active.length === 1 && active[0][0] === 'request_id'

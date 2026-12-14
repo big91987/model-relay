@@ -1,0 +1,11 @@
+scope=1280
+exit_code=0
+elapsed_ms=110647
+BROWSER_PHASE name=console state=start utc=2026-12-14T16:13:27.473102Z
+BROWSER_CONSOLE_SETUP width=1280 schema=13 sqlite=custom serve=in-process-production-handler policy=controlled-loopback video_poll=1s
+{"suite":"console-editor-interruption","width":1280,"result":"passed"}
+{"suite":"console-faults","width":1280,"result":"passed"}
+{"suite":"console-theme","width":1280,"result":"passed"}
+{"suite":"console-real-go-ui","width":1280,"result":"passed","provider":"controlled_http_not_supplier","coverage":"twelve-pages + ... + records request-id exact query with empty state and invalid-time recovery"}
+BROWSER_CONSOLE width=1280 result=passed provider=controlled_http_not_supplier
+BROWSER_PHASE name=console state=end utc=2026-12-14T16:15:17.910455Z elapsed_ms=110437 ok=true

@@ -196,6 +196,9 @@ describe('usage scope totals', () => {
     await screen.findByText(/读取失败：时间筛选无效/);
     expect((screen.getByLabelText('起始UTC时间') as HTMLInputElement).value).toBe('not-a-time');
     expect(calls.some(call => call.url.includes('from=not-a-time'))).toBe(true);
+    // The shared filter form stays usage-only: records' clear action is not
+    // rendered here even when a condition is applied or the read fails.
+    expect(screen.queryByRole('button', { name: '清除筛选' })).toBeNull();
 
     usageByTenant['tenant-alpha'] = () =>
       json({ items: [group('alias-alpha')], totals: totals({ requests: 1, fee_micro_usd: '3', confirmed_requests: 1 }), applied_time: { from: '2026-09-01T00:00:00Z', to: '' }, currency: 'USD', unknown_is_not_zero: true });
@@ -203,6 +206,7 @@ describe('usage scope totals', () => {
     fireEvent.click(screen.getByRole('button', { name: '筛选' }));
     await screen.findByText('共 1 条请求');
     expect(screen.getByText('时间口径：UTC，起止均包含 · 起始 2026-09-01T00:00:00Z · 截止 未设置')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: '清除筛选' })).toBeNull();
   });
 
   it('renders stable model identity rows, history and the unknown group', async () => {

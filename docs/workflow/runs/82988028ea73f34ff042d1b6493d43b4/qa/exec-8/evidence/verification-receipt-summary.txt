@@ -1,0 +1,37 @@
+reused fixed regression receipt: test-results/verification/20261214T160524Z-1358975214
+command: make verify-change
+exit_code=0 gate_exit=0 source_unchanged=True candidate_unchanged=True
+head=6613e6c182024f7de21390bc8ae6798680fc4384 working_tree_sha256=da4d7d0fdae5ac3b257cfb71a2db1599211f204c00a99e5279b288774c576294 source_after_sha256=da4d7d0fdae5ac3b257cfb71a2db1599211f204c00a99e5279b288774c576294
+gate_started_utc=2026-12-14T16:05:30.797017Z gate_finished_utc=2026-12-14T16:11:50.664451Z
+commands:
+  change-head exit=0
+  change-diff exit=0
+  change-untracked exit=0
+  source-inventory exit=0
+  git-directory exit=0
+  source-evidence exit=0
+  source-evidence exit=0
+  prerequisite-go exit=0
+  prerequisite-node exit=0
+  prerequisite-npm exit=0
+  verification-deps exit=0
+  core: make format-check exit=0
+  core: make vet exit=0
+  core: make build exit=0
+  node-frontend: node --test tests/browser/*.test.mjs exit=0
+  node-lint: make lint exit=0
+  node-react-components: make console-test exit=0
+  browser-console-quick: go run ./tests/browser -quick exit=0
+  browser-focus-matched: go run ./tests/browser -focus tests/browser/focus/records.mjs exit=0
+  source-evidence exit=0
+  source-evidence exit=0
+  dependency-probe exit=0
+Test Files  33 passed (33)
+Tests  226 passed (226)
+BROWSER_CONSOLE width=1280 result=passed provider=controlled_http_not_supplier
+BROWSER_CONSOLE width=1440 result=passed provider=controlled_http_not_supplier
+BROWSER_CONSOLE width=390 result=passed provider=controlled_http_not_supplier
+{"suite":"focused","file":"tests/browser/focus/records.mjs","width":1280,"checks":24,"shots":1,"result":"passed"}
+{"suite":"focused","file":"tests/browser/focus/records.mjs","width":390,"checks":24,"shots":1,"result":"passed"}
+GATE_END exit=0 cancelled=false failed_commands=0 finished_utc=2026-12-14T16:11:50.664451Z
+CLEAN_END gate_exit=0 source_unchanged=true NODE_PATH=unset

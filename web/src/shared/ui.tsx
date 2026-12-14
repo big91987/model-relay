@@ -332,7 +332,7 @@ export function AsyncBody<T>({ state, children }: { state: { data?: T; error?: E
   return <>{children(state.data)}</>;
 }
 
-export function FilterForm() {
+export function FilterForm({ children }: { children?: ReactNode }) {
   const console = useConsole();
   const fields: Array<[string, string]> = [
     ['model', '公共模型'],
@@ -368,6 +368,7 @@ export function FilterForm() {
         />
       ))}
       <button type="submit">筛选</button>
+      {children}
     </form>
   );
 }
