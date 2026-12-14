@@ -1,0 +1,32 @@
+tool: mcp__model-relay-cc-development-browser__run
+scope: focus (includes temporary tests/browser/focus/qa213.mjs; restored/removed after archive)
+exit_code: 0
+candidate_console_build: 94ea508ccb65
+elapsed_ms: 12719
+output_tail:
+console build up to date (94ea508ccb65)
+go run ./tests/browser -focus
+BROWSER_PHASE name=focused state=start utc=2026-12-14T16:32:51.80529Z
+FOCUS_IMAGE test-results/focus/qa213-1280-3P1Q6p/1.png
+FOCUS_IMAGE test-results/focus/qa213-1280-3P1Q6p/2.png
+FOCUS_IMAGE test-results/focus/qa213-1280-3P1Q6p/3.png
+{"suite":"focused","file":"tests/browser/focus/qa213.mjs","width":1280,"checks":81,"shots":3,"result":"passed"}
+FOCUS_IMAGE test-results/focus/qa213-390-QMjtbj/1.png
+FOCUS_IMAGE test-results/focus/qa213-390-QMjtbj/2.png
+FOCUS_IMAGE test-results/focus/qa213-390-QMjtbj/3.png
+{"suite":"focused","file":"tests/browser/focus/qa213.mjs","width":390,"checks":81,"shots":3,"result":"passed"}
+FOCUS_IMAGE test-results/focus/records-1280-CkSvn8/1.png
+FOCUS_IMAGE test-results/focus/records-1280-CkSvn8/2.png
+FOCUS_IMAGE test-results/focus/records-1280-CkSvn8/3.png
+{"suite":"focused","file":"tests/browser/focus/records.mjs","width":1280,"checks":35,"shots":3,"result":"passed"}
+FOCUS_IMAGE test-results/focus/records-390-boospj/1.png
+FOCUS_IMAGE test-results/focus/records-390-boospj/2.png
+FOCUS_IMAGE test-results/focus/records-390-boospj/3.png
+{"suite":"focused","file":"tests/browser/focus/records.mjs","width":390,"checks":35,"shots":3,"result":"passed"}
+FOCUS_IMAGE test-results/focus/usage-1280-wPHkRf/1.png
+FOCUS_IMAGE test-results/focus/usage-1280-wPHkRf/2.png
+{"suite":"focused","file":"tests/browser/focus/usage.mjs","width":1280,"checks":12,"shots":2,"result":"passed"}
+FOCUS_IMAGE test-results/focus/usage-390-HLJ8E4/1.png
+FOCUS_IMAGE test-results/focus/usage-390-HLJ8E4/2.png
+{"suite":"focused","file":"tests/browser/focus/usage.mjs","width":390,"checks":12,"shots":2,"result":"passed"}
+BROWSER_PHASE name=focused state=end utc=2026-12-14T16:33:04.1844Z elapsed_ms=12379 ok=true

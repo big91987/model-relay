@@ -1,0 +1,24 @@
+tool: mcp__model-relay-cc-development-browser__run
+scope: focus
+exit_code: 0
+candidate_console_build: 94ea508ccb65
+elapsed_ms: 5347
+output_tail:
+console build up to date (94ea508ccb65)
+go run ./tests/browser -focus
+BROWSER_PHASE name=focused state=start utc=2026-12-14T16:31:52.687317Z
+FOCUS_IMAGE test-results/focus/records-1280-zcptEG/1.png
+FOCUS_IMAGE test-results/focus/records-1280-zcptEG/2.png
+FOCUS_IMAGE test-results/focus/records-1280-zcptEG/3.png
+{"suite":"focused","file":"tests/browser/focus/records.mjs","width":1280,"checks":35,"shots":3,"result":"passed"}
+FOCUS_IMAGE test-results/focus/records-390-w6nGqn/1.png
+FOCUS_IMAGE test-results/focus/records-390-w6nGqn/2.png
+FOCUS_IMAGE test-results/focus/records-390-w6nGqn/3.png
+{"suite":"focused","file":"tests/browser/focus/records.mjs","width":390,"checks":35,"shots":3,"result":"passed"}
+FOCUS_IMAGE test-results/focus/usage-1280-0k4Bkd/1.png
+FOCUS_IMAGE test-results/focus/usage-1280-0k4Bkd/2.png
+{"suite":"focused","file":"tests/browser/focus/usage.mjs","width":1280,"checks":12,"shots":2,"result":"passed"}
+FOCUS_IMAGE test-results/focus/usage-390-uW4dwe/1.png
+FOCUS_IMAGE test-results/focus/usage-390-uW4dwe/2.png
+{"suite":"focused","file":"tests/browser/focus/usage.mjs","width":390,"checks":12,"shots":2,"result":"passed"}
+BROWSER_PHASE name=focused state=end utc=2026-12-14T16:31:57.576358Z elapsed_ms=4889 ok=true

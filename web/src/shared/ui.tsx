@@ -332,6 +332,19 @@ export function AsyncBody<T>({ state, children }: { state: { data?: T; error?: E
   return <>{children(state.data)}</>;
 }
 
+// Quick ranges reuse the same UTC second-precision format as the filter
+// inputs and backend time parsing. The end is captured once per click and the
+// start is an exact elapsed span, so local time zones and DST never shift the
+// difference.
+const QUICK_RANGES: Array<[string, number]> = [
+  ['最近 1 小时', 3600 * 1000],
+  ['最近 24 小时', 24 * 3600 * 1000],
+];
+
+function utcSecond(date: Date): string {
+  return date.toISOString().slice(0, 19) + 'Z';
+}
+
 export function FilterForm({ children }: { children?: ReactNode }) {
   const console = useConsole();
   const fields: Array<[string, string]> = [
@@ -367,6 +380,25 @@ export function FilterForm({ children }: { children?: ReactNode }) {
           onChange={event => setValues({ ...values, [name]: event.target.value })}
         />
       ))}
+      <div className="filter-quick" role="group" aria-label="最近时间范围">
+        {QUICK_RANGES.map(([label, span]) => (
+          <button
+            key={label}
+            type="button"
+            onClick={() => {
+              // Capture the click instant once and update only the time draft;
+              // other fields keep their current (untrimmed) values and no query
+              // is submitted until the user presses 筛选.
+              const end = new Date();
+              const from = utcSecond(new Date(end.getTime() - span));
+              const to = utcSecond(end);
+              setValues(prev => ({ ...prev, from, to }));
+            }}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
       <button type="submit">筛选</button>
       {children}
     </form>

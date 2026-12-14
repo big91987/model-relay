@@ -1,0 +1,258 @@
+// Independent QA verification for Issue #213 on the current candidate with real
+// Go console, covering both pages at 1280 and 390.
+export default async ({page, nav, width, capture, check}) => {
+  const requests = [];
+  page.on('request', request => {
+    const url = new URL(request.url());
+    if (request.method() === 'GET') requests.push({path: url.pathname, query: url.search});
+  });
+  const pathRequests = (path, from=0) => requests.slice(from).filter(r => r.path === path);
+  const utcSecond = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/;
+  const secondsBetween = (from, to) => (Date.parse(to) - Date.parse(from)) / 1000;
+  const group = page.getByRole('group', {name: '最近时间范围'});
+  const quickOne = page.getByRole('button', {name: '最近 1 小时', exact: true});
+  const quickDay = page.getByRole('button', {name: '最近 24 小时', exact: true});
+  const from = page.getByLabel('起始UTC时间');
+  const to = page.getByLabel('截止UTC时间');
+  const submit = async (path) => {
+    const response = page.waitForResponse(r => r.request().method() === 'GET' && new URL(r.url()).pathname === path);
+    await page.getByRole('button', {name: '筛选', exact: true}).click();
+    return response;
+  };
+  const waitForLoad = async () => {
+    await page.locator('#content').getByText('正在读取当前范围…').waitFor({state: 'hidden'});
+  };
+  const checkReachable = async (label) => {
+    await group.waitFor();
+    check(await group.count() === 1, `${label}：共用筛选表单暴露最近时间范围分组`);
+    for (const button of [quickOne, quickDay]) {
+      check(await button.isVisible() && await button.isEnabled(), `${label}：快捷按钮可见可点击`);
+      check(await button.getAttribute('type') === 'button', `${label}：快捷按钮为 type=button`);
+      const box = await button.boundingBox();
+      check(!!box && box.x >= 0 && box.y >= 0 && box.x + box.width <= width && box.y + box.height <= 900,
+        `${label}：快捷按钮位于 ${width}px 视口内`);
+      const top = await button.evaluate(el => {
+        const r = el.getBoundingClientRect();
+        const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+        return hit === el || el.contains(hit);
+      });
+      check(top, `${label}：快捷按钮中心未被遮挡`);
+    }
+    check(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${label}：无页面横向滚动`);
+  };
+
+  // ---------- Usage page ----------
+  await nav('用量分析');
+  await checkReachable('用量分析');
+
+  await page.getByLabel('公共模型').fill('  draft-model  ');
+  await page.getByLabel('Key ID').fill('  draft-key  ');
+  await page.getByLabel('终态').fill('success ');
+  await page.getByLabel('Request ID').fill('  draft-request  ');
+  const beforeQuick = requests.length;
+  await quickOne.click();
+  check(pathRequests('/admin/api/usage', beforeQuick).length === 0, '用量分析：点击快捷项不发起查询');
+  check(pathRequests('/admin/api/usage/export', beforeQuick).length === 0, '用量分析：点击快捷项不发起导出');
+  check(await page.getByLabel('公共模型').inputValue() === '  draft-model  '
+    && await page.getByLabel('Key ID').inputValue() === '  draft-key  '
+    && await page.getByLabel('终态').inputValue() === 'success '
+    && await page.getByLabel('Request ID').inputValue() === '  draft-request  ',
+    '用量分析：快捷填充保留其他草稿字段及原始空白');
+  let oneFrom = await from.inputValue();
+  let oneTo = await to.inputValue();
+  check(utcSecond.test(oneFrom) && utcSecond.test(oneTo), '用量分析：1h 为 UTC 秒级格式');
+  check(secondsBetween(oneFrom, oneTo) === 3600, '用量分析：1h 起止严格相差 3600 秒');
+  check(Math.abs(Date.parse(oneTo) - Date.now()) < 120000, '用量分析：终点为本次操作时刻附近');
+  check(await page.getByRole('button', {name: '清除筛选', exact: true}).count() === 0, '用量分析：未提交草稿不产生清除筛选');
+  check((await page.locator('#content').innerText()).includes('起始 未设置 · 截止 未设置'),
+    '用量分析：未提交草稿不改变结果区已应用时间口径');
+  await capture();
+
+  await quickDay.click();
+  let dayFrom = await from.inputValue();
+  let dayTo = await to.inputValue();
+  check(secondsBetween(dayFrom, dayTo) === 86400, '用量分析：24h 起止严格相差 86400 秒');
+  check(utcSecond.test(dayFrom) && utcSecond.test(dayTo), '用量分析：24h 为 UTC 秒级格式');
+  check(pathRequests('/admin/api/usage', beforeQuick).length === 0, '用量分析：24h 也不发起查询');
+  check(await page.getByLabel('Request ID').inputValue() === '  draft-request  ', '用量分析：24h 保留其他草稿字段');
+
+  // Manual rewrite, then quick item must overwrite it; a later click recomputes.
+  await from.fill('2020-01-01T00:00:00Z');
+  await to.fill('2020-01-02T00:00:00Z');
+  await quickOne.click();
+  const reFrom = await from.inputValue();
+  const reTo = await to.inputValue();
+  check(!reFrom.startsWith('2020-') && !reTo.startsWith('2020-'), '用量分析：快捷项覆盖手工改写值');
+  check(secondsBetween(reFrom, reTo) === 3600, '用量分析：覆盖后仍严格 1h');
+  await page.waitForTimeout(1100);
+  await quickOne.click();
+  const laterTo = await to.inputValue();
+  check(Date.parse(laterTo) >= Date.parse(reTo) + 1000, '用量分析：等待后再次点击从当下重新计算终点');
+  check(secondsBetween(await from.inputValue(), laterTo) === 3600, '用量分析：重算后起止仍严格 1h');
+
+  // Export before any submit must stay unfiltered (draft must not leak).
+  let exportResponse = page.waitForResponse(r => r.request().method() === 'GET' && new URL(r.url()).pathname === '/admin/api/usage/export');
+  await page.getByRole('button', {name: '导出当前筛选', exact: true}).click();
+  let exportReq = await exportResponse;
+  check(exportReq.status() === 200, '用量分析：未提交时导出请求成功');
+  let exportQuery = new URL(exportReq.request().url()).searchParams;
+  check(exportQuery.get('from') === null && exportQuery.get('to') === null,
+    '用量分析：未提交时导出仍使用此前已应用（无时间）范围');
+
+  // Invalid time error and quick recovery on the usage page.
+  await from.fill('not-a-time');
+  const invalid = await submit('/admin/api/usage');
+  check(invalid.status() === 400, '用量分析：非法时间提交返回 400');
+  await page.locator('#content').getByText(/读取失败：时间筛选无效/).waitFor();
+  check(await from.isEnabled() && await to.isEnabled(), '用量分析：非法时间错误后表单仍可编辑');
+  check(await from.inputValue() === 'not-a-time', '用量分析：非法时间值保留供修正');
+  const afterInvalid = requests.length;
+  await quickOne.click();
+  check(pathRequests('/admin/api/usage', afterInvalid).length === 0, '用量分析：错误态点击快捷项不查询');
+  const recover = await submit('/admin/api/usage');
+  check(recover.status() === 200, '用量分析：快捷填充后重新提交成功');
+  await page.locator('#content').getByText(/读取失败：/).waitFor({state: 'hidden'});
+  const appliedFrom = await from.inputValue();
+  const appliedTo = await to.inputValue();
+  check(utcSecond.test(appliedFrom) && utcSecond.test(appliedTo), '用量分析：恢复后的已应用范围为 UTC 秒级');
+  check(secondsBetween(appliedFrom, appliedTo) === 3600, '用量分析：恢复后的已应用范围严格 1h');
+  const appliedUsage = pathRequests('/admin/api/usage');
+  check(appliedUsage[appliedUsage.length - 1].query.includes(`from=${encodeURIComponent(appliedFrom)}`)
+    && appliedUsage[appliedUsage.length - 1].query.includes(`to=${encodeURIComponent(appliedTo)}`),
+    '用量分析：恢复后的查询携带快捷时间');
+  check(appliedUsage[appliedUsage.length - 1].query.includes(`request_id=${encodeURIComponent('draft-request')}`),
+    '用量分析：恢复后的查询携带裁剪后的其他筛选项');
+  await page.locator('#content').filter({hasText: `起始 ${appliedFrom} · 截止 ${appliedTo}`}).waitFor();
+
+  // Manual edit of filled values; submit must use actual trimmed input.
+  await from.fill(' 2026-09-01T00:00:00Z ');
+  await to.fill(' 2026-09-02T00:00:00Z ');
+  const manualUsage = await submit('/admin/api/usage');
+  check(manualUsage.status() === 200, '用量分析：手工改写后提交成功');
+  const manualUsageQuery = new URL(manualUsage.request().url()).searchParams;
+  check(manualUsageQuery.get('from') === '2026-09-01T00:00:00Z'
+    && manualUsageQuery.get('to') === '2026-09-02T00:00:00Z',
+    '用量分析：提交以手工改写且裁剪后的实际输入为准');
+
+  // Export after submit uses the applied manual range.
+  exportResponse = page.waitForResponse(r => r.request().method() === 'GET' && new URL(r.url()).pathname === '/admin/api/usage/export');
+  await page.getByRole('button', {name: '导出当前筛选', exact: true}).click();
+  exportReq = await exportResponse;
+  exportQuery = new URL(exportReq.request().url()).searchParams;
+  check(exportQuery.get('from') === '2026-09-01T00:00:00Z' && exportQuery.get('to') === '2026-09-02T00:00:00Z',
+    '用量分析：提交后导出使用新已应用范围');
+
+  // A new quick draft after submit changes neither query nor export nor applied summary.
+  const beforeDraftAfterSubmit = requests.length;
+  await quickDay.click();
+  check(pathRequests('/admin/api/usage', beforeDraftAfterSubmit).length === 0, '用量分析：已加载结果后点击快捷项仍不查询');
+  await page.locator('#content').filter({hasText: '起始 2026-09-01T00:00:00Z · 截止 2026-09-02T00:00:00Z'}).waitFor();
+  exportResponse = page.waitForResponse(r => r.request().method() === 'GET' && new URL(r.url()).pathname === '/admin/api/usage/export');
+  await page.getByRole('button', {name: '导出当前筛选', exact: true}).click();
+  exportReq = await exportResponse;
+  exportQuery = new URL(exportReq.request().url()).searchParams;
+  check(exportQuery.get('from') === '2026-09-01T00:00:00Z' && exportQuery.get('to') === '2026-09-02T00:00:00Z',
+    '用量分析：已应用后新的 24h 草稿不改变导出范围');
+
+  // ---------- Records page ----------
+  await nav('调用日志');
+  await waitForLoad();
+  const clear = page.getByRole('button', {name: '清除筛选', exact: true});
+  check(await clear.isVisible(), '调用日志：页面切换保留已应用筛选并提供清除筛选');
+
+  // Clearing applied filters resets the drafts, including the quick draft.
+  let resetResponse = page.waitForResponse(r => r.request().method() === 'GET' && new URL(r.url()).pathname === '/admin/api/workspace/requests');
+  await clear.click();
+  await resetResponse;
+  await clear.waitFor({state: 'detached'});
+  check(await from.inputValue() === '' && await to.inputValue() === '', '调用日志：清除筛选清空时间草稿');
+  check(await page.getByLabel('Request ID').inputValue() === '', '调用日志：清除筛选清空其他草稿');
+
+  await checkReachable('调用日志');
+  await page.getByLabel('公共模型').fill('  rec-model  ');
+  await page.getByLabel('Key ID').fill('  rec-key  ');
+  await page.getByLabel('终态').fill('success ');
+  await page.getByLabel('Request ID').fill('  rec-request  ');
+  const recordsBeforeQuick = requests.length;
+  await quickOne.click();
+  check(pathRequests('/admin/api/workspace/requests', recordsBeforeQuick).length === 0, '调用日志：点击快捷项不发起查询');
+  check(pathRequests('/admin/api/workspace/requests/export', recordsBeforeQuick).length === 0, '调用日志：点击快捷项不发起导出');
+  check(await page.getByLabel('公共模型').inputValue() === '  rec-model  '
+    && await page.getByLabel('Key ID').inputValue() === '  rec-key  '
+    && await page.getByLabel('终态').inputValue() === 'success '
+    && await page.getByLabel('Request ID').inputValue() === '  rec-request  ',
+    '调用日志：快捷填充保留其他草稿字段及原始空白');
+  oneFrom = await from.inputValue();
+  oneTo = await to.inputValue();
+  check(utcSecond.test(oneFrom) && utcSecond.test(oneTo), '调用日志：1h 为 UTC 秒级格式');
+  check(secondsBetween(oneFrom, oneTo) === 3600, '调用日志：1h 起止严格相差 3600 秒');
+  check(await clear.count() === 0, '调用日志：快捷草稿不触发清除筛选');
+  await capture();
+
+  await quickDay.click();
+  dayFrom = await from.inputValue();
+  dayTo = await to.inputValue();
+  check(secondsBetween(dayFrom, dayTo) === 86400, '调用日志：24h 起止严格相差 86400 秒');
+  check(utcSecond.test(dayFrom) && utcSecond.test(dayTo), '调用日志：24h 为 UTC 秒级格式');
+  check(pathRequests('/admin/api/workspace/requests', recordsBeforeQuick).length === 0, '调用日志：24h 也不发起查询');
+  check(await page.getByLabel('Request ID').inputValue() === '  rec-request  ', '调用日志：24h 保留其他草稿字段');
+
+  // Manual edit + submit uses actual trimmed input, then apply/clear/export interplay.
+  await from.fill(' 2026-10-01T00:00:00Z ');
+  await to.fill(' 2026-10-01T01:00:00Z ');
+  const manualRecords = await submit('/admin/api/workspace/requests');
+  check(manualRecords.status() === 200, '调用日志：手工改写后提交成功');
+  const manualRecordsQuery = new URL(manualRecords.request().url()).searchParams;
+  check(manualRecordsQuery.get('from') === '2026-10-01T00:00:00Z'
+    && manualRecordsQuery.get('to') === '2026-10-01T01:00:00Z'
+    && manualRecordsQuery.get('request_id') === 'rec-request'
+    && manualRecordsQuery.get('page') === '1',
+    '调用日志：提交以裁剪后的实际输入为准且回到第 1 页');
+  await clear.waitFor();
+  const appliedRecordsFrom = await from.inputValue();
+  const appliedRecordsTo = await to.inputValue();
+  check(appliedRecordsFrom === '2026-10-01T00:00:00Z' && appliedRecordsTo === '2026-10-01T01:00:00Z',
+    '调用日志：提交后草稿回显已应用范围');
+
+  // Export uses applied range; a new 24h draft must not leak into export or clear state.
+  const recordsAfterApply = requests.length;
+  await quickDay.click();
+  check(pathRequests('/admin/api/workspace/requests', recordsAfterApply).length === 0, '调用日志：已应用后快捷填充不查询');
+  check(await clear.isVisible(), '调用日志：已有已应用条件时快捷草稿不隐藏清除筛选');
+  check(await from.inputValue() !== appliedRecordsFrom, '调用日志：快捷填充覆盖已应用的显示草稿');
+  exportResponse = page.waitForResponse(r => r.request().method() === 'GET' && new URL(r.url()).pathname === '/admin/api/workspace/requests/export');
+  await page.getByRole('button', {name: '导出筛选', exact: true}).click();
+  exportReq = await exportResponse;
+  exportQuery = new URL(exportReq.request().url()).searchParams;
+  check(exportQuery.get('from') === appliedRecordsFrom && exportQuery.get('to') === appliedRecordsTo,
+    '调用日志：未提交 24h 草稿不改变导出（仍为已应用范围）');
+  check(exportQuery.get('request_id') === 'rec-request', '调用日志：导出保留已应用的其他条件');
+
+  // Invalid time on records recovers via quick fill and resubmit.
+  await from.fill('not-a-time');
+  const invalidRecords = await submit('/admin/api/workspace/requests');
+  check(invalidRecords.status() === 400, '调用日志：非法时间提交返回 400');
+  await page.locator('#content').getByText(/读取失败：时间筛选无效/).waitFor();
+  check(await from.isEnabled(), '调用日志：非法时间错误后表单仍可编辑');
+  await quickOne.click();
+  const recoverRecords = await submit('/admin/api/workspace/requests');
+  check(recoverRecords.status() === 200, '调用日志：快捷填充后重新提交恢复成功');
+  await page.locator('#content').getByText(/读取失败：/).waitFor({state: 'hidden'});
+  const finalFrom = await from.inputValue();
+  const finalTo = await to.inputValue();
+  check(secondsBetween(finalFrom, finalTo) === 3600, '调用日志：恢复后的范围严格 1h');
+  check(await clear.isVisible(), '调用日志：恢复后已应用筛选仍提供清除筛选');
+  await capture();
+
+  // Clearing after quick-applied range resets both filters and drafts.
+  resetResponse = page.waitForResponse(r => r.request().method() === 'GET' && new URL(r.url()).pathname === '/admin/api/workspace/requests');
+  await clear.click();
+  await resetResponse;
+  await clear.waitFor({state: 'detached'});
+  const clearedQuery = new URL((await resetResponse).request().url()).searchParams;
+  check(['model', 'key', 'state', 'request_id', 'from', 'to'].every(name => !clearedQuery.get(name)),
+    '调用日志：清除筛选清空全部已应用条件');
+  check(await from.inputValue() === '' && await to.inputValue() === '',
+    '调用日志：清除后快捷时间草稿清空');
+  check(await clear.count() === 0, '调用日志：清除后不再显示清除筛选');
+};
