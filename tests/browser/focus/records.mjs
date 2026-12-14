@@ -82,4 +82,35 @@ export default async ({page, nav, width, capture, check}) => {
   check(afterErrorClear.get('tenant') === tenant, '报错后清除保持当前租户');
   check(noFilters(afterErrorClear), '报错后清除以空筛选重新请求');
   check(await clear.count() === 0, '报错清除后不再显示清除筛选');
+
+  // 最近时间范围快捷项：只填本地草稿、保留其他字段、不触发查询，也不让
+  // 已应用筛选语义（清除筛选）被草稿污染。先取证再断言以配对修前/修后图。
+  const quickOne = page.getByRole('button', {name: '最近 1 小时', exact: true});
+  const quickDay = page.getByRole('button', {name: '最近 24 小时', exact: true});
+  const fromField = page.getByLabel('起始UTC时间');
+  const toField = page.getByLabel('截止UTC时间');
+  await page.getByLabel('Request ID').fill('draft-keep');
+  await page.getByLabel('终态').fill('success');
+  await capture();
+  const requestsBeforeQuick = recordRequests.length;
+  const hasQuick = await quickOne.count() === 1 && await quickDay.count() === 1;
+  if (hasQuick) await quickOne.click();
+  await capture();
+
+  check(hasQuick, '调用日志页显示最近 1 小时与最近 24 小时快捷项');
+  check(await quickOne.getAttribute('type') === 'button' && await quickDay.getAttribute('type') === 'button', '快捷项为 type=button 不提交表单');
+  const quickFrom = await fromField.inputValue();
+  const quickTo = await toField.inputValue();
+  check(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(quickFrom) && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(quickTo), '调用日志快捷项使用 UTC 秒级格式');
+  check((Date.parse(quickTo) - Date.parse(quickFrom)) / 1000 === 3600, '调用日志最近 1 小时严格相差 3600 秒');
+  check(await page.getByLabel('Request ID').inputValue() === 'draft-keep' && await page.getByLabel('终态').inputValue() === 'success', '快捷填充保留其他草稿字段');
+  check(recordRequests.length === requestsBeforeQuick, '快捷填充不发起查询请求');
+  check(await clear.count() === 0, '快捷草稿不显示清除筛选');
+  if (hasQuick) await quickDay.click();
+  check((Date.parse(await toField.inputValue()) - Date.parse(await fromField.inputValue())) / 1000 === 86400, '调用日志最近 24 小时严格相差 86400 秒');
+  check(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), '快捷项不引入页面横向滚动');
+  for (const button of [quickOne, quickDay]) {
+    const buttonBox = await button.boundingBox();
+    check(!!buttonBox && buttonBox.x >= 0 && buttonBox.x + buttonBox.width <= width, '快捷项位于视口内可操作');
+  }
 };

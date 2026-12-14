@@ -1,0 +1,22 @@
+Fixed verification receipt (node tests, execution 6)
+receipt_dir: test-results/verification/20261214T162751Z-3697983216
+command: make verify-change
+mode: incremental change selection in isolated candidate
+base: f05c1d8d21a7384096c6d3630f41141a72e6300e
+gate_exit: 0
+exit_code: 0
+source_unchanged: true
+candidate_unchanged: true
+source_before_sha256: e8af9b0155d143183fa374099b3117b4c86333b8ecb40752b68870ac3400e0ae
+source_after_sha256: e8af9b0155d143183fa374099b3117b4c86333b8ecb40752b68870ac3400e0ae
+log_sha256: 032c8b5143fb1ed099b62a81466ee39df3f0892f73cfe2f2522977da8297a17f
+log_bytes: 836125
+selected_groups:
+- core: make format-check (exit 0), make vet (exit 0), make build (exit 0)
+- node-frontend: node --test tests/browser/*.test.mjs (exit 0)
+- node-react-components: make console-test (exit 0; 34 files / 236 tests passed)
+- browser-console-quick: go run ./tests/browser -quick (exit 0; 390/1280/1440 console-real-go-ui passed, provider=controlled_http_not_supplier)
+- browser-focus-matched: go run ./tests/browser -focus tests/browser/focus/records.mjs tests/browser/focus/usage.mjs (exit 0; records 1280/390 35 checks each, usage 1280/390 12 checks each)
+post_groups: real-* status=not_run reason=private_config_absent (not required by this issue)
+versions: go1.27.4 darwin/arm64, node v26.13.0, npm 11.20.0, playwright 1.59.1, chromium 147.0.7727.15, react 19.3.1, vite 7.3.8
+console_build: 94ea508ccb65
