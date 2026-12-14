@@ -1,0 +1,35 @@
+Reused fixed verification receipt (tests node, execution 6): test-results/verification/20261214T162646Z-2974253065
+Command: make verify-change -> isolated change selection
+Timestamps: 2026-12-14T16:26:46Z - 2026-12-14T16:29:47Z (local 2026-12-15 00:26:46 - 00:29:47)
+state.json:
+  exit_code=0, gate_exit=0, gate_cancelled=false
+  source_unchanged=true, candidate_unchanged=true
+  source_before.head=f05c1d8d21a7384096c6d3630f41141a72e6300e
+  source_before.working_tree_sha256=792f9eed0ba06f3e12192daacdf7606ea532e8c7986fa9d28574651badb61db1
+  source_after.working_tree_sha256=792f9eed0ba06f3e12192daacdf7606ea532e8c7986fa9d28574651badb61db1
+  change.base.resolved=f05c1d8d21a7384096c6d3630f41141a72e6300e
+  change.candidate.head=f05c1d8d21a7384096c6d3630f41141a72e6300e
+  change.candidate.worktree_diff_sha256=290df1cbd90f5451b9b62d63ed532a70d7ad2b58aebef6b3f6f37ddf6d01daa2
+  changed_files: web/src/features/tenants.tsx (M), web/src/styles/app.css (M), web/tests/tenants.test.tsx (untracked), tests/browser/focus/tenants.mjs (untracked), docs/workflow/runs/b4f52948efbeb4ffced6693ed0aa7b0e/* (untracked)
+  selection groups: core (format-check, vet, build), node-lint (make lint), node-react-components (make console-test), browser-console-one-width (go run ./tests/browser -quick -console-width=390), browser-focus-matched (go run ./tests/browser -focus tests/browser/focus/tenants.mjs)
+  selected group count: 4 + core; outside_rules=[]
+Executed stages (all exit=0):
+  core: make format-check exit=0 (285ms)
+  core: make vet exit=0 (22781ms)
+  core: make build exit=0 (1974ms)
+  node-lint: make lint exit=0 (2743ms)
+  node-react-components: make console-test exit=0 (12081ms) -> vitest 34 test files / 233 tests passed, includes tests/tenants.test.tsx (7 tests)
+  browser-console-one-width: go run ./tests/browser -quick -console-width=390 exit=0 (116379ms) -> BROWSER_CONSOLE width=390 result=passed; suites console-real-go-ui, console-faults, console-editor-interruption, console-speech-stream-timeline, console-theme passed
+  browser-focus-matched: go run ./tests/browser -focus tests/browser/focus/tenants.mjs exit=0 (3673ms):
+    {"suite":"focused","file":"tests/browser/focus/tenants.mjs","width":1280,"checks":47,"shots":3,"result":"passed"}
+    {"suite":"focused","file":"tests/browser/focus/tenants.mjs","width":390,"checks":47,"shots":3,"result":"passed"}
+  dependency-probe: playwright=1.59.1, react=19.3.1, vite=7.3.8, typescript=5.9.3, chromium=Google Chrome for Testing 147.0.7727.15
+  GATE_END exit=0 cancelled=false failed_commands=0
+  CLEAN_END gate_exit=0 source_unchanged=true NODE_PATH=unset
+post_groups (not_run, private_config_absent): real-seedance-private, real-speech-async-private, real-speech-clone-private, real-speech-design-private, real-speech-private, real-speech-stream-private
+Note: private real-provider groups are not required by this task (isolated test tenants, no real supplier calls).
+
+Code review receipt (execution 7), reused:
+  exit_code=0, review_mode=incremental, candidate=c85115d7c33c49675bc9ad715e9ff67a3eaae041
+  baseline_findings=0, advisories=0, regressions=0, unresolved=0
+  architecture_model_status=no_findings, tool_exit_codes.archcheck=0, source_unchanged=true
