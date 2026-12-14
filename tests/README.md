@@ -76,6 +76,8 @@ Relay 模块组使用 `make verify-relay-module MODULE=<模块>`，在同一 Go 
 
 新增用例放到已有分组，例如 `internal/relay/*_test.go`、`web/tests/` 或 `tests/browser/*.test.mjs`。新模块和跨模块依赖在规则表登记。合入前可用 `make verify-change-selftest` 在临时检出中验证样式和 Go 两类真实改动。
 
+开发与独立 QA 使用 `make browser-focus` 验证候选，使用 `make browser-focus-before` 采集改前证据。两者使用同一份选测结果。平时对比当前分支的 `HEAD`，原 PR 正在整合主干时对比本轮已拉取的主干提交（`MERGE_HEAD`），不会把刚从主干带来的旅程当作本次改动。工具打印的 `FOCUS_BASE` 是实际对比提交。新写的未跟踪旅程也参与选择。选不到旅程或同时整合多个提交时会报错，请核实任务范围。
+
 在输出的 `verification_receipt` 目录打开 `state.json` 和 `verify.log`，查看比较起点、改动文件、选测原因、实际执行命令、退出码和耗时。选测结果覆盖回执里实际执行的检查。
 
 ## 私有真实供应商用例（语音与 Seedance 视频）
