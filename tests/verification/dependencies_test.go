@@ -10,17 +10,25 @@ import (
 
 const lockedInstall = "npm ci --ignore-scripts --no-audit --no-fund --cache .cache/npm"
 
-func TestCleanVerificationDependencyOrder(t *testing.T) {
-	makefile, err := os.ReadFile("../../Makefile")
-	if err != nil {
-		t.Fatal(err)
+func cleanMakeProject(t *testing.T) string {
+	t.Helper()
+	root := t.TempDir()
+	for _, name := range []string{"Makefile", "package-lock.json"} {
+		content, err := os.ReadFile(filepath.Join("../..", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(root, name), content, 0600); err != nil {
+			t.Fatal(err)
+		}
 	}
+	return root
+}
+
+func TestCleanVerificationDependencyOrder(t *testing.T) {
 	for _, target := range []string{"frontend-test", "browser", "verify"} {
 		t.Run(target, func(t *testing.T) {
-			root := t.TempDir()
-			if err := os.WriteFile(filepath.Join(root, "Makefile"), makefile, 0600); err != nil {
-				t.Fatal(err)
-			}
+			root := cleanMakeProject(t)
 			command := exec.Command("make", "-n", target)
 			command.Dir = root
 			output, err := command.CombinedOutput()
@@ -83,22 +91,17 @@ func TestCleanVerificationDependencyOrder(t *testing.T) {
 }
 
 func TestDependencyFailureStopsConsumers(t *testing.T) {
-	makefile, err := os.ReadFile("../../Makefile")
-	if err != nil {
-		t.Fatal(err)
-	}
 	makePath, err := exec.LookPath("make")
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, target := range []string{"frontend-test", "browser"} {
 		t.Run(target, func(t *testing.T) {
-			root := t.TempDir()
+			root := cleanMakeProject(t)
 			files := map[string]string{
-				"Makefile": string(makefile),
-				"npm":      "#!/bin/sh\nprintf 'locked-install-refused\\n'\nexit 23\n",
-				"node":     "#!/bin/sh\nprintf 'consumer-ran\\n'\nexit 0\n",
-				"go":       "#!/bin/sh\nprintf 'consumer-ran\\n'\nexit 0\n",
+				"npm":  "#!/bin/sh\nprintf 'locked-install-refused\\n'\nexit 23\n",
+				"node": "#!/bin/sh\nprintf 'consumer-ran\\n'\nexit 0\n",
+				"go":   "#!/bin/sh\nprintf 'consumer-ran\\n'\nexit 0\n",
 			}
 			for name, content := range files {
 				if err := os.WriteFile(filepath.Join(root, name), []byte(content), 0700); err != nil {
