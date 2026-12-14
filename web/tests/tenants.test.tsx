@@ -125,6 +125,15 @@ function clearSearch(): HTMLButtonElement {
   return screen.getByRole('button', { name: '清除搜索' }) as HTMLButtonElement;
 }
 
+function searchCountText(): string {
+  const region = screen.getByRole('search');
+  return within(region).getByText(/^匹配 \d+ \/ \d+ 个租户$/).textContent ?? '';
+}
+
+function expectCount(x: number, y: number) {
+  expect(searchCountText()).toBe(`匹配 ${x} / ${y} 个租户`);
+}
+
 async function openTenants() {
   renderApp();
   expect(await screen.findByText('Alpha Studio')).toBeInTheDocument();
@@ -137,18 +146,43 @@ describe('tenants name search', () => {
   it('matches part of the name, ignoring case and surrounding spaces, while preserving order', async () => {
     await openTenants();
     expect(tenantNames()).toEqual(['Alpha Studio', 'Beta 客户', '星河科技', 'alpha Labs']);
+    expectCount(4, 4);
 
     fireEvent.change(searchInput(), { target: { value: '  ALPHA  ' } });
     expect(tenantNames()).toEqual(['Alpha Studio', 'alpha Labs']);
+    expectCount(2, 4);
 
     fireEvent.change(searchInput(), { target: { value: '客户' } });
     expect(tenantNames()).toEqual(['Beta 客户']);
+    expectCount(1, 4);
 
     fireEvent.change(searchInput(), { target: { value: '星' } });
     expect(tenantNames()).toEqual(['星河科技']);
+    expectCount(1, 4);
 
     fireEvent.change(searchInput(), { target: { value: 'studio' } });
     expect(tenantNames()).toEqual(['Alpha Studio']);
+    expectCount(1, 4);
+  });
+
+  it('shows the match and visible total counts as non-interactive search region text', async () => {
+    await openTenants();
+    const before = adminCalls();
+    const region = screen.getByRole('search');
+    const count = within(region).getByText('匹配 4 / 4 个租户');
+    expect(count.tagName).toBe('SPAN');
+    expect(count.closest('button')).toBeNull();
+    expect(count.closest('label')).toBeNull();
+    expect(count.getAttribute('tabindex')).toBeNull();
+    // Search controls keep their accessible names and roles.
+    expect(searchInput()).toBe(within(region).getByRole('searchbox', { name: '按名称搜索租户' }));
+    expect(clearSearch()).toBe(within(region).getByRole('button', { name: '清除搜索' }));
+
+    fireEvent.change(searchInput(), { target: { value: 'ALPHA' } });
+    expectCount(2, 4);
+    fireEvent.change(searchInput(), { target: { value: '' } });
+    expectCount(4, 4);
+    expect(adminCalls()).toEqual(before);
   });
 
   it('matches only tenant names, not other row fields or ids', async () => {
@@ -158,9 +192,11 @@ describe('tenants name search', () => {
     fireEvent.change(searchInput(), { target: { value: 'owner-mark' } });
     expect(screen.queryAllByRole('table')).toHaveLength(2);
     expect(screen.getByText('没有名称匹配的租户，可修改关键词或清除搜索')).toBeInTheDocument();
+    expectCount(0, 4);
 
     fireEvent.change(searchInput(), { target: { value: 'tenant-beta' } });
     expect(screen.getByText('没有名称匹配的租户，可修改关键词或清除搜索')).toBeInTheDocument();
+    expectCount(0, 4);
   });
 
   it('shows a clear search empty state and restores the full list via clear or whitespace', async () => {
@@ -170,20 +206,25 @@ describe('tenants name search', () => {
     fireEvent.change(searchInput(), { target: { value: 'no-such-tenant' } });
     expect(screen.getByText('没有名称匹配的租户，可修改关键词或清除搜索')).toBeInTheDocument();
     expect(tenantNames()).toEqual([]);
+    expectCount(0, 4);
     expect(clearSearch()).toBeEnabled();
 
     fireEvent.click(clearSearch());
     expect(searchInput().value).toBe('');
     expect(tenantNames()).toEqual(['Alpha Studio', 'Beta 客户', '星河科技', 'alpha Labs']);
+    expectCount(4, 4);
 
     fireEvent.change(searchInput(), { target: { value: '   ' } });
     expect(tenantNames()).toEqual(['Alpha Studio', 'Beta 客户', '星河科技', 'alpha Labs']);
     expect(screen.queryByText('没有名称匹配的租户，可修改关键词或清除搜索')).toBeNull();
+    expectCount(4, 4);
 
     fireEvent.change(searchInput(), { target: { value: 'Beta' } });
     expect(tenantNames()).toEqual(['Beta 客户']);
+    expectCount(1, 4);
     fireEvent.change(searchInput(), { target: { value: '' } });
     expect(tenantNames()).toEqual(['Alpha Studio', 'Beta 客户', '星河科技', 'alpha Labs']);
+    expectCount(4, 4);
 
     // Filtering and clearing stay local: no tenant or member reloads.
     expect(adminCalls()).toEqual(before);
@@ -205,18 +246,21 @@ describe('tenants name search', () => {
 
     fireEvent.change(searchInput(), { target: { value: '星河' } });
     expect(tenantNames()).toEqual(['星河科技']);
+    expectCount(1, 4);
     expect(memberRows()).toEqual(membersBefore);
     expect(invitationRows()).toEqual(invitationsBefore);
     expect(select.value).toBe('tenant-alpha');
     expect(document.getElementById('page-title')?.textContent).toBe('租户与成员');
 
     fireEvent.change(searchInput(), { target: { value: 'missing' } });
+    expectCount(0, 4);
     expect(memberRows()).toEqual(membersBefore);
     expect(invitationRows()).toEqual(invitationsBefore);
     expect(select.value).toBe('tenant-alpha');
     expect(screen.getByRole('button', { name: '邀请成员' })).toBeInTheDocument();
 
     fireEvent.click(clearSearch());
+    expectCount(4, 4);
     expect(memberRows()).toEqual(membersBefore);
     expect(invitationRows()).toEqual(invitationsBefore);
     expect(select.value).toBe('tenant-alpha');
@@ -228,12 +272,14 @@ describe('tenants name search', () => {
     expect(screen.queryByText('owner@example.test')).toBeNull();
     expect(screen.getByText('dev@example.test')).toBeInTheDocument();
     expect(tenantNames()).toEqual(['Alpha Studio', 'Beta 客户', '星河科技', 'alpha Labs']);
+    expectCount(4, 4);
   });
 
   it('keeps row actions tied to the filtered tenant', async () => {
     await openTenants();
     fireEvent.change(searchInput(), { target: { value: 'labs' } });
     expect(tenantNames()).toEqual(['alpha Labs']);
+    expectCount(1, 4);
     const tenantTable = findTable('租户')!;
     const row = within(tenantTable).getByText('alpha Labs').closest('tr')!;
     fireEvent.click(within(row).getByRole('button', { name: '选择' }));
@@ -248,6 +294,8 @@ describe('tenants name search', () => {
     renderApp();
     expect(await screen.findByText('当前范围暂无数据')).toBeInTheDocument();
     expect(screen.queryByLabelText('按名称搜索租户')).toBeNull();
+    expect(screen.queryByRole('search')).toBeNull();
+    expect(screen.queryByText(/匹配 \d+ \/ \d+ 个租户/)).toBeNull();
     expect(screen.queryByText('没有名称匹配的租户，可修改关键词或清除搜索')).toBeNull();
   });
 
@@ -261,6 +309,7 @@ describe('tenants name search', () => {
     renderApp();
     expect(await screen.findByText('Scoped One')).toBeInTheDocument();
     expect(screen.getByLabelText('当前租户')).toHaveValue('tenant-scope-one');
+    expectCount(2, 2);
     expect(screen.queryByRole('button', { name: '创建租户' })).toBeNull();
     expect(screen.queryByRole('button', { name: '暂停 / 恢复' })).toBeNull();
     expect(screen.queryByText('当前租户成员')).toBeNull();
@@ -268,9 +317,11 @@ describe('tenants name search', () => {
 
     fireEvent.change(searchInput(), { target: { value: 'two' } });
     expect(tenantNames()).toEqual(['Scoped Two']);
+    expectCount(1, 2);
     // Only the server-visible tenants are reachable; no unauthorized tenant.
     fireEvent.change(searchInput(), { target: { value: 'Alpha' } });
     expect(screen.getByText('没有名称匹配的租户，可修改关键词或清除搜索')).toBeInTheDocument();
+    expectCount(0, 2);
     expect(adminCalls()).toEqual(before);
   });
 });
