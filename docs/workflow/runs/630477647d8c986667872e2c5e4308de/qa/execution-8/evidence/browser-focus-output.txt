@@ -1,0 +1,14 @@
+Independent QA browser run (project browser tool, scope=focus, 2026-12-14)
+exit_code=0
+elapsed_ms=3190
+output:
+console build up to date (60f7754e61cd)
+go run ./tests/browser -focus
+BROWSER_PHASE name=focused state=start utc=2026-12-14T15:46:53.719213Z
+FOCUS_IMAGE test-results/focus/playground-1280-UZfmw4/1.png
+FOCUS_IMAGE test-results/focus/playground-1280-UZfmw4/2.png
+{"suite":"focused","file":"tests/browser/focus/playground.mjs","width":1280,"checks":59,"shots":2,"result":"passed"}
+FOCUS_IMAGE test-results/focus/playground-390-r7Xdgb/1.png
+FOCUS_IMAGE test-results/focus/playground-390-r7Xdgb/2.png
+{"suite":"focused","file":"tests/browser/focus/playground.mjs","width":390,"checks":59,"shots":2,"result":"passed"}
+BROWSER_PHASE name=focused state=end utc=2026-12-14T15:46:56.393661Z elapsed_ms=2674 ok=true

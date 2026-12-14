@@ -144,6 +144,12 @@ function roundMeta(round: Round): string {
   return `请求 ${round.requestId || '未知'} · 耗时 ${round.durationMs === null ? '未知' : `${round.durationMs} ms`}${usage}`;
 }
 
+// 输入区字符数按 Unicode 码点计数（代理对如 emoji 计 1），保留空白与换行，
+// 只在本地渲染草稿时派生，不估算 Token 或费用，也不限制输入长度。
+function characterCount(value: string): number {
+  return Array.from(value).length;
+}
+
 export function PlaygroundPage() {
   const c = useConsole();
   const [initial] = useState(() => c.consumeHandoff());
@@ -604,9 +610,24 @@ export function PlaygroundPage() {
         ) : null}
         {source !== 'selected' && catalogError ? <button type="button" onClick={() => setCatalogNonce(value => value + 1)}>重新读取目录</button> : null}
         <label htmlFor="call-system">系统提示词（可留空）</label>
-        <textarea id="call-system" data-sensitive="true" value={system} onChange={event => setSystem(event.target.value)} />
+        <textarea
+          id="call-system"
+          data-sensitive="true"
+          aria-describedby="call-system-count"
+          value={system}
+          onChange={event => setSystem(event.target.value)}
+        />
+        <small id="call-system-count">系统提示词字符数：{characterCount(system)}</small>
         <label htmlFor="call-message">消息</label>
-        <textarea id="call-message" data-sensitive="true" required value={message} onChange={event => setMessage(event.target.value)} />
+        <textarea
+          id="call-message"
+          data-sensitive="true"
+          required
+          aria-describedby="call-message-count"
+          value={message}
+          onChange={event => setMessage(event.target.value)}
+        />
+        <small id="call-message-count">消息字符数：{characterCount(message)}</small>
         <label htmlFor="call-temperature">温度（0–2，可留空）</label>
         <input id="call-temperature" type="text" autoComplete="off" value={temperature} onChange={event => setTemperature(event.target.value)} />
         <label htmlFor="call-max-tokens">最大输出长度（正整数，可留空）</label>
