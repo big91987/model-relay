@@ -1164,3 +1164,65 @@ func TestChangeInputsSkipOnlyUnchangedArchivedEvidence(t *testing.T) {
 		t.Fatalf("unexpected change inputs %q", got)
 	}
 }
+
+func TestPageStyleSelection(t *testing.T) {
+	rules := loadProjectChangeRules(t)
+	repo, _ := changeTestRepo(t)
+	write := func(name, data string) {
+		t.Helper()
+		target := filepath.Join(repo, name)
+		if err := os.MkdirAll(filepath.Dir(target), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(target, []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const css = "web/src/styles/app.css"
+	const feature = "web/src/features/report.tsx"
+	const journey = "tests/browser/focus/report.mjs"
+	const initial = ".table{display:block}"
+	const local = ".report-badge{flex:0 0 auto;color:var(--muted);white-space:nowrap}"
+	const view = `<span className="report-badge" />`
+	write(css, initial+"\n")
+	write(feature, "<div/>")
+	write("web/src/shared/ui.tsx", `<div className="shared-label"/>`)
+	write("web/index.html", `<body class="index-label"/>`)
+	write(journey, "before")
+	changeTestGit(t, repo, "add", ".")
+	changeTestGit(t, repo, "commit", "-qm", "baseline")
+	for _, tc := range []struct {
+		name, styles, element, steps string
+		single                       bool
+	}{
+		{"page class with matching journey", initial + local, view, "after", true},
+		{"selector without owner", initial + local, "<span/>", "after", false},
+		{"shared class", initial + ".shared-label{padding:1px}", `<b className="shared-label"/>`, "after", false},
+		{"also in shell", initial + ".index-label{margin:0}", `<b className="index-label"/>`, "after", false},
+		{"existing declaration edited", ".table{display:grid}" + local, view, "after", false},
+		{"shared override appended", initial + local + ".table{display:none}", view, "after", false},
+		{"multiple targets", initial + ".report-badge,button{margin:0}", view, "after", false},
+		{"nested rule", initial + ".report-badge{ & + * {display:none}}", view, "after", false},
+		{"dynamic class", initial + local, `<b className={prefix+"-badge"}/>`, "after", false},
+		{"unchanged journey", initial + local, view, "before", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			write(css, tc.styles+"\n")
+			write(feature, tc.element)
+			write(journey, tc.steps)
+			candidate, err := computeCandidateDiff(context.Background(), repo, "HEAD", &receipt{}, io.Discard)
+			if err != nil {
+				t.Fatal(err)
+			}
+			selected := selectChangeGroups(rules, candidate.ChangedFiles, journey)
+			want := []string{"core", "node-lint", "node-react-components"}
+			if !tc.single {
+				want = append(want, "browser-console-one-width")
+			}
+			want = append(want, "browser-focus-matched")
+			if got := selectionGroupIDs(selected); !reflect.DeepEqual(got, want) {
+				t.Fatalf("groups=%v want=%v", got, want)
+			}
+		})
+	}
+}
