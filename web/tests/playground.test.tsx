@@ -827,6 +827,112 @@ describe('Playground 导出 Markdown', () => {
   });
 });
 
+describe('Playground 输入字符数', () => {
+  const systemCount = () => document.getElementById('call-system-count')?.textContent ?? null;
+  const messageCount = () => document.getElementById('call-message-count')?.textContent ?? null;
+
+  it('初始为 0，输入、粘贴、删除、清空各自更新且两区互不影响', async () => {
+    const fetchMock = stubFetch([]);
+    await readyPlayground();
+    expect(systemCount()).toBe('系统提示词字符数：0');
+    expect(messageCount()).toBe('消息字符数：0');
+    const systemInput = screen.getByLabelText('系统提示词（可留空）') as HTMLTextAreaElement;
+    const messageInput = screen.getByLabelText('消息', { exact: true }) as HTMLTextAreaElement;
+    expect(systemInput.getAttribute('aria-describedby')).toBe('call-system-count');
+    expect(messageInput.getAttribute('aria-describedby')).toBe('call-message-count');
+    expect(systemInput.hasAttribute('maxlength')).toBe(false);
+    expect(messageInput.hasAttribute('maxlength')).toBe(false);
+
+    // 输入：系统提示词 3 个字符，消息仍为 0。
+    fireEvent.change(systemInput, { target: { value: 'abc' } });
+    expect(systemCount()).toBe('系统提示词字符数：3');
+    expect(messageCount()).toBe('消息字符数：0');
+    expect(systemInput.value).toBe('abc');
+
+    // 粘贴：消息 5 个字符，系统提示词计数不受影响。
+    fireEvent.change(messageInput, { target: { value: 'hello' } });
+    expect(messageCount()).toBe('消息字符数：5');
+    expect(systemCount()).toBe('系统提示词字符数：3');
+
+    // 删除中间字符：消息 4 个字符。
+    fireEvent.change(messageInput, { target: { value: 'helo' } });
+    expect(messageCount()).toBe('消息字符数：4');
+
+    // 清空各自回到 0，且不改变另一区。
+    fireEvent.change(systemInput, { target: { value: '' } });
+    expect(systemCount()).toBe('系统提示词字符数：0');
+    expect(messageCount()).toBe('消息字符数：4');
+    fireEvent.change(messageInput, { target: { value: '' } });
+    expect(messageCount()).toBe('消息字符数：0');
+    expect(systemCount()).toBe('系统提示词字符数：0');
+
+    // 计数只在本地草稿上派生：未填 Key、未发送，也没有发起模型调用或额外读取。
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(screen.getByText('尚未调用')).toBeTruthy();
+    expect((screen.getByRole('button', { name: '发送' }) as HTMLButtonElement).disabled).toBe(false);
+    expect((screen.getByLabelText('消息', { exact: true }) as HTMLTextAreaElement).required).toBe(true);
+    expect(systemInput.value).toBe('');
+    expect(messageInput.value).toBe('');
+  });
+
+  it('按 Unicode 码点计数：中😀A 为 3，追加换行和空格为 5，单换行为 1', async () => {
+    const fetchMock = stubFetch([]);
+    await readyPlayground();
+    const messageInput = screen.getByLabelText('消息', { exact: true }) as HTMLTextAreaElement;
+
+    // 无需填写 Key 或发送即可查看。
+    expect((screen.getByLabelText('应用API Key（不会保存）') as HTMLInputElement).value).toBe('');
+    fireEvent.change(messageInput, { target: { value: '中😀A' } });
+    expect(messageCount()).toBe('消息字符数：3');
+    expect(messageInput.value).toBe('中😀A');
+
+    // 追加一个换行和一个空格，空白按码点保留。
+    fireEvent.change(messageInput, { target: { value: '中😀A\n ' } });
+    expect(messageCount()).toBe('消息字符数：5');
+    expect(messageInput.value).toBe('中😀A\n ');
+
+    // 单独的换行计 1；系统提示词使用同一规则且不改消息计数。
+    fireEvent.change(messageInput, { target: { value: '\n' } });
+    expect(messageCount()).toBe('消息字符数：1');
+    fireEvent.change(screen.getByLabelText('系统提示词（可留空）'), { target: { value: '中😀A\n ' } });
+    expect(systemCount()).toBe('系统提示词字符数：5');
+    expect(messageCount()).toBe('消息字符数：1');
+
+    // 组合重音不合并为字素簇：e + U+0301 计 2。
+    fireEvent.change(messageInput, { target: { value: 'é' } });
+    expect(messageCount()).toBe('消息字符数：2');
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('编辑草稿保留既有发送校验、正文与导出行为', async () => {
+    const fetchMock = stubFetch([]);
+    const stub = await readyPlayground();
+    const download = stubDownload();
+    const systemInput = screen.getByLabelText('系统提示词（可留空）') as HTMLTextAreaElement;
+    const messageInput = screen.getByLabelText('消息', { exact: true }) as HTMLTextAreaElement;
+    fireEvent.change(systemInput, { target: { value: '系统草稿' } });
+    fireEvent.change(messageInput, { target: { value: '消息草稿' } });
+    expect(systemCount()).toBe('系统提示词字符数：4');
+    expect(messageCount()).toBe('消息字符数：4');
+
+    // 发送条件不变：缺 Key 仍在本地拒绝，不调用网关。
+    await waitFor(() => expect(screen.getByLabelText('公共模型名').textContent).toContain('chat-a'));
+    fireEvent.change(screen.getByLabelText('公共模型名'), { target: { value: 'chat-a' } });
+    fireEvent.click(screen.getByRole('button', { name: '发送' }));
+    expect(screen.getByText('请先输入应用 API Key')).toBeTruthy();
+    expect(fetchMock).not.toHaveBeenCalled();
+    // 编辑不改写正文。
+    expect(systemInput.value).toBe('系统草稿');
+    expect(messageInput.value).toBe('消息草稿');
+    // 已发送轮次为空时导出行为不变：只提示，不创建下载。
+    fireEvent.click(screen.getByRole('button', { name: '导出 Markdown' }));
+    expect(stub.value.notice).toHaveBeenCalledWith('当前会话没有可导出的对话');
+    expect(download.createObjectURL).not.toHaveBeenCalled();
+    expect(download.anchorClick).not.toHaveBeenCalled();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
 describe('Playground 选择已有 Key', () => {
   const tenantModels = [
     { alias: 'chat-a', enabled: true, kind: 'chat' },
