@@ -1,0 +1,8 @@
+scope=before
+exit_code=2 (expected baseline failure; FOCUS_BASE 6613e6c182024f7de21390bc8ae6798680fc4384)
+asset manifest: assets/index-SrEdpeBs.js (60f7754e61cd)
+FOCUS_IMAGE test-results/focus/records-1280-tB6D7Q/1.png
+AssertionError: 已应用筛选后出现清除筛选 (false !== true) at tests/browser/focus/records.mjs:54
+FOCUS_IMAGE test-results/focus/records-390-dhu2yy/1.png
+AssertionError: 已应用筛选后出现清除筛选 (false !== true) at tests/browser/focus/records.mjs:54
+BROWSER_PHASE name=focused state=end utc=2026-12-14T16:15:41.713459Z elapsed_ms=4343 ok=false
