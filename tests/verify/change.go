@@ -753,7 +753,7 @@ func selectChangeGroups(rules *changeRulesFile, files []changedFile, existingJou
 		// run the Go tests of the browser harness either.
 		var covered []string
 		for _, id := range []string{
-			"go-tests-verify", "node-frontend", "node-react-components", "node-lint",
+			"go-tests-verify", "go-relay-smoke", "node-frontend", "node-react-components", "node-lint",
 			"node-test-files-matched", "browser-console-quick", "browser-console-one-width",
 		} {
 			if _, selected := groups[id]; selected {

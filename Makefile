@@ -97,8 +97,11 @@ verification-deps: console-deps
 
 # Named smoke cases also run as part of the normal full suite.
 QUICK_RELAY_TESTS := TestHealthMethodsHTTP|TestHTTPManagementAndOrdinary|TestConsoleActualHTTPQuotaBillingAndSSE|TestMeteringWindowsActualHTTP|TestRoutingRealHTTPCommittedStreamNeverReplays
-quick-go-test:
+.PHONY: quick-relay-test
+quick-relay-test:
 	go test -race -count=1 -v ./internal/relay -run '^($(QUICK_RELAY_TESTS))$$'
+
+quick-go-test: quick-relay-test
 	go test -race -count=1 ./tests/verify
 
 RELAY_TESTS_backup := ^Test(Backup|HTTPRestartAndBackup|InstallationRecovery|ConsoleClockRecovery|ExplicitUpgradeConservation|LockIsBoundToTheDatabaseFile)
@@ -130,7 +133,10 @@ build: console-build
 browser: build console-deps
 	go run ./tests/browser
 
-.PHONY: browser-focus
+.PHONY: browser-focus browser-focus-before
+browser-focus-before:
+	@node tests/browser/focus-before.mjs
+
 browser-focus:
 	@node web/scripts/console-build.mjs
 	go run ./tests/browser -focus

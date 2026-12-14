@@ -18,6 +18,20 @@
       ],
       "budget_ms": 300000
     },
+    "go-cli": {
+      "commands": [
+        ["go", "test", "-race", "-count=1", "-v", "-timeout=0", "./cmd/model-relay"]
+      ],
+      "uncapped": true,
+      "budget_ms": 0
+    },
+    "go-relay-smoke": {
+      "commands": [
+        ["make", "quick-relay-test"]
+      ],
+      "uncapped": true,
+      "budget_ms": 0
+    },
     "go-relay": {
       "commands": [
         [
@@ -530,10 +544,24 @@
       "note": "gate support tools participate in the fixed gates; widen to the full quick gate"
     },
     {
+      "id": "cli-package",
+      "match": ["cmd/model-relay/*.go"],
+      "groups": ["go-cli"],
+      "note": "运行实际命令行包及其安装、部署契约与服务启动测试。"
+    },
+    {
+      "id": "cli-production",
+      "match": ["cmd/model-relay/*.go"],
+      "exclude": ["cmd/model-relay/*_test.go"],
+      "groups": ["go-relay-smoke"],
+      "note": "启动参数和装配还需守护真实 HTTP、配额、计费与流式请求。"
+    },
+    {
       "id": "cmd-entry",
       "match": [
         "cmd/**"
       ],
+      "exclude": ["cmd/model-relay/*.go"],
       "groups": [
         "full-quick"
       ],

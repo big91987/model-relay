@@ -22,6 +22,7 @@ flowchart TD
 
 | 改动示例 | 执行范围 |
 | --- | --- |
+| `cmd/model-relay/*.go` | 执行命令行包的全部测试，覆盖安装、启动、恢复与部署契约。非测试源码再跑既有 Relay HTTP 冒烟组。共享服务或界面同时变化时合并各自范围。其他命令目录保留整套快测。 |
 | `web/src/styles/app.css` | 跑 390px 的真实控制台浏览器旅程。 |
 | `web/src/features/models.tsx` | 跑项目固定 lint 入口、React 组件测试和 390px 的真实控制台旅程。 |
 | `web/src/shared/ui.tsx` | 跑 React 组件测试和三视口控制台旅程。 |
@@ -50,6 +51,8 @@ Relay 模块组使用 `make verify-relay-module MODULE=<模块>`，在同一 Go 
 ### 只复验一个现有页面
 
 在 `tests/browser/focus/<页面名>.mjs` 维护真实网页旅程，文件名和 `web/src/features/<页面名>.tsx` 对应。新增行为同时检查正常操作、边界和恢复。研发环境已预装依赖，本机首次使用先执行 `make console-deps`。每次 `make browser-focus` 运行相对 HEAD 新增或修改的旅程（含未跟踪文件），也可用工作流浏览器工具的 `focus` 范围。无变更旅程会报错。要重放已有旅程，先 `make console-build` 再执行 `go run ./tests/browser -focus tests/browser/focus/<页面名>.mjs`。
+
+若已修改页面，可调用浏览器工具的 `before`（本机 `make browser-focus-before`）。此命令从任务 HEAD 单独构建原始前端与 Go 服务，复用当前已锁定的开发依赖，从工作区运行同一组新用例。依赖清单变化时拒绝复用。日志 `FOCUS_BASE` 给出实际版本；用例捕捉到旧行为时会真实失败，只有断言对应本次差异且有匹配截图时才是有效的修前证据。修后仍须用 `focus` 检查新源码。
 
 默认导出异步函数，参数为 `{page, nav, width, capture, check}`。每个视口都有独立临时库、真实 Go 控制台与已登录的 Chromium。用 `await nav('左侧菜单标题')` 导航，用 Playwright 等待具体控件或结果就绪。在相同状态下调用 `await capture()`，然后用 `check(布尔值, 描述)` 断言。先跑修前版本，再跑修后版本。每次截图写入独立的 `test-results/focus/` 子目录，日志中的 `FOCUS_IMAGE` 会给出路径。发布前核对图像、版本和脱敏结果。没有断言、页面异常、外部页面请求、页面根部溢出或任一视口失败，命令都会失败。需要外部上游、已有业务数据或跨页面协作时，沿用现有集成旅程。
 
