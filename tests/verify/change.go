@@ -620,6 +620,27 @@ func localPageJourney(files []changedFile, journeys []string) bool {
 	return found
 }
 
+// The isolated change gate needs project inputs, not screenshots and logs
+// archived by prior deliveries. Preserve changed artifacts and all contracts.
+func changeInputs(names [][]byte, changed []changedFile) [][]byte {
+	keep := make(map[string]bool, len(changed))
+	for _, item := range changed {
+		keep[item.Path] = true
+	}
+	selected := make([][]byte, 0, len(names))
+	for _, raw := range names {
+		name := string(raw)
+		if !keep[name] && strings.HasPrefix(name, "docs/workflow/runs/") {
+			switch path.Ext(name) {
+			case ".log", ".png", ".jsonl", ".json":
+				continue
+			}
+		}
+		selected = append(selected, raw)
+	}
+	return selected
+}
+
 // selectChangeGroups is the pure selection core: changed files in, ordered
 // group selection out. Core is always selected for toolchain integrity;
 // unmatched paths widen to the fallback, keeping checks that it does not run.
@@ -900,7 +921,9 @@ func runChangeVerification(ctx context.Context, baseFlag string) (result error) 
 			return err
 		}
 	}
-	if err = copyFiles(source, temporary, names); err != nil {
+	inputs := changeInputs(names, change.Candidate.ChangedFiles)
+	fmt.Fprintf(redaction, "CHANGE_INPUTS copied=%d archived_evidence_omitted=%d\n", len(inputs), len(names)-len(inputs))
+	if err = copyFiles(source, temporary, inputs); err != nil {
 		return err
 	}
 	gitDir, err := captureCommand(ctx, "git-directory", exec.Command("git", "rev-parse", "--absolute-git-dir"), redaction, &state)
@@ -908,6 +931,11 @@ func runChangeVerification(ctx context.Context, baseFlag string) (result error) 
 		return err
 	}
 	environment := candidateEnv(os.Environ(), temporary, strings.TrimSpace(string(gitDir)))
+	// Compile dependencies once within this candidate. The production build
+	// uses -trimpath, so vet and go run must use the same build flags.
+	if _, set := os.LookupEnv("GOFLAGS"); !set {
+		environment = append(environment, "GOFLAGS=-trimpath")
+	}
 	if err = prepareNPMConfig(temporary); err != nil {
 		return err
 	}

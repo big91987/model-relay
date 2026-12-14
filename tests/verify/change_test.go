@@ -1146,3 +1146,15 @@ func TestReviewedPageJourneySurvivesLaterEdits(t *testing.T) {
 		}
 	}
 }
+
+func TestChangeInputsSkipOnlyUnchangedArchivedEvidence(t *testing.T) {
+	paths := []string{"docs/workflow/runs/a/test.png", "docs/workflow/runs/a/test.log", "docs/workflow/runs/a/test.json", "docs/workflow/runs/a/test.jsonl", "docs/workflow/runs/a/architecture.md", "docs/workflow/runs/b/test.png", "tests/browser/case.png", "architecture.json", "docs/workflow/other.json"}
+	names := make([][]byte, len(paths))
+	for i, name := range paths {
+		names[i] = []byte(name)
+	}
+	got := changeInputs(names, []changedFile{{Path: paths[5], Status: "A"}})
+	if !reflect.DeepEqual(got, names[4:]) {
+		t.Fatalf("unexpected change inputs %q", got)
+	}
+}
