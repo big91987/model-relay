@@ -1,0 +1,48 @@
+--- FAIL: TestVersionCLIEntriesAndContractAgreement (4.14s)
+    --- FAIL: TestVersionCLIEntriesAndContractAgreement/default_build_reports_dev (2.08s)
+        version_test.go:92: version failed: exit status 1 stderr="Model Relay operation failed: unknown command\n"
+    --- FAIL: TestVersionCLIEntriesAndContractAgreement/injected_build_reports_injected_value (2.06s)
+        version_test.go:92: version failed: exit status 1 stderr="Model Relay operation failed: unknown command\n"
+--- FAIL: TestVersionCLIIndependentOfLocalState (2.13s)
+    --- FAIL: TestVersionCLIIndependentOfLocalState/version/invalid_SQLITE_PATH (0.57s)
+        version_test.go:151: version failed: err=exit status 1 stdout="" stderr="Model Relay operation failed: unknown command\n"
+    --- FAIL: TestVersionCLIIndependentOfLocalState/version/blank_SQLITE_PATH (0.01s)
+        version_test.go:151: version failed: err=exit status 1 stdout="" stderr="Model Relay operation failed: unknown command\n"
+    --- FAIL: TestVersionCLIIndependentOfLocalState/version/read-only_empty_workspace (0.01s)
+        version_test.go:151: version failed: err=exit status 1 stdout="" stderr="Model Relay operation failed: unknown command\n"
+    --- FAIL: TestVersionCLIIndependentOfLocalState/--version/invalid_SQLITE_PATH (0.01s)
+        version_test.go:151: --version failed: err=exit status 1 stdout="" stderr="Model Relay operation failed: unknown command\n"
+    --- FAIL: TestVersionCLIIndependentOfLocalState/--version/blank_SQLITE_PATH (0.01s)
+        version_test.go:151: --version failed: err=exit status 1 stdout="" stderr="Model Relay operation failed: unknown command\n"
+    --- FAIL: TestVersionCLIIndependentOfLocalState/--version/read-only_empty_workspace (0.01s)
+        version_test.go:151: --version failed: err=exit status 1 stdout="" stderr="Model Relay operation failed: unknown command\n"
+--- FAIL: TestVersionCLIRejectsExtraArguments (2.08s)
+    --- FAIL: TestVersionCLIRejectsExtraArguments/version_extra (0.49s)
+        version_test.go:184: failed version command reported "Model Relay operation failed: unexpected arguments\n", want the fixed argument error
+    --- FAIL: TestVersionCLIRejectsExtraArguments/version_--unknown (0.01s)
+        version_test.go:184: failed version command reported "flag provided but not defined: -unknown\nUsage of version:\n  -data-dir string\n    \tinstallation directory (default \"data\")\n  -input string\n    \tbackup input\n  -key-file string\n    \tseparate encryption key (default \"relay.key\")\n  -listen string\n    \tloopback listen authority (default \"127.0.0.1:5544\")\n  -output string\n    \tbackup output\n  -password-stdin\n    \tread replacement password from standard input\n  -private-upstream-authorities string\n    \texplicit comma-separated private upstream host:port allowlist; never loopback or metadata\n  -speech-retention duration\n    \taudio retention window for generated speech (must be positive) (default 24h0m0s)\nModel Relay operation failed: flag provided but not defined: -unknown\n", want the fixed argument error
+    --- FAIL: TestVersionCLIRejectsExtraArguments/version_--help (0.01s)
+        version_test.go:184: failed version command reported "Usage of version:\n  -data-dir string\n    \tinstallation directory (default \"data\")\n  -input string\n    \tbackup input\n  -key-file string\n    \tseparate encryption key (default \"relay.key\")\n  -listen string\n    \tloopback listen authority (default \"127.0.0.1:5544\")\n  -output string\n    \tbackup output\n  -password-stdin\n    \tread replacement password from standard input\n  -private-upstream-authorities string\n    \texplicit comma-separated private upstream host:port allowlist; never loopback or metadata\n  -speech-retention duration\n    \taudio retention window for generated speech (must be positive) (default 24h0m0s)\nModel Relay operation failed: flag: help requested\n", want the fixed argument error
+    --- FAIL: TestVersionCLIRejectsExtraArguments/version_--data-dir_/nonexistent/version-secret-sentinel (0.01s)
+        version_test.go:184: failed version command reported "Model Relay operation failed: unknown command\n", want the fixed argument error
+    --- FAIL: TestVersionCLIRejectsExtraArguments/version_--key-file_/nonexistent/version-secret-sentinel (0.01s)
+        version_test.go:184: failed version command reported "Model Relay operation failed: unknown command\n", want the fixed argument error
+    --- FAIL: TestVersionCLIRejectsExtraArguments/version_--data-dir=/nonexistent/version-secret-sentinel (0.01s)
+        version_test.go:184: failed version command reported "Model Relay operation failed: unknown command\n", want the fixed argument error
+    --- FAIL: TestVersionCLIRejectsExtraArguments/--version_extra (0.01s)
+        version_test.go:184: failed version command reported "Model Relay operation failed: unexpected arguments\n", want the fixed argument error
+    --- FAIL: TestVersionCLIRejectsExtraArguments/--version_--unknown (0.01s)
+        version_test.go:184: failed version command reported "flag provided but not defined: -unknown\nUsage of --version:\n  -data-dir string\n    \tinstallation directory (default \"data\")\n  -input string\n    \tbackup input\n  -key-file string\n    \tseparate encryption key (default \"relay.key\")\n  -listen string\n    \tloopback listen authority (default \"127.0.0.1:5544\")\n  -output string\n    \tbackup output\n  -password-stdin\n    \tread replacement password from standard input\n  -private-upstream-authorities string\n    \texplicit comma-separated private upstream host:port allowlist; never loopback or metadata\n  -speech-retention duration\n    \taudio retention window for generated speech (must be positive) (default 24h0m0s)\nModel Relay operation failed: flag provided but not defined: -unknown\n", want the fixed argument error
+    --- FAIL: TestVersionCLIRejectsExtraArguments/--version_--help (0.01s)
+        version_test.go:184: failed version command reported "Usage of --version:\n  -data-dir string\n    \tinstallation directory (default \"data\")\n  -input string\n    \tbackup input\n  -key-file string\n    \tseparate encryption key (default \"relay.key\")\n  -listen string\n    \tloopback listen authority (default \"127.0.0.1:5544\")\n  -output string\n    \tbackup output\n  -password-stdin\n    \tread replacement password from standard input\n  -private-upstream-authorities string\n    \texplicit comma-separated private upstream host:port allowlist; never loopback or metadata\n  -speech-retention duration\n    \taudio retention window for generated speech (must be positive) (default 24h0m0s)\nModel Relay operation failed: flag: help requested\n", want the fixed argument error
+    --- FAIL: TestVersionCLIRejectsExtraArguments/--version_--data-dir_/nonexistent/version-secret-sentinel (0.01s)
+        version_test.go:184: failed version command reported "Model Relay operation failed: unknown command\n", want the fixed argument error
+    --- FAIL: TestVersionCLIRejectsExtraArguments/--version_--key-file_/nonexistent/version-secret-sentinel (0.01s)
+        version_test.go:184: failed version command reported "Model Relay operation failed: unknown command\n", want the fixed argument error
+    --- FAIL: TestVersionCLIRejectsExtraArguments/--version_--data-dir=/nonexistent/version-secret-sentinel (0.01s)
+        version_test.go:184: failed version command reported "Model Relay operation failed: unknown command\n", want the fixed argument error
+--- FAIL: TestCLIUsageAdvertisesVersion (2.15s)
+    version_test.go:214: usage does not advertise version and --version: "Model Relay operation failed: usage: model-relay init|serve|backup|restore|upgrade|deployment-contract|reset-password\n"
+FAIL
+FAIL	model-relay/cmd/model-relay	10.985s
+FAIL
