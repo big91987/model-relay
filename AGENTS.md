@@ -17,6 +17,7 @@ The platform's existing browser.check tool serves static roots only: use it for 
 ## Workbench UI checks during development
 
 - For management workbench changes, start with the affected React module in `web/src/` and its tests in `web/tests/`. Run focused checks during development.
+- For one existing page `web/src/features/<page>.tsx`, add or extend `tests/browser/focus/<page>.mjs`. The browser tool's `focus` scope (local `make browser-focus`) runs the changed journeys on isolated real Go installations at 1280 and 390. Use it before editing the page and after the fix. Export `default async ({page,nav,width,capture,check}) => { ... }`. You are signed in. Use `await nav('页面标题')`, await a stable UI state, `await capture()` for the same action before assertions on both versions, and `check(boolean, label)` for each actual outcome. Preserve FOCUS_IMAGE paths as evidence per the workflow. See [test entry](tests/README.md) for selection and limits.
 - The real-service workbench journey `console-real-go-ui` is in `tests/browser/console.mjs`. Reuse its navigation helpers and keep the 390 px sidebar behavior in mind when adding assertions.
 - Use the project's configured browser tool from development or QA to reproduce or recheck a user journey on the affected viewport. The fixed test stage runs the project verification entry configured in the workflow. Independent QA checks the same candidate against the acceptance criteria.
 

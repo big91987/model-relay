@@ -130,6 +130,11 @@ build: console-build
 browser: build console-deps
 	go run ./tests/browser
 
+.PHONY: browser-focus
+browser-focus:
+	@node web/scripts/console-build.mjs
+	go run ./tests/browser -focus
+
 browser-quick: verification-deps
 	go run ./tests/browser -quick
 

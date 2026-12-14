@@ -35,6 +35,8 @@ flowchart TD
 
 固定 lint 入口是 `make lint`：配置在根 `eslint.config.mjs`，依赖版本锁定在 `package.json`/`package-lock.json`，当前范围是 `web/src/features/speech-design.tsx`，`--max-warnings 0`。它用于替代 G112 复评包未随材料交付的原始 ESLint 入口，覆盖音色设计页的两类真实问题（未使用状态与含控制字符的正则），不关闭规则、不缩小范围内联禁用；警告同样失败。新增依赖命中 `toolchain` 规则，因此改动 lint 配置或依赖时 `make verify-change` 会拓宽到整套快测，其中已包含该入口。
 
+增量回归只在隔离副本中省去历次交付目录 `docs/workflow/runs/` 内未变更的 PNG、日志和 JSON/JSONL 附件。本次改动、产品源码、测试与契约文件仍复制并核对，历史原件留在仓库。未指定 `GOFLAGS` 时，副本内的检查与生产构建共用 `-trimpath`，复用同一候选的编译缓存。每次固定回归仍从干净副本开始。
+
 各组去重，格式检查、`go vet` 和构建保留。规则之外的改动会触发整套快测，仍保留快测未覆盖的已命中检查，例如 Relay 包回归和浏览器工具的 Go 测试。整套快测先构建控制台，后续 Go 测试引用本次构建生成的前端产物。回执会列出规则之外的文件和实际执行的测试组。Git 无法比较起点或没有检测到改动时，程序给出失败原因。纯文档改动只跑基础检查，回执注明产品用例数为 0。
 
 Change 模式先运行已选中的其他检查，再运行耗时较长的 Relay 包回归。其他检查失败时，当前回归保持失败，日志会写明本轮未启动 Relay 包。修正后的候选需要让所有选中的检查通过才进入下一阶段。
@@ -44,6 +46,14 @@ Relay 模块组使用 `make verify-relay-module MODULE=<模块>`，在同一 Go 
 组命令默认带固定预算（`budget_ms`）；`"uncapped": true`（且 `budget_ms` 为 0）表示不设固定总时长上限。`go-relay` 组为 uncapped：Relay race 全量回归按实际时长跑完，不在固定上限处切断正常运行。它只受显式取消（Ctrl-C、平台停止）约束；定位能力由两层保留证据承担——组命令带 `-v` 输出用例级进度（`=== RUN`/`--- PASS`/`--- FAIL`），超过 30 秒的组命令由选测器每 30 秒写入一条 `PROGRESS`（`elapsed_ms`/`quiet_ms`），取消或失败时可在 `verify.log` 定位到最后开始的用例并保留完整日志。go-relay 组命令显式 `-timeout=0`：Go 测试二进制默认 10 分钟包级超时（`go help testflag`）在高负载窗口会再次切断正常运行，该组去除包级超时，真实挂住时由显式取消终止。
 
 其余组保持各自固定预算，并按每组自己的预算计时：`make verify-change` 流程没有整门固定墙钟（回执 `gate_timeout_ms=0`、`GATE_START timeout_ms=0`），长 uncapped 组耗时不影响后续组执行。显式取消是 uncapped 组唯一的提前终止方式，取消时保留已完成组的回执与未完成组的部分日志。`make verify`、`make verify-quick` 与浏览器重检入口仍保留 25 分钟门级超时（2026-10-25 授权）。此语义源自 2026-12-01 两轮回执（`20261201T214243Z`、`20261201T221005Z`）：同一候选在 600s 整点 `cancelled=true` 且无断言失败，同命令常态负载下 504–521s 正常绿。
+
+### 只复验一个现有页面
+
+在 `tests/browser/focus/<页面名>.mjs` 维护真实网页旅程，文件名和 `web/src/features/<页面名>.tsx` 对应。新增行为同时检查正常操作、边界和恢复。研发环境已预装依赖，本机首次使用先执行 `make console-deps`。每次 `make browser-focus` 运行相对 HEAD 新增或修改的旅程（含未跟踪文件），也可用工作流浏览器工具的 `focus` 范围。无变更旅程会报错。要重放已有旅程，先 `make console-build` 再执行 `go run ./tests/browser -focus tests/browser/focus/<页面名>.mjs`。
+
+默认导出异步函数，参数为 `{page, nav, width, capture, check}`。每个视口都有独立临时库、真实 Go 控制台与已登录的 Chromium。用 `await nav('左侧菜单标题')` 导航，用 Playwright 等待具体控件或结果就绪。在相同状态下调用 `await capture()`，然后用 `check(布尔值, 描述)` 断言。先跑修前版本，再跑修后版本。每次截图写入独立的 `test-results/focus/` 子目录，日志中的 `FOCUS_IMAGE` 会给出路径。发布前核对图像、版本和脱敏结果。没有断言、页面异常、外部页面请求、页面根部溢出或任一视口失败，命令都会失败。需要外部上游、已有业务数据或跨页面协作时，沿用现有集成旅程。
+
+`make verify-change` 总是运行改动的旅程。页面有改动时也会重放同名的已有旅程。仅当改动集中在一个现有页面和同名旅程（可附文档与组件测试）时，用 1280 和 390 两个视口的该旅程替代遍历控制台的单视口检查。工具链、构建和组件检查保持。共享文件、跨页面、删除或缺少匹配旅程时保留原有选测范围。完整 `make verify` 也会发现所有页面旅程。
 
 新增用例放到已有分组，例如 `internal/relay/*_test.go`、`web/tests/` 或 `tests/browser/*.test.mjs`。新模块和跨模块依赖在规则表登记。合入前可用 `make verify-change-selftest` 在临时检出中验证样式和 Go 两类真实改动。
 

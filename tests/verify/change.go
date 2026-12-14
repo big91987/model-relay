@@ -597,11 +597,55 @@ func changePostEnv(inherited []string, post changePost, configPath, reportPath s
 	return environment
 }
 
+// A new or strengthened journey for the exact existing feature replaces
+// only that page's one-width sweep. Never narrow shared or unknown changes.
+func localPageJourney(files []changedFile, journeys []string) bool {
+	if len(journeys) != 1 {
+		return false
+	}
+	found := false
+	for _, file := range files {
+		switch {
+		case file.Path == journeys[0], strings.HasPrefix(file.Path, "docs/"), strings.HasPrefix(file.Path, "web/tests/"):
+			continue
+		case file.Status == "M" && path.Dir(file.Path) == "web/src/features" && strings.HasSuffix(file.Path, ".tsx"):
+			if found || "tests/browser/focus/"+strings.TrimSuffix(path.Base(file.Path), ".tsx")+".mjs" != journeys[0] {
+				return false
+			}
+			found = true
+		default:
+			return false
+		}
+	}
+	return found
+}
+
+// The isolated change gate needs project inputs, not screenshots and logs
+// archived by prior deliveries. Preserve changed artifacts and all contracts.
+func changeInputs(names [][]byte, changed []changedFile) [][]byte {
+	keep := make(map[string]bool, len(changed))
+	for _, item := range changed {
+		keep[item.Path] = true
+	}
+	selected := make([][]byte, 0, len(names))
+	for _, raw := range names {
+		name := string(raw)
+		if !keep[name] && strings.HasPrefix(name, "docs/workflow/runs/") {
+			switch path.Ext(name) {
+			case ".log", ".png", ".jsonl", ".json":
+				continue
+			}
+		}
+		selected = append(selected, raw)
+	}
+	return selected
+}
+
 // selectChangeGroups is the pure selection core: changed files in, ordered
 // group selection out. Core is always selected for toolchain integrity;
 // unmatched paths widen to the fallback, keeping checks that it does not run.
 // A selection with no executable command is blocked, never green.
-func selectChangeGroups(rules *changeRulesFile, files []changedFile) changeSelection {
+func selectChangeGroups(rules *changeRulesFile, files []changedFile, existingJourneys ...string) changeSelection {
 	selection := changeSelection{Status: "ok", OutsideRules: []string{}}
 	type trigger struct{ ruleID, path string }
 	triggers := map[string][]trigger{}
@@ -642,6 +686,24 @@ func selectChangeGroups(rules *changeRulesFile, files []changedFile) changeSelec
 			Reason: fmt.Sprintf("%s：%s", rules.Fallback.Reason, strings.Join(selection.OutsideRules, ", ")),
 		})
 	}
+	// Keep exercising previously added journeys when their page changes.
+	// A pre-existing test alone does not narrow the original selection.
+	narrow := localPageJourney(files, runMatched["browser-focus"])
+	available := map[string]bool{}
+	for _, name := range existingJourneys {
+		available[name] = true
+	}
+	for _, file := range files {
+		delete(available, file.Path)
+	}
+	for _, file := range files {
+		if path.Dir(file.Path) == "web/src/features" && strings.HasSuffix(file.Path, ".tsx") {
+			name := "tests/browser/focus/" + strings.TrimSuffix(path.Base(file.Path), ".tsx") + ".mjs"
+			if available[name] {
+				runMatched["browser-focus"] = append(runMatched["browser-focus"], name)
+			}
+		}
+	}
 	groups := map[string]*selectedGroup{}
 	if _, subsumed := triggers[fullQuickGroupID]; !subsumed {
 		groups[coreGroupID] = &selectedGroup{ID: coreGroupID, Reason: "always selected: toolchain integrity", Commands: rules.Groups[coreGroupID].Commands, NeedsNodeDeps: rules.Groups[coreGroupID].NeedsNodeDeps, Uncapped: rules.Groups[coreGroupID].Uncapped, BudgetMilliseconds: rules.Groups[coreGroupID].BudgetMilliseconds}
@@ -667,12 +729,19 @@ func selectChangeGroups(rules *changeRulesFile, files []changedFile) changeSelec
 		sort.Strings(paths)
 		id := rule.ID + "-matched"
 		reason := fmt.Sprintf("rule %s runs the changed test files themselves", rule.ID)
+		if rule.ID == "browser-focus" {
+			reason = "changed journeys and existing journeys for affected pages"
+		}
 		if len(deleted) > 0 {
 			sort.Strings(deleted)
 			reason += fmt.Sprintf("; deleted files covered by the surviving group: %s", strings.Join(deleted, ", "))
 		}
 		args := append(append([]string(nil), rule.RunMatched.Command...), paths...)
 		groups[id] = &selectedGroup{ID: id, Reason: reason, Commands: [][]string{args}, NeedsNodeDeps: rule.RunMatched.NeedsNodeDeps, BudgetMilliseconds: rule.RunMatched.BudgetMilliseconds}
+	}
+	if focus := groups["browser-focus-matched"]; focus != nil && groups["browser-console-one-width"] != nil && narrow {
+		delete(groups, "browser-console-one-width")
+		focus.Reason = "single existing page with matching changed journey at desktop and narrow widths: " + runMatched["browser-focus"][0]
 	}
 	if _, allViewports := groups["browser-console-quick"]; allViewports {
 		delete(groups, "browser-console-one-width")
@@ -812,7 +881,14 @@ func runChangeVerification(ctx context.Context, baseFlag string) (result error) 
 		return blocked(err.Error())
 	}
 	change.RulesSHA256 = rulesHash
-	change.Selection = selectChangeGroups(rules, change.Candidate.ChangedFiles)
+	journeys, err := filepath.Glob(filepath.Join(source, "tests/browser/focus/*.mjs"))
+	if err != nil {
+		return blocked(err.Error())
+	}
+	for i, name := range journeys {
+		journeys[i] = "tests/browser/focus/" + filepath.Base(name)
+	}
+	change.Selection = selectChangeGroups(rules, change.Candidate.ChangedFiles, journeys...)
 	encodedSelection, _ := json.Marshal(change.Selection)
 	fmt.Fprintf(redaction, "CHANGE_SELECTION %s\n", encodedSelection)
 	if change.Selection.Status == "blocked" {
@@ -845,7 +921,9 @@ func runChangeVerification(ctx context.Context, baseFlag string) (result error) 
 			return err
 		}
 	}
-	if err = copyFiles(source, temporary, names); err != nil {
+	inputs := changeInputs(names, change.Candidate.ChangedFiles)
+	fmt.Fprintf(redaction, "CHANGE_INPUTS copied=%d archived_evidence_omitted=%d\n", len(inputs), len(names)-len(inputs))
+	if err = copyFiles(source, temporary, inputs); err != nil {
 		return err
 	}
 	gitDir, err := captureCommand(ctx, "git-directory", exec.Command("git", "rev-parse", "--absolute-git-dir"), redaction, &state)
@@ -853,6 +931,11 @@ func runChangeVerification(ctx context.Context, baseFlag string) (result error) 
 		return err
 	}
 	environment := candidateEnv(os.Environ(), temporary, strings.TrimSpace(string(gitDir)))
+	// Compile dependencies once within this candidate. The production build
+	// uses -trimpath, so vet and go run must use the same build flags.
+	if _, set := os.LookupEnv("GOFLAGS"); !set {
+		environment = append(environment, "GOFLAGS=-trimpath")
+	}
 	if err = prepareNPMConfig(temporary); err != nil {
 		return err
 	}
