@@ -1,0 +1,43 @@
+# Independent QA checks for Issue #219 (run 6bb90dec28aa9ea93eb966f166ff5cf3, node qa, execution 8)
+# Candidate: base f7019fe + working tree changes to
+#   web/src/features/tenants.tsx, web/src/styles/app.css,
+#   web/tests/tenants.test.tsx, tests/browser/focus/tenants.mjs
+
+## 1. Focused component test (independent execution)
+$ ./node_modules/.bin/vitest run --config web/vite.config.ts web/tests/tenants.test.tsx
+ Test Files  1 passed (1)
+      Tests  8 passed (8)
+ exit_code=0
+
+## 2. Project browser tool scope=focus (independent execution)
+exit_code=0
+console build up to date (a16fa6fd5806)
+go run ./tests/browser -focus
+FOCUS_BASE f7019fedfdb68d234af2096a6362f1d311d81e76
+FOCUS_IMAGE test-results/focus/tenants-1280-0HMEil/1.png
+FOCUS_IMAGE test-results/focus/tenants-390-4KtvNl/1.png
+FOCUS_IMAGE test-results/focus/tenants-1280-0HMEil/2.png
+FOCUS_IMAGE test-results/focus/tenants-1280-0HMEil/3.png
+FOCUS_IMAGE test-results/focus/tenants-390-4KtvNl/2.png
+FOCUS_IMAGE test-results/focus/tenants-390-4KtvNl/3.png
+{"suite":"focused","file":"tests/browser/focus/tenants.mjs","width":1280,"checks":94,"shots":3,"result":"passed"}
+{"suite":"focused","file":"tests/browser/focus/tenants.mjs","width":390,"checks":94,"shots":3,"result":"passed"}
+BROWSER_PHASE name=focused state=end utc=2026-12-14T23:34:54.35692Z elapsed_ms=2293 ok=true
+
+## 3. Fixed regression receipt (same working tree hash 2eec6f954a624f5f334d820af00989648c979a1b9ddb6ea464f5d0689fe6d0ca)
+test-results/verification/20261214T233100Z-290605146/state.json
+gate_exit=0, exit_code=0, source_unchanged=true, candidate_unchanged=true
+selected groups: core (format-check, vet, build), node-lint (make lint),
+  node-react-components (make console-test, 35 files / 244 tests passed),
+  browser-console-one-width (go run ./tests/browser -quick -console-width=390 passed),
+  browser-focus-matched (tests/browser/focus/tenants.mjs 1280/390 94 checks passed)
+
+## 4. Code review / architecture receipt (node code_review, execution 7)
+exit_code=0, advisories=0, architecture_model_status=no_findings,
+baseline_findings=0, regressions=0, unresolved=0, source_unchanged=true,
+tool_exit_codes.archcheck=0, changed_paths=1, base=f7019fedfdb68d234af2096a6362f1d311d81e76
+
+## 5. Visual evidence reviewed natively
+Development before/after pairs: before-tenant-search-{1280,390}.png (no count),
+after-tenant-search-{1280,390}.png (matching 2 / 2), filtered (1 / 2), empty (0 / 2 + guidance).
+Independent focus captures: qa-tenants-{1280,390}-{initial,filtered,empty}.png.

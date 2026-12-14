@@ -58,6 +58,9 @@ export function TenantsPage() {
                 onChange={event => setTenantQuery(event.target.value)}
               />
               <button type="button" disabled={!tenantQuery} onClick={() => setTenantQuery('')}>清除搜索</button>
+              <span className="tenant-search-count">
+                {`匹配 ${visibleTenants.length} / ${tenants.length} 个租户`}
+              </span>
             </div>
           ) : null}
           <DataTable
