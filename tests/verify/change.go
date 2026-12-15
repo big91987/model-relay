@@ -982,9 +982,12 @@ func runChangeVerification(ctx context.Context, baseFlag string) (result error) 
 		journeys[i] = "tests/browser/focus/" + filepath.Base(name)
 	}
 	change.Selection = selectChangeGroups(rules, change.Candidate.ChangedFiles, journeys...)
-	encodedSelection, _ := json.Marshal(change.Selection)
-	fmt.Fprintf(redaction, "CHANGE_SELECTION %s\n", encodedSelection)
+	logSelection := func() {
+		encoded, _ := json.Marshal(change.Selection)
+		fmt.Fprintf(redaction, "CHANGE_SELECTION %s\n", encoded)
+	}
 	if change.Selection.Status == "blocked" {
+		logSelection()
 		fmt.Fprintln(redaction, "SELECTION_BLOCKED:", change.Selection.BlockReason)
 		return errors.New("change selection blocked: " + change.Selection.BlockReason)
 	}
@@ -1075,14 +1078,26 @@ func runChangeVerification(ctx context.Context, baseFlag string) (result error) 
 			uncappedGroups++
 		}
 	}
-	fmt.Fprintf(redaction, "GATE_START timeout_ms=%d started_utc=%s groups=%d uncapped=%d commands=change-selection\n", state.GateTimeoutMilliseconds, state.GateStartedUTC, len(change.Selection.Groups), uncappedGroups)
+	fmt.Fprintf(redaction, "GATE_START timeout_ms=%d started_utc=%s initial_groups=%d uncapped=%d commands=change-selection\n", state.GateTimeoutMilliseconds, state.GateStartedUTC, len(change.Selection.Groups), uncappedGroups)
 	if needsNodeDeps {
 		command := exec.Command("make", "verification-deps")
 		command.Dir, command.Env = temporary, environment
 		if _, err = captureCommandBudget(ctx, "verification-deps", command, 10*time.Minute, redaction, &state); err != nil {
+			logSelection()
 			return fmt.Errorf("node dependency install for selected groups: %w", err)
 		}
 	}
+	change.Selection.refineSharedUI(change.Candidate.ChangedFiles, func(file string) []byte {
+		command := exec.Command("node", "tests/browser/shared-impact.mjs", change.Base.Resolved, file)
+		command.Dir, command.Env = temporary, environment
+		data, probeErr := captureCommand(ctx, "shared-ui-impact", command, redaction, &state)
+		if probeErr != nil {
+			fmt.Fprintln(redaction, "Shared UI impact unavailable; keeping the console sweep")
+			return nil
+		}
+		return data
+	})
+	logSelection()
 	var failures []string
 	for _, group := range change.Selection.Groups {
 		// Keep targeted diagnostics, but do not traverse the whole console
