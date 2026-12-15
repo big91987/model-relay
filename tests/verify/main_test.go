@@ -833,6 +833,9 @@ case "$1" in "$PWD"/test-results/dev-go/*) exec /usr/bin/mktemp "$@" ;; *) echo 
 		"go": `#!/bin/sh
 test "$GOCACHE" = "$PWD/.cache/go-build" && test "$TMPDIR" = "$PWD/test-results/dev-go" && test "$GOTMPDIR" = "$TMPDIR" || exit 95
 case "$*" in
+  *TestMissing*) echo '--- PASS: TestOne' ;;
+  *TestSkipped*) echo '--- PASS: TestOne'; echo '--- SKIP: TestSkipped' ;;
+  *TestExtra*) echo '--- PASS: TestOne'; echo '--- PASS: TestExtra' ;;
   *Unmatched*) echo PASS ;;
   *Fails*) echo '--- PASS: TestOne'; exit 13 ;;
   *) echo '--- PASS: TestOne' ;;
@@ -855,6 +858,14 @@ esac
 		cmd.Dir = root
 		if out, err := cmd.CombinedOutput(); (err == nil) != tc.pass {
 			t.Fatalf("%s %s: %v %s", tc.target, tc.filter, err, out)
+		}
+	}
+	// A passing smoke case alone cannot satisfy an explicit list.
+	for _, name := range []string{"TestExtra", "TestMissing", "TestSkipped", "TestFails"} {
+		cmd := exec.Command("make", "verify-relay-module", "MODULE=affected", "QUICK_RELAY_TESTS=TestOne", "RELAY_CASES="+name)
+		cmd.Dir = root
+		if out, err := cmd.CombinedOutput(); (err == nil) != (name == "TestExtra") {
+			t.Fatalf("affected %s: %v %s", name, err, out)
 		}
 	}
 	files, err := os.ReadDir(filepath.Join(root, "test-results/dev-go"))
