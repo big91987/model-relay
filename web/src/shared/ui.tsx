@@ -1,4 +1,4 @@
-import { useContext, useState, type ReactNode } from 'react';
+import { useContext, useEffect, useState, type ReactNode } from 'react';
 import { ConsoleContext, useConsole } from './context';
 import { COPY } from './copy';
 import { isStale } from './errors';
@@ -346,7 +346,7 @@ function utcSecond(date: Date): string {
   return date.toISOString().slice(0, 19) + 'Z';
 }
 
-export function FilterForm({ children }: { children?: ReactNode }) {
+export function FilterForm({ children, onApplied }: { children?: ReactNode; onApplied?: () => void }) {
   const console = useConsole();
   const fields: Array<[string, string]> = [
     ['model', '公共模型'],
@@ -357,6 +357,11 @@ export function FilterForm({ children }: { children?: ReactNode }) {
     ['to', '截止UTC时间'],
   ];
   const [values, setValues] = useState<Record<string, string>>({ ...console.filters });
+  // Applied conditions can change without a page remount (clear, row filter,
+  // navigation from another page); the form draft follows the new scope.
+  useEffect(() => {
+    setValues({ ...console.filters });
+  }, [console.filters]);
   return (
     <form
       className="filters"
@@ -369,6 +374,7 @@ export function FilterForm({ children }: { children?: ReactNode }) {
         const trimmed: Record<string, string> = {};
         for (const [name, value] of Object.entries(values)) trimmed[name] = value.trim();
         console.setFilters(trimmed);
+        onApplied?.();
       }}
     >
       {fields.map(([name, label]) => (

@@ -279,6 +279,7 @@ type requestLedgerRow struct {
 	ID                    string
 	Time                  string
 	Alias                 string
+	KeyID                 string
 	ModelID               string
 	ModelDisplayName      string
 	ConfirmedInputTokens  int64
@@ -289,7 +290,7 @@ type requestLedgerRow struct {
 // requestLedgerRowProjection adds the request-time identity snapshot and the
 // confirmed token aggregates to the one settlement projection. The usage report
 // consumes this row stream instead of growing a second SQL read model.
-const requestLedgerRowProjection = "r.id,r.time,r.alias,r.model_id,r.model_display_name," +
+const requestLedgerRowProjection = "r.id,r.time,r.alias,r.key_id,r.model_id,r.model_display_name," +
 	"(SELECT coalesce(sum(e.input_tokens),0) FROM charge_entries e WHERE e.request_id=r.id) AS confirmed_input_tokens," +
 	"(SELECT coalesce(sum(e.output_tokens),0) FROM charge_entries e WHERE e.request_id=r.id) AS confirmed_output_tokens," +
 	requestLedgerSettlementProjection
@@ -307,13 +308,13 @@ func scanRequestLedger(transaction *sql.Tx, scope requestLedgerExportScope, visi
 	}
 	defer rows.Close()
 	for rows.Next() {
-		var id, at, alias, modelID, display sql.NullString
+		var id, at, alias, keyID, modelID, display sql.NullString
 		var admissionID sql.NullString
 		var row requestLedgerRow
-		if err := rows.Scan(&id, &at, &alias, &modelID, &display, &row.ConfirmedInputTokens, &row.ConfirmedOutputTokens, &row.Settlement.State, &row.Settlement.Pending, &row.Settlement.FeeReserved, &row.Settlement.LegacyPending, &admissionID, &row.Settlement.AdmissionRunning, &row.Settlement.CostMicroUSD, &row.Settlement.FeeMicroUSD); err != nil {
+		if err := rows.Scan(&id, &at, &alias, &keyID, &modelID, &display, &row.ConfirmedInputTokens, &row.ConfirmedOutputTokens, &row.Settlement.State, &row.Settlement.Pending, &row.Settlement.FeeReserved, &row.Settlement.LegacyPending, &admissionID, &row.Settlement.AdmissionRunning, &row.Settlement.CostMicroUSD, &row.Settlement.FeeMicroUSD); err != nil {
 			return err
 		}
-		row.ID, row.Time, row.Alias = id.String, at.String, alias.String
+		row.ID, row.Time, row.Alias, row.KeyID = id.String, at.String, alias.String, keyID.String
 		row.ModelID, row.ModelDisplayName = modelID.String, display.String
 		row.Settlement.AdmissionID = admissionID.String
 		if err := visit(row); err != nil {

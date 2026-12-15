@@ -1,0 +1,30 @@
+# Independent QA focused Go tests (2026-12-15T13:55:36Z)
+$ make dev-go-test PKG=./internal/relay RUN='TestConsoleSummariesUsageKey|TestConsoleSummariesExportOwnershipContract'
+console build up to date (13e400faccfc)
+=== RUN   TestConsoleSummariesExportOwnershipContract
+=== PAUSE TestConsoleSummariesExportOwnershipContract
+=== RUN   TestConsoleSummariesUsageKeyGroups
+=== PAUSE TestConsoleSummariesUsageKeyGroups
+=== RUN   TestConsoleSummariesUsageKeyScopeAndRoles
+=== PAUSE TestConsoleSummariesUsageKeyScopeAndRoles
+=== RUN   TestConsoleSummariesUsageKeyFailures
+=== PAUSE TestConsoleSummariesUsageKeyFailures
+=== CONT  TestConsoleSummariesExportOwnershipContract
+=== CONT  TestConsoleSummariesUsageKeyScopeAndRoles
+=== CONT  TestConsoleSummariesUsageKeyFailures
+=== CONT  TestConsoleSummariesUsageKeyGroups
+--- PASS: TestConsoleSummariesExportOwnershipContract (0.02s)
+--- PASS: TestConsoleSummariesUsageKeyGroups (0.37s)
+--- PASS: TestConsoleSummariesUsageKeyFailures (0.90s)
+--- PASS: TestConsoleSummariesUsageKeyScopeAndRoles (1.07s)
+PASS
+ok  	model-relay/internal/relay	1.529s
+
+$ make dev-go-test PKG=./tests/browser RUN='TestConsoleUsageKeysSeededFixture|TestConsoleUsageSeededFixture'
+console build up to date (13e400faccfc)
+=== RUN   TestConsoleUsageSeededFixture
+--- PASS: TestConsoleUsageSeededFixture (0.27s)
+=== RUN   TestConsoleUsageKeysSeededFixture
+--- PASS: TestConsoleUsageKeysSeededFixture (0.25s)
+PASS
+ok  	model-relay/tests/browser	0.936s

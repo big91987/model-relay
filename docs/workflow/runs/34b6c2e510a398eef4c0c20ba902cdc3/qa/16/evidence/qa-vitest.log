@@ -1,0 +1,11 @@
+# Independent QA focused frontend tests (2026-12-15T13:55:39Z)
+$ ./node_modules/.bin/vitest run --config web/vite.config.ts web/tests/usage-key-groups.test.tsx web/tests/usage-summary.test.tsx web/tests/usage-clear-filters.test.tsx web/tests/records-clear-filters.test.tsx web/tests/tenants.test.tsx web/tests/app-scope.test.ts
+
+ RUN  v5.1.2 /Users/zhaojiuzhou/work/agent_platform-workflows/.data/local-cc-8797/workspaces/github-issue-7026319406/web
+
+
+ Test Files  6 passed (6)
+      Tests  41 passed (41)
+   Start at  21:55:40
+   Duration  825ms (tests 44%, environment 38%, setup 10%, transform 4%, import 3%, worker 1%)
+

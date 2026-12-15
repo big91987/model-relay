@@ -34,6 +34,7 @@ export const errorCodes: Record<string, string> = {
   "invalid_invitation": "邀请链接无效或已失效",
   "invalid_key": "应用 Key 无效",
   "invalid_time_filter": "时间筛选无效",
+  "invalid_group_by": "分组方式无效",
   "invalid_cursor": "分页参数无效",
   "invalid_page": "分页参数无效",
   "invalid_page_size": "分页参数无效",
