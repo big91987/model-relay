@@ -2311,7 +2311,7 @@ try {
     assert.equal(await usageSummary.textContent(),seededTotals,'paging must not change the scope total');
     // The list searches the whole row JSON, so the request-time alias reaches
     // the group even though the visible identity column shows the display name.
-    await page.getByLabel('搜索当前列表').fill('usage-alias-26');
+    await page.getByLabel('搜索当前列表').fill(usageFixture.tenant.replace(/^usage-fixture-/, 'usage-alias-') + '-26');
     const largeRow=page.getByRole('row').filter({hasText:'大额模型'});
     await largeRow.waitFor();
     assert.ok((await largeRow.textContent()).includes('mdl_'),'stable identity row keeps its stable id');

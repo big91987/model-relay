@@ -1,0 +1,67 @@
+workspace_head=3ded15a3310748de6e21f6c709a3fd2c0511bb9a
+victim_repo=<workspace>/test-results/qa/exec-10/victim4
+victim_head_before=e859311d32b45d3978a4ddd1227c0e811fac7b1e
+victim_log_hash_before=b895c1244fc3a1cab704fad38531ad30df01e74b7e84507f067cf64f86d5f800
+workspace_status_hash_before=13c804d29e5cc40d24e7bd8d240c3fd0a028c3441f25e51fa514c5590679a067
+--- file hashes before ---
+28d25bf82af4c0e2b72f50959b2beb859e3e60b9630a5e8c603dad4ddb2b6e80 <workspace>/test-results/qa/exec-10/victim4/gitdir/HEAD
+bb2c9071604057a824dfc87cb13f0eb8d08735e6860fea3728866857a0dae51f <workspace>/test-results/qa/exec-10/victim4/gitdir/config
+8f49d42e93a05398b39b7c0352599a43053bd6718645a4aa221861d9ea2cd38d <workspace>/test-results/qa/exec-10/victim4/gitdir/index
+2f6c2160aabb11e17cd75fcada5f98a9b66febebf714b1c3e7203285fac01b94 <workspace>/test-results/qa/exec-10/victim4/work/tracked.txt
+b0e6722f6800b8219d3e44d3a92540d28a1a090c7d98af7bf7d0927819fcb214 <workspace>/.git/HEAD
+52fe3830c9a904ef0bd725984770773ebe1eda3f711a010874e1638eea75a706 <workspace>/.git/config
+9c7c930e3d68607f8bba28386577496cb6006587a5a932cb63cdd879b344ad1d <workspace>/.git/index
+--- go test -race -count=1 -run TestFocusedJourney ./tests/browser (injected GIT_* target victim repo) ---
+=== RUN   TestFocusedJourneyRejectsMissingAndEscapingInputs
+--- PASS: TestFocusedJourneyRejectsMissingAndEscapingInputs (0.00s)
+=== RUN   TestFocusedJourneyListsEditsAndNewFiles
+file://<sandbox-tmp>/TestFocusedJourneyListsEditsAndNewFiles3902183692/001/tests/browser/focus-plan.mjs:31
+  if (!files.length) throw new Error('no new or changed tests/browser/focus/<page>.mjs journey');
+                           ^
+
+Error: no new or changed tests/browser/focus/<page>.mjs journey
+    at focusPlan (file://<sandbox-tmp>/TestFocusedJourneyListsEditsAndNewFiles3902183692/001/tests/browser/focus-plan.mjs:31:28)
+    at file://<sandbox-tmp>/TestFocusedJourneyListsEditsAndNewFiles3902183692/001/tests/browser/focus-plan.mjs:36:30
+    at ModuleJob.run (node:internal/modules/esm/module_job:569:25)
+    at async node:internal/modules/esm/loader:650:26
+    at async asyncRunEntryPointWithESMLoader (node:internal/modules/run_main:105:5)
+
+Node.js v26.13.0
+FOCUS_BASE 6147b8de2efe8af72d864daf41155421733257d1
+--- PASS: TestFocusedJourneyListsEditsAndNewFiles (0.62s)
+=== RUN   TestFocusedJourneyAfterMainMoves
+FOCUS_BASE 01573715a9c20cad5704f82e8268c9f6192ff8cb
+--- PASS: TestFocusedJourneyAfterMainMoves (0.96s)
+=== RUN   TestFocusedJourneyRejectsAmbiguousMerge
+file://<sandbox-tmp>/TestFocusedJourneyRejectsAmbiguousMerge1771868068/001/tests/browser/focus-plan.mjs:20
+  if (!/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(merge)) throw new Error('Expected one pending merge commit');
+                                                            ^
+
+Error: Expected one pending merge commit
+    at focusBase (file://<sandbox-tmp>/TestFocusedJourneyRejectsAmbiguousMerge1771868068/001/tests/browser/focus-plan.mjs:20:61)
+    at focusPlan (file://<sandbox-tmp>/TestFocusedJourneyRejectsAmbiguousMerge1771868068/001/tests/browser/focus-plan.mjs:27:24)
+    at file://<sandbox-tmp>/TestFocusedJourneyRejectsAmbiguousMerge1771868068/001/tests/browser/focus-plan.mjs:36:30
+    at ModuleJob.run (node:internal/modules/esm/module_job:569:25)
+    at async node:internal/modules/esm/loader:650:26
+    at async asyncRunEntryPointWithESMLoader (node:internal/modules/run_main:105:5)
+
+Node.js v26.13.0
+--- PASS: TestFocusedJourneyRejectsAmbiguousMerge (0.67s)
+PASS
+ok  	model-relay/tests/browser	4.274s
+test_exit=0
+--- file hashes after ---
+28d25bf82af4c0e2b72f50959b2beb859e3e60b9630a5e8c603dad4ddb2b6e80 <workspace>/test-results/qa/exec-10/victim4/gitdir/HEAD
+bb2c9071604057a824dfc87cb13f0eb8d08735e6860fea3728866857a0dae51f <workspace>/test-results/qa/exec-10/victim4/gitdir/config
+8f49d42e93a05398b39b7c0352599a43053bd6718645a4aa221861d9ea2cd38d <workspace>/test-results/qa/exec-10/victim4/gitdir/index
+2f6c2160aabb11e17cd75fcada5f98a9b66febebf714b1c3e7203285fac01b94 <workspace>/test-results/qa/exec-10/victim4/work/tracked.txt
+b0e6722f6800b8219d3e44d3a92540d28a1a090c7d98af7bf7d0927819fcb214 <workspace>/.git/HEAD
+52fe3830c9a904ef0bd725984770773ebe1eda3f711a010874e1638eea75a706 <workspace>/.git/config
+9c7c930e3d68607f8bba28386577496cb6006587a5a932cb63cdd879b344ad1d <workspace>/.git/index
+victim_head_after=e859311d32b45d3978a4ddd1227c0e811fac7b1e
+victim_log_hash_after=b895c1244fc3a1cab704fad38531ad30df01e74b7e84507f067cf64f86d5f800
+workspace_head_after=3ded15a3310748de6e21f6c709a3fd2c0511bb9a
+workspace_status_hash_after=13c804d29e5cc40d24e7bd8d240c3fd0a028c3441f25e51fa514c5590679a067
+RESULT=VICTIM_AND_WORKSPACE_UNCHANGED
+--- victim log ---
+e859311 victim-base

@@ -1,0 +1,27 @@
+Independent QA browser focus run (current candidate, real Go service + isolated seedUsage tenants)
+tool: platform project browser run, scope=focus
+command: go run ./tests/browser -focus
+exit_code: 0
+
+console build up to date (1ca33aedc8a8)
+go run ./tests/browser -focus
+BROWSER_PHASE name=focused state=start utc=2026-12-15T00:05:10.361326Z
+FOCUS_BASE 3ded15a3310748de6e21f6c709a3fd2c0511bb9a
+FOCUS_IMAGE test-results/focus/usage-390-D8QdX3/1.png
+FOCUS_IMAGE test-results/focus/usage-1280-hakgsp/1.png
+FOCUS_IMAGE test-results/focus/usage-390-D8QdX3/2.png
+FOCUS_IMAGE test-results/focus/usage-1280-hakgsp/2.png
+FOCUS_IMAGE test-results/focus/usage-390-D8QdX3/3.png
+FOCUS_IMAGE test-results/focus/usage-1280-hakgsp/3.png
+FOCUS_IMAGE test-results/focus/usage-1280-hakgsp/4.png
+FOCUS_IMAGE test-results/focus/usage-390-D8QdX3/4.png
+FOCUS_IMAGE test-results/focus/usage-390-D8QdX3/5.png
+FOCUS_IMAGE test-results/focus/usage-1280-hakgsp/5.png
+{"suite":"focused","file":"tests/browser/focus/usage.mjs","width":390,"checks":66,"shots":5,"result":"passed"}
+{"suite":"focused","file":"tests/browser/focus/usage.mjs","width":1280,"checks":66,"shots":5,"result":"passed"}
+BROWSER_PHASE name=focused state=end utc=2026-12-15T00:05:14.174832Z elapsed_ms=3813 ok=true
+
+Notes:
+- 390 and 1280 each passed 66 checks with 5 screenshots.
+- 6 screenshots copied from this independent run into evidence/qa-*.png (filtered, zero-result, invalid-time at both widths).
+- No provider call was made; data came from isolated seedUsage fixtures.

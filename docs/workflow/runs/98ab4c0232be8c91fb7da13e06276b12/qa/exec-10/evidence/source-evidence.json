@@ -1,0 +1,24 @@
+{
+  "computed_at_qa_start": {
+    "command": "GOCACHE=test-results/qa/exec-10/gocache TMPDIR=test-results/qa/exec-10/tmp go run ./tests/evidence",
+    "files": 368,
+    "go": "go1.27.4",
+    "head": "3ded15a3310748de6e21f6c709a3fd2c0511bb9a",
+    "scope": "product + tests + build locks + project contracts + historical/current acceptance/design + Trellis specs + React sources; excludes console build output, dependencies and runtime material to avoid self-reference",
+    "working_tree_sha256": "a4ae642309a068f2eb72afb4ae00cbc53fd2142627ceee1b19dcf5b91d410eb5"
+  },
+  "fixed_regression_receipt": "test-results/verification/20261214T235951Z-2522770402",
+  "receipt_source_before": {
+    "files": 368,
+    "go": "go1.27.4",
+    "head": "3ded15a3310748de6e21f6c709a3fd2c0511bb9a",
+    "working_tree_sha256": "a4ae642309a068f2eb72afb4ae00cbc53fd2142627ceee1b19dcf5b91d410eb5"
+  },
+  "receipt_source_after": {
+    "files": 368,
+    "go": "go1.27.4",
+    "head": "3ded15a3310748de6e21f6c709a3fd2c0511bb9a",
+    "working_tree_sha256": "a4ae642309a068f2eb72afb4ae00cbc53fd2142627ceee1b19dcf5b91d410eb5"
+  },
+  "source_digest_matches_receipt": true
+}

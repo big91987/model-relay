@@ -1218,6 +1218,11 @@ func seedUsageFixture(store *relay.Store) (string, error) {
 	modelID := func(index int) string {
 		return fmt.Sprintf("mdl_%s%08x", token[:16], index)
 	}
+	// Aliases are unique per seeded tenant so a journey can seed more than one
+	// isolated tenant into the same installation to prove tenant isolation.
+	alias := func(index int) string {
+		return fmt.Sprintf("usage-alias-%s-%02d", token, index)
+	}
 	type fixtureRequest struct {
 		index       int
 		id          string
@@ -1235,7 +1240,7 @@ func seedUsageFixture(store *relay.Store) (string, error) {
 	// index 24 has no identity at all (unknown); index 25 belongs to a disabled
 	// model; index 26 carries the amount above 2^53 outside the closed window.
 	planned := []fixtureRequest{
-		{index: 0, id: "history", alias: "usage-alias-01-legacy", modelID: modelID(1), displayName: "显示模型 01 旧名", state: "success", at: "2026-09-01T12:00:00Z"},
+		{index: 0, id: fmt.Sprintf("usage-fixture-%s-history", token), alias: alias(1) + "-legacy", modelID: modelID(1), displayName: "显示模型 01 旧名", state: "success", at: "2026-09-01T12:00:00Z"},
 	}
 	for index := 1; index <= usageFixtureAliases; index++ {
 		at := "2026-09-01T12:00:00Z"
@@ -1252,7 +1257,7 @@ func seedUsageFixture(store *relay.Store) (string, error) {
 		entry := fixtureRequest{
 			index:   index,
 			id:      fmt.Sprintf("usage-fixture-%s-%02d", token, index),
-			alias:   fmt.Sprintf("usage-alias-%02d", index),
+			alias:   alias(index),
 			modelID: modelID(index),
 			state:   state,
 			at:      at,
@@ -1321,7 +1326,7 @@ func seedUsageFixture(store *relay.Store) (string, error) {
 		if index == 25 {
 			enabled = 0
 		}
-		if _, err := transaction.Exec("INSERT INTO models(alias,enabled,revision,model_id,display_name) VALUES(?,?,1,?,?)", fmt.Sprintf("usage-alias-%02d", index), enabled, modelID(index), displayName); err != nil {
+		if _, err := transaction.Exec("INSERT INTO models(alias,enabled,revision,model_id,display_name) VALUES(?,?,1,?,?)", alias(index), enabled, modelID(index), displayName); err != nil {
 			return "", err
 		}
 	}

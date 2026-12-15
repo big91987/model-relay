@@ -1,0 +1,36 @@
+Fixed regression receipt (same candidate as QA start source digest a4ae642309a068f2eb72afb4ae00cbc53fd2142627ceee1b19dcf5b91d410eb5)
+
+receipt: test-results/verification/20261214T235951Z-2522770402
+state.json:
+  command: make verify-change -> isolated change selection
+  head: 3ded15a3310748de6e21f6c709a3fd2c0511bb9a
+  source_before == source_after: files=368, go=go1.27.4, working_tree_sha256=a4ae642309a068f2eb72afb4ae00cbc53fd2142627ceee1b19dcf5b91d410eb5
+  gate_exit: 0
+  exit_code: 0
+  source_unchanged: true
+  candidate_unchanged: true
+  gate_cancelled: false
+
+verify.log selected group results (all exit=0):
+  core: make format-check / make vet / make build -> exit 0
+  go-tests-browser: go test -race -count=1 ./tests/browser -> ok model-relay/tests/browser 20.057s, exit 0
+  node-frontend: node --test tests/browser/*.test.mjs -> exit 0
+  node-lint: make lint -> exit 0
+  node-react-components: make console-test -> Test Files 36 passed (36), Tests 250 passed (250)
+    includes usage-clear-filters.test.tsx 6 tests, usage-summary.test.tsx 8 tests,
+    filter-time-quick.test.tsx 10 tests, records-clear-filters.test.tsx 7 tests -> all passed
+  browser-console-quick: go run ./tests/browser -quick -> widths 1440, 390, 1280 passed
+    (console-real-go-ui coverage includes records request-id exact query with empty state and invalid-time recovery)
+  browser-focus-matched: go run ./tests/browser -focus tests/browser/focus/usage.mjs
+    -> width 390 checks=66 shots=5 result=passed
+    -> width 1280 checks=66 shots=5 result=passed
+  REAL_* private supplier groups: not_run (private_config_absent); out of scope, no real provider required
+  GATE_END exit=0 cancelled=false failed_commands=0
+  CLEAN_END gate_exit=0 source_unchanged=true NODE_PATH=unset
+
+Earlier failed receipt (pre-fix, for root-cause confirmation):
+  test-results/verification/20261214T234909Z-4007266263
+  only failing command: go-tests-browser (go test -race -count=1 ./tests/browser) exit 1
+  source_unchanged=false, candidate_unchanged=false; log contains
+  "candidate source changed during gates" / "source changed during verification"
+  and TestFocusedJourney* failures caused by inherited GIT_DIR/GIT_WORK_TREE.
