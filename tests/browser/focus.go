@@ -34,7 +34,7 @@ func editedJourneys() ([]string, error) {
 	return plan.Files, nil
 }
 
-func runFocused(files []string) error {
+func runFocused(files []string, widths []int) error {
 	if len(files) == 0 {
 		return errors.New("no focused browser journeys selected")
 	}
@@ -52,12 +52,21 @@ func runFocused(files []string) error {
 				return fmt.Errorf("not a regular project journey: %s", file)
 			}
 		}
-		// Each call owns its SQLite installation, loopback service, and browser.
-		// Keep files sequential so the worker limit applies across all journeys.
-		widths := []int{1280, 390}
-		if err := checkViewports(widths, viewportWorkers(widths), func(width int) error {
-			return runFocusedPage(file, width)
-		}); err != nil {
+		// Keep files sequential so the same worker cap covers all journeys.
+		workers := viewportWorkers(widths)
+		var err error
+		if workers > 1 {
+			self, pathErr := os.Executable()
+			if pathErr != nil {
+				return pathErr
+			}
+			err = runViewportWorkers(self, widths, workers, "-focus", file)
+		} else {
+			err = checkViewports(widths, workers, func(width int) error {
+				return runFocusedPage(file, width)
+			})
+		}
+		if err != nil {
 			failures = errors.Join(failures, fmt.Errorf("focused journey %s: %w", file, err))
 		}
 	}

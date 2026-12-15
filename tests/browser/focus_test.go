@@ -18,7 +18,7 @@ func TestFocusedJourneyRejectsMissingAndEscapingInputs(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, files := range [][]string{nil, {"../helper.mjs"}, {"tests/browser/focus/link.mjs"}, {"tests/browser/focus/../runner.mjs"}, {"tests/browser/focus/missing.mjs"}} {
-		if err := runFocused(files); err == nil {
+		if err := runFocused(files, []int{1280, 390}); err == nil {
 			t.Fatalf("unexpectedly accepted %v", files)
 		}
 	}
@@ -125,5 +125,34 @@ func TestFocusedJourneyRejectsAmbiguousMerge(t *testing.T) {
 	git("merge", "--no-ff", "--no-commit", "first", "second")
 	if files, err := editedJourneys(); err == nil {
 		t.Fatalf("expected an ambiguous merge to stop, got %v", files)
+	}
+}
+
+// Exercise the real process launcher without requiring a local listener here.
+func TestFocusedWorkersIsolateDriversAndKeepTheFailingWidth(t *testing.T) {
+	t.Chdir(t.TempDir())
+	const file = "tests/browser/focus/table.mjs"
+	driver := filepath.Join(t.TempDir(), "viewport")
+	if err := os.WriteFile(driver, []byte(`#!/bin/sh
+set -eu
+test "$1" = "-focus"
+test "$3" = "tests/browser/focus/table.mjs"
+width=${2#-console-width=}
+echo $$ > "$width"
+test "$width" != 390
+`), 0700); err != nil {
+		t.Fatal(err)
+	}
+	err := runViewportWorkers(driver, consoleWidths[:], 2, "-focus", file)
+	if err == nil || !strings.Contains(err.Error(), "viewport 390:") {
+		t.Fatalf("missing failed worker: %v", err)
+	}
+	seen := map[string]bool{}
+	for _, name := range []string{"1280", "390", "1440"} {
+		pid, err := os.ReadFile(name)
+		if err != nil || len(pid) == 0 || seen[string(pid)] {
+			t.Fatalf("worker %s missing or reused: %v", name, err)
+		}
+		seen[string(pid)] = true
 	}
 }

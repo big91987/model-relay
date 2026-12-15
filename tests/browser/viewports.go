@@ -28,8 +28,16 @@ func quickConsole() error {
 		return err
 	}
 	fmt.Printf("BROWSER_WORKERS viewport_workers=%d\n", workers)
-	return checkViewports(consoleWidths[:], workers, func(width int) error {
-		cmd := exec.Command(self, "-quick", "-console-width="+strconv.Itoa(width))
+	return runViewportWorkers(self, consoleWidths[:], workers, "-quick")
+}
+
+// A parallel driver must own the entire lifetime of its installation. Forking
+// Node while a sibling releases its initialization lock can keep the descriptor
+// alive long enough for the sibling's non-blocking reopen to fail.
+func runViewportWorkers(self string, widths []int, workers int, mode string, files ...string) error {
+	return checkViewports(widths, workers, func(width int) error {
+		args := append([]string{mode, "-console-width=" + strconv.Itoa(width)}, files...)
+		cmd := exec.Command(self, args...)
 		// Keep the parent process group for cancellation and stream progress.
 		cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
 		return cmd.Run()

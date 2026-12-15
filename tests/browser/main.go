@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"time"
 )
 
@@ -19,11 +20,20 @@ func browserPhase(output io.Writer, name string, action func() error) error {
 
 func main() {
 	focus := flag.Bool("focus", false, "run only the selected page journeys against isolated installations")
+	allWidths := flag.Bool("all-widths", false, "exercise focused journeys at all console widths")
 	quick := flag.Bool("quick", false, "run the console smoke journey")
 	consoleWidth := flag.Int("console-width", 0, "diagnostic viewport for the console smoke journey")
 	flag.Parse()
-	if *focus && !*quick && *consoleWidth == 0 {
-		if err := browserPhase(os.Stdout, "focused", func() error {
+	if *consoleWidth != 0 && !slices.Contains(consoleWidths[:], *consoleWidth) {
+		flag.Usage()
+		os.Exit(2)
+	}
+	if *focus && !*quick && (*consoleWidth == 0 || (!*allWidths && flag.NArg() == 1)) {
+		phase := "focused"
+		if *consoleWidth != 0 {
+			phase = fmt.Sprintf("focused-%d", *consoleWidth)
+		}
+		if err := browserPhase(os.Stdout, phase, func() error {
 			files := flag.Args()
 			if len(files) == 0 {
 				var err error
@@ -32,14 +42,20 @@ func main() {
 					return err
 				}
 			}
-			return runFocused(files)
+			widths := []int{1280, 390}
+			if *allWidths {
+				widths = consoleWidths[:]
+			} else if *consoleWidth != 0 {
+				widths = []int{*consoleWidth}
+			}
+			return runFocused(files, widths)
 		}); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
 		}
 		return
 	}
-	if *focus || flag.NArg() != 0 || (*consoleWidth != 0 && (!*quick || (*consoleWidth != 390 && *consoleWidth != 1280 && *consoleWidth != 1440))) {
+	if *focus || *allWidths || flag.NArg() != 0 || (*consoleWidth != 0 && !*quick) {
 		flag.Usage()
 		os.Exit(2)
 	}
@@ -67,7 +83,7 @@ func main() {
 			os.Exit(1)
 		}
 		if len(files) > 0 {
-			if err := browserPhase(os.Stdout, "focused", func() error { return runFocused(files) }); err != nil {
+			if err := browserPhase(os.Stdout, "focused", func() error { return runFocused(files, []int{1280, 390}) }); err != nil {
 				fmt.Fprintln(os.Stderr, err)
 				os.Exit(1)
 			}

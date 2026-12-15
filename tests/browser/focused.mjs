@@ -13,7 +13,7 @@ const token = process.env.RELAY_CONSOLE_SEED_TOKEN;
 delete process.env.RELAY_CONSOLE_PASSWORD;
 delete process.env.RELAY_CONSOLE_SEED_TOKEN;
 assert.match(origin, /^http:\/\/127\.0\.0\.1:\d+$/);
-assert.ok(password && [1280, 390].includes(width));
+assert.ok(password && [1280, 1440, 390].includes(width));
 const {default: exercise} = await import(pathToFileURL(file));
 assert.equal(typeof exercise, 'function', 'export a default async function for the page');
 const browser = await chromium.launch({headless: true});
