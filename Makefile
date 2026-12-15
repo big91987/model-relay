@@ -108,11 +108,20 @@ RELAY_TESTS_backup := ^Test(Backup|HTTPRestartAndBackup|InstallationRecovery|Con
 RELAY_TESTS_model-import := ^TestUpstreamModel(sRead|Import)
 RELAY_TESTS_reports := ^Test(Console(RequestIDQuery|Summaries|Governance|PeopleScope|ActualHTTPQuotaBillingAndSSE|MigrationConservation|ResourceDimensions)|RoutingSelectionAndEvidence|LatencyRealHTTPMeasurementAgeAndLateConfiguration|Metering(Windows|Terminal)|Embeddings(Ledger|KeyIsolation|FailureAccounting))
 
-.PHONY: verify-relay-module
-verify-relay-module:
+.PHONY: verify-relay-module local-go-dir
+# Keep temporary logs and Go tool files under this checkout. Some restricted
+# shells select a system directory for bare mktemp even with TMPDIR set.
+local-go-dir:
+	@test ! -L test-results && test ! -L test-results/dev-go || { echo "Expected a local Go scratch directory" >&2; exit 2; }
+	@mkdir -p test-results/dev-go
+
+verify-relay-module dev-go-test dev-evidence: export TMPDIR := $(CURDIR)/test-results/dev-go
+verify-relay-module dev-go-test dev-evidence: export GOTMPDIR := $(CURDIR)/test-results/dev-go
+
+verify-relay-module: local-go-dir
 	@pattern='$(RELAY_TESTS_$(MODULE))'; \
 	test -n "$$pattern" || { echo "Unknown Relay test module"; exit 2; }; \
-	log=$$(mktemp) || exit 2; \
+	log=$$(mktemp "$(CURDIR)/test-results/dev-go/check.XXXXXXXX") || exit 2; \
 	trap 'rm -f "$$log"' EXIT; \
 	result=0; \
 	go test -race -count=1 -v -timeout=0 ./internal/relay -parallel=4 -run "$$pattern" >"$$log" 2>&1 || result=$$?; \
@@ -123,7 +132,7 @@ verify-relay-module:
 vet: console-build
 	go vet ./...
 
-.PHONY: dev-console dev-go-test dev-browser
+.PHONY: dev-console dev-go-test dev-browser dev-evidence
 # The development workspace already has its locked JS dependencies. Refresh
 # the embedded assets before Go compiles packages that use go:embed.
 dev-console:
@@ -138,12 +147,13 @@ dev-browser: dev-console
 	go build -buildvcs=false -o bin/model-relay ./cmd/model-relay
 	go run ./tests/browser -quick $(if $(BROWSER_RECHECK_WIDTH),-console-width=$(BROWSER_RECHECK_WIDTH))
 
-dev-go-test:
+dev-evidence: local-go-dir
+	@go run ./tests/evidence
+
+dev-go-test: local-go-dir
 	@test -n "$(PKG)" && test -n "$(RUN)" || { echo 'Usage: make dev-go-test PKG=./path RUN=TestName' >&2; exit 2; }
 	@$(MAKE) dev-console
-	@mkdir -p test-results/dev-go
-	@export TMPDIR="$(CURDIR)/test-results/dev-go"; \
-	log=$$(mktemp) || exit 2; \
+	@log=$$(mktemp "$(CURDIR)/test-results/dev-go/check.XXXXXXXX") || exit 2; \
 	trap 'rm -f "$$log"' EXIT; \
 	result=0; \
 	go test -v -count=1 -timeout=0 -run '$(RUN)' '$(PKG)' >"$$log" 2>&1 || result=$$?; \

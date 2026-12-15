@@ -811,3 +811,54 @@ func pidReceipt(content string) bool {
 	}
 	return pid > 0
 }
+
+// Exercise the real make recipe under a policy that forbids implicit mktemp
+// paths. No Go compiler, browser or network is needed for this contract.
+func TestLocalGoChecksStayInWorkspace(t *testing.T) {
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	makefile, err := os.ReadFile("../../Makefile")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Replace only the unrelated frontend prerequisite.
+	makefile = append(makefile, []byte("\ndev-console:\n\t@:\n")...)
+	for name, body := range map[string]string{
+		"Makefile": string(makefile),
+		"mktemp": `#!/bin/sh
+case "$1" in "$PWD"/test-results/dev-go/*) exec /usr/bin/mktemp "$@" ;; *) echo "unexpected temporary path: $1 under $PWD" >&2; exit 94 ;; esac
+`,
+		"go": `#!/bin/sh
+test "$GOCACHE" = "$PWD/.cache/go-build" && test "$TMPDIR" = "$PWD/test-results/dev-go" && test "$GOTMPDIR" = "$TMPDIR" || exit 95
+case "$*" in
+  *Unmatched*) echo PASS ;;
+  *Fails*) echo '--- PASS: TestOne'; exit 13 ;;
+  *) echo '--- PASS: TestOne' ;;
+esac
+`,
+	} {
+		if err = os.WriteFile(filepath.Join(root, name), []byte(body), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("PATH", root+string(os.PathListSeparator)+os.Getenv("PATH"))
+	for _, tc := range []struct {
+		target, filter string
+		pass           bool
+	}{
+		{"dev-go-test", "RUN=TestOne", true}, {"dev-go-test", "RUN=Unmatched", false},
+		{"dev-go-test", "RUN=Fails", false}, {"verify-relay-module", "MODULE=backup", true},
+	} {
+		cmd := exec.Command("make", tc.target, "PKG=./fixture", tc.filter)
+		cmd.Dir = root
+		if out, err := cmd.CombinedOutput(); (err == nil) != tc.pass {
+			t.Fatalf("%s %s: %v %s", tc.target, tc.filter, err, out)
+		}
+	}
+	files, err := os.ReadDir(filepath.Join(root, "test-results/dev-go"))
+	if err != nil || len(files) != 0 {
+		t.Fatalf("check scratch files: %v %v", files, err)
+	}
+}
