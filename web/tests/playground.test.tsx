@@ -1311,3 +1311,444 @@ describe('Playground 选择已有 Key', () => {
     expect(calls.some(path => String(path).endsWith('/keys'))).toBe(false);
   });
 });
+
+describe('Playground 重新生成与回答版本', () => {
+  const jsonReply = (content: string, requestId: string, usage = { prompt_tokens: 3, completion_tokens: 4, total_tokens: 7 }): Handler =>
+    () => new Response(JSON.stringify({ choices: [{ message: { role: 'assistant', content } }], usage }), { status: 200, headers: { 'X-Request-ID': requestId } });
+
+  async function sendWithReply(handlers: Handler[], reply: string, requestId: string, usage?: {prompt_tokens: number; completion_tokens: number; total_tokens: number}) {
+    handlers.push(() => new Response(JSON.stringify({ choices: [{ message: { role: 'assistant', content: reply } }], usage: usage ?? { prompt_tokens: 3, completion_tokens: 4, total_tokens: 7 } }), { status: 200, headers: { 'X-Request-ID': requestId } }));
+    fireEvent.click(screen.getByRole('button', { name: '发送' }));
+    await waitFor(() => {
+      const rendered = document.querySelectorAll('#call-output .round');
+      expect(rendered[rendered.length - 1]?.getAttribute('data-status')).toBe('complete');
+      expect(rendered[rendered.length - 1]?.textContent).toContain(reply);
+    });
+  }
+
+  it('仅完整成功轮提供重新生成与计量提示，配置无效时禁用并说明原因', async () => {
+    const handlers: Handler[] = [];
+    const fetchMock = stubFetch(handlers);
+    await readyPlayground();
+    await fillBasics();
+    expect(screen.queryByRole('button', { name: '重新生成最后一轮' })).toBeNull();
+    await sendWithReply(handlers, 'first answer', 'req-1');
+    const regenerate = screen.getByRole('button', { name: '重新生成最后一轮' }) as HTMLButtonElement;
+    expect(regenerate.disabled).toBe(false);
+    expect(regenerate.getAttribute('aria-describedby')).toBe('call-regenerate-hint');
+    expect(document.getElementById('call-regenerate-hint')?.textContent).toContain('新的独立调用并按实际请求计量');
+    expect(document.getElementById('call-regenerate-hint')?.textContent).toContain('不会自动重试');
+
+    // Missing key blocks locally with a visible reason, never a gateway call.
+    fireEvent.change(screen.getByLabelText('应用API Key（不会保存）'), { target: { value: '   ' } });
+    await waitFor(() => expect((screen.getByRole('button', { name: '重新生成最后一轮' }) as HTMLButtonElement).disabled).toBe(true));
+    expect(screen.getByText('无法重新生成：请先输入应用 API Key')).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('应用API Key（不会保存）'), { target: { value: 'sk-session-key' } });
+    fireEvent.change(screen.getByLabelText('温度（0–2，可留空）'), { target: { value: '9' } });
+    await waitFor(() => expect((screen.getByRole('button', { name: '重新生成最后一轮' }) as HTMLButtonElement).disabled).toBe(true));
+    expect(screen.getByText('无法重新生成：温度必须是 0–2 之间的数值')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '重新生成最后一轮' }));
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    fireEvent.change(screen.getByLabelText('温度（0–2，可留空）'), { target: { value: '' } });
+    fireEvent.change(screen.getByLabelText('公共模型名'), { target: { value: '' } });
+    await waitFor(() => expect((screen.getByRole('button', { name: '重新生成最后一轮' }) as HTMLButtonElement).disabled).toBe(true));
+    expect(screen.getByText('无法重新生成：请先选择模型')).toBeTruthy();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('普通响应重新生成使用原问题、原系统快照与此前所选版本，新版完成后选中并可切换', async () => {
+    const handlers: Handler[] = [];
+    const fetchMock = stubFetch(handlers);
+    await readyPlayground();
+    const download = stubDownload();
+    await fillBasics();
+    fireEvent.change(screen.getByLabelText('系统提示词（可留空）'), { target: { value: 'original system' } });
+    await sendWithReply(handlers, 'answer one', 'req-1');
+    // Modify form drafts: they must neither enter the regenerate request nor be cleared.
+    fireEvent.change(screen.getByLabelText('系统提示词（可留空）'), { target: { value: 'edited system' } });
+    fireEvent.change(screen.getByLabelText('消息', { exact: true }), { target: { value: 'unsent draft' } });
+    fireEvent.change(screen.getByLabelText('温度（0–2，可留空）'), { target: { value: '0.7' } });
+
+    handlers.push(init => {
+      expect((init?.headers as Record<string, string>).Authorization).toBe('Bearer sk-session-key');
+      expect(jsonBody(init)).toEqual({
+        model: 'chat-a',
+        messages: [{ role: 'system', content: 'original system' }, { role: 'user', content: 'turn one' }],
+        stream: false,
+        temperature: 0.7,
+      });
+      return new Response(JSON.stringify({
+        choices: [{ message: { role: 'assistant', content: 'answer two' } }],
+        usage: { prompt_tokens: 5, completion_tokens: 6, total_tokens: 11 },
+      }), { status: 200, headers: { 'X-Request-ID': 'req-2' } });
+    });
+    fireEvent.click(screen.getByRole('button', { name: '重新生成最后一轮' }));
+    await screen.findByText('answer two');
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    const firstHeaders = fetchMock.mock.calls[0][1].headers;
+    const secondHeaders = fetchMock.mock.calls[1][1].headers;
+    expect(secondHeaders['Idempotency-Key']).toBeTruthy();
+    expect(secondHeaders['Idempotency-Key']).not.toBe(firstHeaders['Idempotency-Key']);
+    expect(screen.getByText('第 2 版 / 共 2 版')).toBeTruthy();
+    expect(screen.getByRole('button', { name: '重发最后一轮' })).toHaveProperty('disabled', true);
+    expect((screen.getByLabelText('消息', { exact: true }) as HTMLTextAreaElement).value).toBe('unsent draft');
+    expect((screen.getByLabelText('系统提示词（可留空）') as HTMLTextAreaElement).value).toBe('edited system');
+    const round = document.querySelector('#call-output .round') as HTMLElement;
+    expect(round.getAttribute('data-status')).toBe('complete');
+    expect(round.getAttribute('data-request-id')).toBe('req-2');
+    expect(round.textContent).toContain('请求 req-2');
+    expect(round.textContent).toContain('输入 5 · 输出 6 · 共 11 tokens');
+    expect(round.textContent).not.toContain('answer one');
+
+    // Switching versions is local only: no new request, meta and request ID follow.
+    fireEvent.click(screen.getByRole('button', { name: '上一版' }));
+    expect(screen.getByText('第 1 版 / 共 2 版')).toBeTruthy();
+    expect(round.textContent).toContain('answer one');
+    expect(round.textContent).not.toContain('answer two');
+    expect(round.getAttribute('data-request-id')).toBe('req-1');
+    expect(round.textContent).toContain('请求 req-1');
+    expect(round.textContent).toContain('输入 3 · 输出 4 · 共 7 tokens');
+    expect((screen.getByRole('button', { name: '上一版' }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole('button', { name: '下一版' }) as HTMLButtonElement).disabled).toBe(false);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+
+    fireEvent.click(screen.getByRole('button', { name: '下一版' }));
+    expect(screen.getByText('第 2 版 / 共 2 版')).toBeTruthy();
+    expect(round.textContent).toContain('answer two');
+    expect(round.getAttribute('data-request-id')).toBe('req-2');
+    expect((screen.getByRole('button', { name: '下一版' }) as HTMLButtonElement).disabled).toBe(true);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+
+    // Export follows the visible selection and never leaks alternatives or metadata.
+    fireEvent.click(screen.getByRole('button', { name: '上一版' }));
+    fireEvent.click(screen.getByRole('button', { name: '导出 Markdown' }));
+    await waitFor(() => expect(download.blobs.length).toBe(1));
+    const exported = await download.blobs[0].text();
+    expect(exported).toBe('# Playground 对话\n\n## 第 1 轮\n\n**用户**\n\nturn one\n\n**模型**\n\nanswer one\n');
+    expect(exported).not.toContain('answer two');
+    expect(exported).not.toContain('original system');
+    expect(exported).not.toContain('sk-session-key');
+    expect(exported).not.toContain('req-1');
+  });
+
+  it('SSE 重新生成保留原版与独立状态，期间不渲染半成品且重复点击只发一次', async () => {
+    const handlers: Handler[] = [];
+    const fetchMock = stubFetch(handlers);
+    await readyPlayground();
+    await fillBasics();
+    fireEvent.click(screen.getByLabelText('SSE流式', { exact: true }));
+    handlers.push(() => new Response(new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(encoder.encode(deltaFrame('sse one') + usageFrame() + sseFrame('[DONE]')));
+        controller.close();
+      },
+    }), { status: 200, headers: { 'Content-Type': 'text/event-stream', 'X-Request-ID': 'req-sse-1' } }));
+    fireEvent.click(screen.getByRole('button', { name: '发送' }));
+    await screen.findByText('sse one');
+    await screen.findByText(/请求 req-sse-1/);
+
+    const { handler, open } = abortableSse([deltaFrame('fresh '), deltaFrame('answer') + usageFrame() + sseFrame('[DONE]')], 'req-sse-2');
+    handlers.push(init => {
+      const body = jsonBody(init);
+      expect(body.stream).toBe(true);
+      expect(body.stream_options).toEqual({ include_usage: true });
+      expect(body.messages).toEqual([{ role: 'user', content: 'turn one' }]);
+      return handler(init);
+    });
+    const regenerate = screen.getByRole('button', { name: '重新生成最后一轮' });
+    fireEvent.click(regenerate);
+    fireEvent.click(regenerate);
+    await screen.findByText('正在重新生成…完整成功前不会替换当前版本。');
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(screen.getByText('第 1 版 / 共 1 版')).toBeTruthy();
+    expect(screen.getByText('sse one')).toBeTruthy();
+    expect(screen.queryByText(/fresh/)).toBeNull();
+    expect((screen.getByRole('button', { name: '正在重新生成…' }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole('button', { name: '清空对话' }) as HTMLButtonElement).disabled).toBe(true);
+    open();
+    await screen.findByText('fresh answer');
+    expect(screen.getByText('第 2 版 / 共 2 版')).toBeTruthy();
+    expect(screen.getByText(/请求 req-sse-2/)).toBeTruthy();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    fireEvent.click(screen.getByRole('button', { name: '上一版' }));
+    expect(screen.getByText('sse one')).toBeTruthy();
+    expect(screen.getByText(/请求 req-sse-1/)).toBeTruthy();
+  });
+
+  it('追问只携带所选版本一次并锁定旧轮，后续失败也不解锁；导出只含所选版本', async () => {
+    const handlers: Handler[] = [];
+    const fetchMock = stubFetch(handlers);
+    await readyPlayground();
+    const download = stubDownload();
+    await fillBasics();
+    fireEvent.change(screen.getByLabelText('系统提示词（可留空）'), { target: { value: 'system one' } });
+    await sendWithReply(handlers, 'answer one', 'req-1');
+    handlers.push(jsonReply('answer two', 'req-2'));
+    fireEvent.click(screen.getByRole('button', { name: '重新生成最后一轮' }));
+    await screen.findByText('answer two');
+    fireEvent.click(screen.getByRole('button', { name: '上一版' }));
+    expect(screen.getByText('第 1 版 / 共 2 版')).toBeTruthy();
+    // System prompt edits only apply to the next new round.
+    fireEvent.change(screen.getByLabelText('系统提示词（可留空）'), { target: { value: 'system two' } });
+    fireEvent.change(screen.getByLabelText('消息', { exact: true }), { target: { value: 'follow up question' } });
+    handlers.push(init => {
+      const body = jsonBody(init);
+      expect(body.messages).toEqual([
+        { role: 'system', content: 'system two' },
+        { role: 'user', content: 'turn one' },
+        { role: 'assistant', content: 'answer one' },
+        { role: 'user', content: 'follow up question' },
+      ]);
+      return new Response(JSON.stringify({ choices: [{ message: { role: 'assistant', content: 'follow answer' } }], usage: { prompt_tokens: 1, completion_tokens: 2, total_tokens: 3 } }), { status: 200, headers: { 'X-Request-ID': 'req-3' } });
+    });
+    fireEvent.click(screen.getByRole('button', { name: '发送' }));
+    await screen.findByText('follow answer');
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    const rounds = [...document.querySelectorAll('#call-output .round')];
+    expect(rounds).toHaveLength(2);
+    expect(rounds[0].textContent).toContain('第 1 版 / 共 2 版（已固定）');
+    expect(rounds[0].textContent).toContain('answer one');
+    expect(rounds[0].textContent).not.toContain('answer two');
+    expect(screen.queryByRole('button', { name: '上一版' })).toBeNull();
+    expect(screen.queryByRole('button', { name: '下一版' })).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: '导出 Markdown' }));
+    await waitFor(() => expect(download.blobs.length).toBe(1));
+    const exported = await download.blobs[0].text();
+    expect(exported).toBe(
+      '# Playground 对话\n' +
+      '\n## 第 1 轮\n\n**用户**\n\nturn one\n\n**模型**\n\nanswer one\n' +
+      '\n## 第 2 轮\n\n**用户**\n\nfollow up question\n\n**模型**\n\nfollow answer\n',
+    );
+    expect(exported).not.toContain('answer two');
+    expect(exported).not.toContain('system two');
+    expect(exported).not.toContain('sk-session-key');
+    expect(exported).not.toContain('req-2');
+  });
+
+  it('追问轮创建即锁定旧轮，即使新轮随后失败也不回退锁定', async () => {
+    const handlers: Handler[] = [];
+    const fetchMock = stubFetch(handlers);
+    await readyPlayground();
+    await fillBasics();
+    await sendWithReply(handlers, 'answer one', 'req-1');
+    handlers.push(jsonReply('answer two', 'req-2'));
+    fireEvent.click(screen.getByRole('button', { name: '重新生成最后一轮' }));
+    await screen.findByText('answer two');
+    expect(screen.getByText('第 2 版 / 共 2 版')).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('消息', { exact: true }), { target: { value: 'failing follow up' } });
+    handlers.push(() => new Response(JSON.stringify({ error: { code: 'upstream_attempts_exhausted' } }), { status: 502, headers: { 'X-Request-ID': 'req-fail' } }));
+    fireEvent.click(screen.getByRole('button', { name: '发送' }));
+    await screen.findByText(/调用失败：/);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    const rounds = [...document.querySelectorAll('#call-output .round')];
+    expect(rounds[0].textContent).toContain('第 2 版 / 共 2 版（已固定）');
+    expect(rounds[0].textContent).toContain('answer two');
+    expect(screen.queryByRole('button', { name: '上一版' })).toBeNull();
+  });
+
+  it('重新生成 HTTP 失败保留原版本、选中项与草稿，不自动重试，可手动重试成功', async () => {
+    const handlers: Handler[] = [];
+    const fetchMock = stubFetch(handlers);
+    await readyPlayground();
+    await fillBasics();
+    await sendWithReply(handlers, 'answer one', 'req-1');
+    handlers.push(jsonReply('answer two', 'req-2'));
+    fireEvent.click(screen.getByRole('button', { name: '重新生成最后一轮' }));
+    await screen.findByText('answer two');
+    fireEvent.click(screen.getByRole('button', { name: '上一版' }));
+    fireEvent.change(screen.getByLabelText('消息', { exact: true }), { target: { value: 'draft kept' } });
+    fireEvent.change(screen.getByLabelText('系统提示词（可留空）'), { target: { value: 'edited kept' } });
+    handlers.push(() => new Response(JSON.stringify({ error: { code: 'upstream_attempts_exhausted' } }), { status: 502, headers: { 'X-Request-ID': 'req-regen-fail' } }));
+    fireEvent.click(screen.getByRole('button', { name: '重新生成最后一轮' }));
+    await screen.findByText(/重新生成失败：已尝试全部上游仍失败/);
+    expect(screen.getByText('Request ID：req-regen-fail')).toBeTruthy();
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(screen.getByText('第 1 版 / 共 2 版')).toBeTruthy();
+    const round = document.querySelector('#call-output .round') as HTMLElement;
+    expect(round.textContent).toContain('answer one');
+    expect(round.textContent).not.toContain('answer two');
+    expect(round.getAttribute('data-request-id')).toBe('req-1');
+    expect((screen.getByLabelText('消息', { exact: true }) as HTMLTextAreaElement).value).toBe('draft kept');
+    expect((screen.getByLabelText('系统提示词（可留空）') as HTMLTextAreaElement).value).toBe('edited kept');
+    await new Promise(resolve => setTimeout(resolve, 20));
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+
+    handlers.push(jsonReply('answer three', 'req-3'));
+    fireEvent.click(screen.getByRole('button', { name: '重新生成最后一轮' }));
+    await screen.findByText('answer three');
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+    expect(screen.getByText('第 3 版 / 共 3 版')).toBeTruthy();
+    expect(round.textContent).toContain('answer three');
+    expect(round.textContent).toContain('请求 req-3');
+    expect((screen.getByLabelText('消息', { exact: true }) as HTMLTextAreaElement).value).toBe('draft kept');
+  });
+
+  it('重新生成流中断与主动停止都不创建版本，不混入上下文或导出', async () => {
+    const handlers: Handler[] = [];
+    const fetchMock = stubFetch(handlers);
+    await readyPlayground();
+    const download = stubDownload();
+    await fillBasics();
+    await sendWithReply(handlers, 'answer one', 'req-1');
+    fireEvent.click(screen.getByLabelText('SSE流式', { exact: true }));
+    handlers.push(() => new Response(new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(encoder.encode(deltaFrame('bad partial') + sseFrame(JSON.stringify({ error: { code: 'upstream_protocol_error' } }))));
+        controller.close();
+      },
+    }), { status: 200, headers: { 'Content-Type': 'text/event-stream', 'X-Request-ID': 'req-bad' } }));
+    fireEvent.click(screen.getByRole('button', { name: '重新生成最后一轮' }));
+    await screen.findByText(/重新生成失败：上游响应不符合协议/);
+    expect(screen.getByText('Request ID：req-bad')).toBeTruthy();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(screen.queryByText('bad partial')).toBeNull();
+    expect(screen.getByText('第 1 版 / 共 1 版')).toBeTruthy();
+    expect(screen.getByText('answer one')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '导出 Markdown' }));
+    await waitFor(() => expect(download.blobs.length).toBe(1));
+    const exportedAfterFailure = await download.blobs[0].text();
+    expect(exportedAfterFailure).toBe('# Playground 对话\n\n## 第 1 轮\n\n**用户**\n\nturn one\n\n**模型**\n\nanswer one\n');
+    expect(exportedAfterFailure).not.toContain('bad partial');
+    expect(exportedAfterFailure).not.toContain('req-bad');
+
+    // A hanging stream stopped mid-way keeps the original version and drafts.
+    fireEvent.change(screen.getByLabelText('消息', { exact: true }), { target: { value: 'draft surviving stop' } });
+    const hanging = abortableSse([deltaFrame('hang partial'), deltaFrame(' never')], 'req-hang');
+    handlers.push(hanging.handler);
+    fireEvent.click(screen.getByRole('button', { name: '重新生成最后一轮' }));
+    await screen.findByText('正在重新生成…完整成功前不会替换当前版本。');
+    fireEvent.click(screen.getByRole('button', { name: '停止本地接收（费用可能待确认）' }));
+    await screen.findByText('已停止重新生成；原版本保留；费用可能待确认；不自动重试。');
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(screen.getByText('第 1 版 / 共 1 版')).toBeTruthy();
+    expect(screen.getByText('answer one')).toBeTruthy();
+    expect(screen.queryByText(/hang partial/)).toBeNull();
+    expect((screen.getByLabelText('消息', { exact: true }) as HTMLTextAreaElement).value).toBe('draft surviving stop');
+    await new Promise(resolve => setTimeout(resolve, 20));
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+
+    // Next follow-up still carries only the selected, completed version.
+    fireEvent.click(screen.getByLabelText('SSE流式', { exact: true }));
+    handlers.push(init => {
+      expect(jsonBody(init).messages).toEqual([
+        { role: 'user', content: 'turn one' },
+        { role: 'assistant', content: 'answer one' },
+        { role: 'user', content: 'after stop' },
+      ]);
+      return new Response(JSON.stringify({ choices: [{ message: { role: 'assistant', content: 'next answer' } }] }), { status: 200, headers: { 'X-Request-ID': 'req-next' } });
+    });
+    fireEvent.change(screen.getByLabelText('消息', { exact: true }), { target: { value: 'after stop' } });
+    fireEvent.click(screen.getByRole('button', { name: '发送' }));
+    await screen.findByText('next answer');
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+  });
+
+  it('选择已有 Key 重新生成前重读：Key 失效或模型未授权明确阻止，仍有效时携带 CSRF/Key ID 并在成功后追加版本', async () => {
+    const tenantModels = [
+      { alias: 'chat-a', enabled: true, kind: 'chat' },
+      { alias: 'chat-b', enabled: true, kind: 'chat' },
+    ];
+    const keyA = { id: 'key-a', name: 'Alpha', application: 'app', hint: 'mr_alpha', usable: true, chat_models: ['chat-a'] };
+    const handlers: Handler[] = [];
+    const fetchMock = stubFetch(handlers);
+    const stub = consoleStub({ tenant: 'tenant-1', keys: [keyA], tenantCatalog: tenantModels });
+    let nextKeys: any[] = [keyA];
+    (stub.value.collection as ReturnType<typeof vi.fn>).mockImplementation(async (path: string) => {
+      if (path.endsWith('/keys')) return nextKeys;
+      if (path === 'tenant-scope/catalog') return tenantModels;
+      return catalog;
+    });
+    await readyPlayground(stub);
+    fireEvent.click(screen.getByRole('radio', { name: '选择已有 Key' }));
+    await waitFor(() => expect(screen.getByLabelText('已有 Key').textContent).toContain('Alpha'));
+    fireEvent.change(screen.getByLabelText('已有 Key'), { target: { value: 'key-a' } });
+    await waitFor(() => expect(screen.getByLabelText('公共模型名').textContent).toContain('chat-a'));
+    fireEvent.change(screen.getByLabelText('公共模型名'), { target: { value: 'chat-a' } });
+    fireEvent.change(screen.getByLabelText('消息', { exact: true }), { target: { value: 'selected question' } });
+    handlers.push(() => new Response(JSON.stringify({ choices: [{ message: { role: 'assistant', content: 'selected first' } }] }), { status: 200, headers: { 'X-Request-ID': 'req-s1' } }));
+    fireEvent.click(screen.getByRole('button', { name: '发送' }));
+    await screen.findByText('selected first');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const firstKey = fetchMock.mock.calls[0][1].headers['Idempotency-Key'];
+
+    // Revoked key: refreshed list no longer has it.
+    nextKeys = [];
+    fireEvent.click(screen.getByRole('button', { name: '重新生成最后一轮' }));
+    await screen.findByText('所选 Key 已不可用，请重新选择');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect((screen.getByLabelText('公共模型名') as HTMLSelectElement).value).toBe('');
+
+    // Restore selection but the grant for chat-a was withdrawn.
+    nextKeys = [{ ...keyA, chat_models: ['chat-b'] }];
+    fireEvent.click(screen.getByRole('button', { name: '重新读取 Key 与模型' }));
+    await waitFor(() => expect(screen.getByLabelText('已有 Key').textContent).toContain('Alpha'));
+    fireEvent.change(screen.getByLabelText('已有 Key'), { target: { value: 'key-a' } });
+    await waitFor(() => expect(screen.getByLabelText('公共模型名').textContent).toContain('chat-b'));
+    // Force a stale model value through state? The select only offers chat-b,
+    // so configure a key that lists chat-a then withdraw it on the regenerate re-read.
+    nextKeys = [keyA];
+    fireEvent.click(screen.getByRole('button', { name: '重新读取 Key 与模型' }));
+    await waitFor(() => expect(screen.getByLabelText('公共模型名').textContent).toContain('chat-a'));
+    fireEvent.change(screen.getByLabelText('公共模型名'), { target: { value: 'chat-a' } });
+    nextKeys = [{ ...keyA, chat_models: ['chat-b'] }];
+    fireEvent.click(screen.getByRole('button', { name: '重新生成最后一轮' }));
+    await screen.findByText('所选 Key 没有该模型的授权，请重新选择');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    // Valid re-read: dispatch uses the selected-key endpoint and auth headers.
+    nextKeys = [keyA];
+    fireEvent.click(screen.getByRole('button', { name: '重新读取 Key 与模型' }));
+    await waitFor(() => expect(screen.getByLabelText('公共模型名').textContent).toContain('chat-a'));
+    fireEvent.change(screen.getByLabelText('公共模型名'), { target: { value: 'chat-a' } });
+    handlers.push(init => {
+      expect(jsonBody(init).messages).toEqual([{ role: 'user', content: 'selected question' }]);
+      return new Response(JSON.stringify({ choices: [{ message: { role: 'assistant', content: 'selected second' } }] }), { status: 200, headers: { 'X-Request-ID': 'req-s2' } });
+    });
+    fireEvent.click(screen.getByRole('button', { name: '重新生成最后一轮' }));
+    await screen.findByText('selected second');
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    const [url, init] = fetchMock.mock.calls[1];
+    expect(url).toBe('/admin/api/workspace/playground/chat/completions?tenant=tenant-1');
+    expect(init.headers.Authorization).toBeUndefined();
+    expect(init.headers['X-Console-Key-ID']).toBe('key-a');
+    expect(init.headers['X-CSRF-Token']).toBe('csrf-token');
+    expect(init.headers['Idempotency-Key']).toBeTruthy();
+    expect(init.headers['Idempotency-Key']).not.toBe(firstKey);
+    expect(screen.getByText('第 2 版 / 共 2 版')).toBeTruthy();
+  });
+
+  it('卸载后挂起的重新生成被中止且新挂载会话为空', async () => {
+    const handlers: Handler[] = [];
+    stubFetch(handlers);
+    const stub = consoleStub();
+    const view = render(
+      <ConsoleContext.Provider value={stub.value}>
+        <PlaygroundPage />
+      </ConsoleContext.Provider>,
+    );
+    await waitFor(() => expect(stub.value.collection).toHaveBeenCalled());
+    await fillBasics();
+    handlers.push(() => new Response(JSON.stringify({ choices: [{ message: { role: 'assistant', content: 'answer one' } }] }), { status: 200, headers: { 'X-Request-ID': 'req-1' } }));
+    fireEvent.click(screen.getByRole('button', { name: '发送' }));
+    await screen.findByText('answer one');
+    fireEvent.click(screen.getByLabelText('SSE流式', { exact: true }));
+    const hanging = abortableSse([deltaFrame('late partial'), deltaFrame(' late finish') + sseFrame('[DONE]')], 'req-late');
+    handlers.push(hanging.handler);
+    fireEvent.click(screen.getByRole('button', { name: '重新生成最后一轮' }));
+    await screen.findByText('正在重新生成…完整成功前不会替换当前版本。');
+    view.unmount();
+    hanging.open();
+    await new Promise(resolve => setTimeout(resolve, 20));
+    const fresh = consoleStub();
+    render(
+      <ConsoleContext.Provider value={fresh.value}>
+        <PlaygroundPage />
+      </ConsoleContext.Provider>,
+    );
+    await waitFor(() => expect(fresh.value.collection).toHaveBeenCalled());
+    expect(screen.getByText('尚未调用')).toBeTruthy();
+    expect(screen.queryByText(/late partial|late finish/)).toBeNull();
+    expect(screen.queryByRole('button', { name: '重新生成最后一轮' })).toBeNull();
+  });
+});

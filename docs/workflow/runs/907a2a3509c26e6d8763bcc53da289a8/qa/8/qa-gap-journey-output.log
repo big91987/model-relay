@@ -1,0 +1,7 @@
+# 独立 QA 补充定向旅程（临时文件 tests/browser/focus/qa_verify.mjs，原件见 qa_verify.mjs.txt；已从工作树移除）
+# 通过项目浏览器工具 scope=focus 在 1280 与 390 运行，exit 0
+FOCUS_BASE daab198f0fecd8c3d9cd1dbd41640a3b78b7b35a
+{"suite":"focused","file":"tests/browser/focus/playground.mjs","width":1280,"checks":276,"shots":4,"result":"passed"}
+{"suite":"focused","file":"tests/browser/focus/playground.mjs","width":390,"checks":276,"shots":4,"result":"passed"}
+{"suite":"focused","file":"tests/browser/focus/qa_verify.mjs","width":1280,"checks":68,"shots":1,"result":"passed"}
+{"suite":"focused","file":"tests/browser/focus/qa_verify.mjs","width":390,"checks":68,"shots":1,"result":"passed"}

@@ -14,3 +14,5 @@ nav button{position:relative}nav button[aria-current=page]::before{content:"";po
 .tenant-search{display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin-bottom:16px}.tenant-search input{flex:1 1 220px;min-width:0}.tenant-search-count{flex:0 0 auto;white-space:nowrap;color:var(--text-muted);font-size:13px}
 
 .call-message-meta{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px}
+.call-regenerate{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.call-regenerate-blocked{color:var(--danger-text)}.round-versions{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.round-version-label{color:var(--text-label)}.round-regenerate-status{display:block;color:var(--text-meta)}
+.round-regenerate-error{display:grid;gap:6px}

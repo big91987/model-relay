@@ -1,0 +1,244 @@
+import {readFile} from 'node:fs/promises';
+
+// 独立 QA 补充定向旅程：覆盖研发主旅程未亲验的多轮重新生成上下文、
+// 第二重追问后锁定、忙碌时版本切换/重复触发、导出与晚到结果隔离。
+export default async ({page, nav, width, capture, check, upstream, seedPlayground}) => {
+  const upstreamBase = new URL(upstream).origin;
+  const gatewayRequests = [];
+  page.on('request', request => {
+    const url = new URL(request.url());
+    const gateway = url.pathname === '/v1/chat/completions' || url.pathname === '/admin/api/workspace/playground/chat/completions';
+    if (gateway && request.method() === 'POST') gatewayRequests.push(request);
+  });
+  const facts = async () => {
+    const response = await page.request.get(upstreamBase + '/test/facts', {headers: {Authorization: 'Bearer controlled-focus-upstream'}});
+    check(response.status() === 200, '受控上游事实可读取');
+    return response.json();
+  };
+  const waitDispatches = async expected => {
+    const deadline = Date.now() + 6000;
+    for (;;) {
+      const value = (await facts()).dispatches;
+      if (value === expected) return value;
+      if (Date.now() > deadline) throw new Error('controlled upstream dispatches ' + value + ' want ' + expected);
+      await page.waitForTimeout(25);
+    }
+  };
+  const gatewayResponse = () => page.waitForResponse(response => {
+    const url = new URL(response.url());
+    return response.request().method() === 'POST' && (url.pathname === '/v1/chat/completions' || url.pathname === '/admin/api/workspace/playground/chat/completions');
+  });
+  const sendButton = () => page.getByRole('button', {name: '发送', exact: true});
+  const regenerateButton = () => page.getByRole('button', {name: '重新生成最后一轮', exact: true});
+  const seed = await seedPlayground();
+  await page.locator('#tenant').selectOption(seed.tenant);
+  await page.waitForFunction(id => new URLSearchParams(location.hash.split('?')[1] || '').get('tenant') === id, seed.tenant);
+  await nav('调用测试');
+  const systemInput = page.locator('#call-system');
+  const messageInput = page.locator('#call-message');
+  await systemInput.waitFor({state: 'visible'});
+  await page.getByLabel('应用API Key（不会保存）').fill(seed.key.key);
+  await page.locator('#call-model').selectOption(seed.model);
+
+  // ----- 第 1 轮：两版，选回第 1 版后追问 -----
+  const s1 = 'qa sys one ' + width;
+  const q1 = 'qa question one ' + width + ' [a=one]';
+  await systemInput.fill(s1);
+  await messageInput.fill(q1);
+  const p1 = gatewayResponse();
+  await sendButton().click();
+  const r1 = await p1;
+  const id1 = r1.headers()['x-request-id'];
+  check(r1.status() === 200, '第 1 轮首答成功');
+  await page.locator('#call-output .round').last().getByText('controlled one reply 1', {exact: true}).waitFor();
+
+  const p2 = gatewayResponse();
+  await regenerateButton().click();
+  const r2 = await p2;
+  const id2 = r2.headers()['x-request-id'];
+  check(r2.status() === 200 && id2 !== id1, '第 1 轮重新生成成功且请求标识不同');
+  await page.locator('#call-output .round').last().getByText('controlled one reply 2', {exact: true}).waitFor();
+  const roundOne = page.locator('#call-output .round').nth(0);
+  check(await roundOne.locator('.round-version-label').textContent() === '第 2 版 / 共 2 版', '第 1 轮初始新版自动选中');
+  await roundOne.getByRole('button', {name: '上一版', exact: true}).click();
+  check(await roundOne.locator('.round-version-label').textContent() === '第 1 版 / 共 2 版', '第 1 轮切回第 1 版');
+
+  // ----- 第 2 轮追问：只带第 1 轮所选版本一次，旧轮锁定 -----
+  const s2 = 'qa sys two ' + width;
+  const q2 = 'qa question two ' + width + ' [a=two]';
+  await systemInput.fill(s2);
+  await messageInput.fill(q2);
+  const f1p = gatewayResponse();
+  await sendButton().click();
+  const f1 = await f1p;
+  const f1Req = f1.request();
+  const f1Id = f1.headers()['x-request-id'];
+  const f1Body = f1Req.postDataJSON();
+  check(f1.status() === 200, '第 2 轮追问成功');
+  check(JSON.stringify(f1Body.messages) === JSON.stringify([
+    {role: 'system', content: s2},
+    {role: 'user', content: q1},
+    {role: 'assistant', content: 'controlled one reply 1'},
+    {role: 'user', content: q2},
+  ]), '第 2 轮追问只携带已锁定所选版本一次');
+  const roundTwo = page.locator('#call-output .round').nth(1);
+  await roundTwo.getByText('controlled two reply 1', {exact: true}).waitFor();
+  check(await roundOne.locator('.round-version-label').textContent() === '第 1 版 / 共 2 版（已固定）', '第 2 轮创建后第 1 轮固定');
+  check(await roundOne.getByRole('button', {name: '上一版', exact: true}).count() === 0 && await roundOne.getByRole('button', {name: '下一版', exact: true}).count() === 0, '锁定轮无切换控件');
+
+  // ----- 关键缺口：第 2 轮重新生成必须包含第 1 轮所选版本、原问题与第 2 轮自身系统快照 -----
+  const s3 = 'qa sys edited ' + width;
+  const draft = 'qa unsent draft ' + width;
+  await systemInput.fill(s3);
+  await messageInput.fill(draft);
+  const dispBeforeRegen2 = (await facts()).dispatches;
+  const gatewayBeforeRegen2 = gatewayRequests.length;
+  const regen2p = gatewayResponse();
+  await regenerateButton().click();
+  const r3 = await regen2p;
+  const r3Req = r3.request();
+  const r3Body = r3Req.postDataJSON();
+  const r3Id = r3.headers()['x-request-id'];
+  check(r3.status() === 200 && r3Id !== f1Id, '第 2 轮重新生成成功且请求标识为新的');
+  check(JSON.stringify(r3Body.messages) === JSON.stringify([
+    {role: 'system', content: s2},
+    {role: 'user', content: q1},
+    {role: 'assistant', content: 'controlled one reply 1'},
+    {role: 'user', content: q2},
+  ]), '第 2 轮重新生成请求 = 本轮原系统提示词 + 本轮原问题 + 之前各轮当前所选版本');
+  const r3Text = JSON.stringify(r3Body.messages);
+  check(!r3Text.includes('controlled one reply 2'), '第 2 轮重新生成不含第 1 轮未选备选');
+  check(!r3Text.includes('controlled two reply 1'), '第 2 轮重新生成不含待替换的原回答');
+  check(!r3Text.includes(s3) && !r3Text.includes(draft), '第 2 轮重新生成不含当前系统输入框与未发送草稿');
+  check(r3Req.headers()['idempotency-key'] !== f1Req.headers()['idempotency-key'] && r3Req.headers()['idempotency-key'] !== r1.request().headers()['idempotency-key'], '第 2 轮重新生成使用新幂等键');
+  await roundTwo.getByText('controlled two reply 2', {exact: true}).waitFor();
+  check(await roundTwo.locator('.round-version-label').textContent() === '第 2 版 / 共 2 版', '第 2 轮新版完整成功后自动选中');
+  check(await roundTwo.getAttribute('data-request-id') === r3Id && (await roundTwo.textContent()).includes('请求 ' + r3Id), '第 2 轮请求标识随新版更新');
+  await waitDispatches(dispBeforeRegen2 + 1);
+  const afterRegen2 = await facts();
+  check(JSON.stringify(afterRegen2.requests.at(-1).body.messages) === JSON.stringify(r3Body.messages), '受控上游实际收到第 2 轮重新生成的精确消息');
+  check(gatewayRequests.length === gatewayBeforeRegen2 + 1, '第 2 轮重新生成只发起一次网关请求');
+  check(await messageInput.inputValue() === draft && await systemInput.inputValue() === s3, '第 2 轮重新生成保留草稿与系统输入');
+  check(await roundOne.locator('.round-version-label').textContent() === '第 1 版 / 共 2 版（已固定）' && (await roundOne.locator('pre').nth(1).textContent()) === 'controlled one reply 1', '第 1 轮固定选择不受第 2 轮重新生成影响');
+
+  // 切换第 2 轮版本：只改本地，不派发
+  const dispBeforeSwitch = afterRegen2.dispatches;
+  const gatewayBeforeSwitch = gatewayRequests.length;
+  await roundTwo.getByRole('button', {name: '上一版', exact: true}).click();
+  check(await roundTwo.locator('.round-version-label').textContent() === '第 1 版 / 共 2 版', '第 2 轮可切到第 1 版');
+  check((await roundTwo.locator('pre').nth(1).textContent()) === 'controlled two reply 1', '第 2 轮切换后正文对应所选版本');
+  check(await roundTwo.getAttribute('data-request-id') === f1Id && (await roundTwo.textContent()).includes('请求 ' + f1Id), '第 2 轮切换后请求标识对应所选版本');
+  await page.waitForTimeout(120);
+  const afterSwitch = await facts();
+  check(gatewayRequests.length === gatewayBeforeSwitch && afterSwitch.dispatches === dispBeforeSwitch, '切换版本不发起推理或网关调用');
+
+  // ----- 第 3 轮追问：每轮只带各自所选版本一次，第 2 轮随之固定 -----
+  const q3 = 'qa question three ' + width + ' [a=three]';
+  await messageInput.fill(q3);
+  const f2p = gatewayResponse();
+  await sendButton().click();
+  const f2 = await f2p;
+  const f2Body = f2.request().postDataJSON();
+  check(f2.status() === 200, '第 3 轮追问成功');
+  check(JSON.stringify(f2Body.messages) === JSON.stringify([
+    {role: 'system', content: s3},
+    {role: 'user', content: q1},
+    {role: 'assistant', content: 'controlled one reply 1'},
+    {role: 'user', content: q2},
+    {role: 'assistant', content: 'controlled two reply 1'},
+    {role: 'user', content: q3},
+  ]), '第 3 轮追问按各轮所选版本各带一次');
+  await page.locator('#call-output .round').nth(2).getByText('controlled three reply 1', {exact: true}).waitFor();
+  check(await roundOne.locator('.round-version-label').textContent() === '第 1 版 / 共 2 版（已固定）', '第 1 轮仍固定');
+  check(await roundTwo.locator('.round-version-label').textContent() === '第 1 版 / 共 2 版（已固定）', '第 2 轮在追问后固定于所选第 1 版');
+  check(await roundTwo.getByRole('button', {name: '上一版', exact: true}).count() === 0 && await roundTwo.getByRole('button', {name: '下一版', exact: true}).count() === 0, '第 2 轮固定后无切换控件');
+  check((await roundTwo.locator('pre').nth(1).textContent()) === 'controlled two reply 1', '第 2 轮固定后仍显示所选版本');
+
+  // ----- 配置不适用时阻止重新生成 -----
+  const gatewayBeforeBlock = gatewayRequests.length;
+  await page.locator('#call-temperature').fill('9');
+  const blockedRegen = page.getByRole('button', {name: '重新生成最后一轮', exact: true});
+  check(await blockedRegen.isDisabled(), '非法温度时重新生成禁用');
+  check((await page.locator('.call-regenerate-blocked').textContent()).includes('温度必须是 0–2 之间的数值'), '非法温度显示阻止原因');
+  await blockedRegen.click({force: true}).catch(() => {});
+  await page.waitForTimeout(120);
+  check(gatewayRequests.length === gatewayBeforeBlock, '阻止状态不发送网关请求');
+  await page.locator('#call-temperature').fill('');
+
+  // ----- 多轮导出只含各轮所选版本 -----
+  const [download] = await Promise.all([
+    page.waitForEvent('download', {timeout: 15000}),
+    page.getByRole('button', {name: '导出 Markdown', exact: true}).click(),
+  ]);
+  const exported = await readFile(await download.path(), 'utf8');
+  check(exported.includes(q1) && exported.includes(q2) && exported.includes(q3), '多轮导出包含全部用户消息');
+  check(exported.includes('controlled one reply 1') && exported.includes('controlled two reply 1') && exported.includes('controlled three reply 1'), '多轮导出包含各轮所选回答');
+  check(!exported.includes('controlled one reply 2') && !exported.includes('controlled two reply 2'), '多轮导出不包含未选中的备选版本');
+  for (const forbidden of [seed.key.key, s1, s2, s3, id1, id2, f1Id, r3Id, '请求 ', '耗时', 'tokens', '重新生成', '错误码']) {
+    check(!exported.includes(forbidden), '多轮导出不包含敏感或元数据：' + forbidden);
+  }
+  await capture();
+
+  // ----- 重新生成进行中：版本切换禁用、重复触发只发一次 -----
+  await page.getByRole('button', {name: '清空对话', exact: true}).click();
+  await page.waitForFunction(() => document.getElementById('call-output')?.textContent === '尚未调用');
+  const q5 = 'qa busy question ' + width + ' [a=five] [focus delay]';
+  await systemInput.fill('qa busy system ' + width);
+  await messageInput.fill(q5);
+  const bus1 = gatewayResponse();
+  await sendButton().click();
+  await bus1;
+  await page.locator('#call-output .round').last().getByText('controlled five reply 1', {exact: true}).waitFor();
+  const bus2 = gatewayResponse();
+  await regenerateButton().click();
+  await bus2;
+  const busyRound = page.locator('#call-output .round').last();
+  await busyRound.getByText('controlled five reply 2', {exact: true}).waitFor();
+  check(await busyRound.locator('.round-version-label').textContent() === '第 2 版 / 共 2 版', '忙碌场景准备：两版');
+  const gatewayBeforeBusy = gatewayRequests.length;
+  const dispatchBeforeBusy = (await facts()).dispatches;
+  const bus3 = gatewayResponse();
+  await regenerateButton().click();
+  await busyRound.getByText('正在重新生成…完整成功前不会替换当前版本。').waitFor();
+  check(await busyRound.getByRole('button', {name: '上一版', exact: true}).isDisabled() && await busyRound.getByRole('button', {name: '下一版', exact: true}).isDisabled(), '重新生成进行中切换版本禁用');
+  check(await busyRound.locator('.round-version-label').textContent() === '第 2 版 / 共 2 版', '重新生成进行中保留所选版本标签');
+  await page.evaluate(() => {
+    for (const button of document.querySelectorAll('#call-output button')) button.click();
+    const busy = [...document.querySelectorAll('#call-form button')].find(button => button.textContent === '正在重新生成…');
+    if (busy) { busy.click(); busy.click(); }
+  });
+  const bus3Resp = await bus3;
+  check(bus3Resp.status() === 200, '延迟重新生成成功');
+  await busyRound.getByText('controlled five reply 3', {exact: true}).waitFor();
+  await page.waitForTimeout(150);
+  check(gatewayRequests.length === gatewayBeforeBusy + 1 && (await facts()).dispatches === dispatchBeforeBusy + 1, '进行中重复点击与切换尝试不产生额外请求');
+  check(await busyRound.locator('.round-version-label').textContent() === '第 3 版 / 共 3 版', '延迟新版完整成功后自动选中');
+
+  // ----- 晚到结果：延迟重新生成期间切换租户，延迟响应到达后新会话仍为空 -----
+  await page.getByRole('button', {name: '清空对话', exact: true}).click();
+  await page.waitForFunction(() => document.getElementById('call-output')?.textContent === '尚未调用');
+  const q4 = 'qa late question ' + width + ' [a=late] [focus delay]';
+  await systemInput.fill('');
+  await messageInput.fill(q4);
+  const lateInit = gatewayResponse();
+  await sendButton().click();
+  await lateInit;
+  await page.locator('#call-output .round').last().getByText('controlled late reply 1', {exact: true}).waitFor();
+  const dispatchBeforeLateRegen = (await facts()).dispatches;
+  await regenerateButton().click();
+  await page.locator('#call-output .round').last().getByText('正在重新生成…完整成功前不会替换当前版本。').waitFor();
+  await waitDispatches(dispatchBeforeLateRegen + 1);
+  await page.evaluate(id => {
+    const select = document.getElementById('tenant');
+    const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set;
+    setter.call(select, id);
+    select.dispatchEvent(new Event('change', {bubbles: true}));
+  }, seed.otherTenant);
+  await page.waitForFunction(id => new URLSearchParams(location.hash.split('?')[1] || '').get('tenant') === id, seed.otherTenant);
+  await page.locator('#call-output').filter({hasText: '尚未调用'}).waitFor();
+  await page.waitForTimeout(900);
+  const lateText = await page.locator('#call-output').textContent();
+  check(lateText === '尚未调用', '切换租户后晚到结果不进入新会话');
+  check(await regenerateButton().count() === 0, '切换租户后新会话没有版本或重新生成入口');
+  check((await facts()).dispatches === dispatchBeforeLateRegen + 1, '切换租户后挂起请求不继续派发或重试');
+};
