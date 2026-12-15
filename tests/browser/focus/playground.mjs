@@ -152,4 +152,79 @@ export default async ({page, nav, width, capture, check}) => {
   check(downloads.length === 0, '空会话导出不创建下载');
   check(requests.length === 0, '导出提示未触发模型调用或写入');
   check(await page.locator('#call-export').isVisible(), '导出 Markdown 按钮仍可见');
+
+  // AC-1 / AC-2 / AC-3：清空消息只作用于当前草稿，空草稿禁用，清空后焦点回到输入框。
+  await message.fill('');
+  await expectCounts(3, 0);
+  const clearMessage = page.getByRole('button', {name: '清空消息', exact: true});
+  await clearMessage.waitFor({state: 'visible'});
+  check(await clearMessage.isDisabled(), '空草稿时清空消息禁用');
+  check(await clearMessage.getAttribute('aria-controls') === 'call-message', '清空消息关联消息输入框');
+
+  await replaceByTyping(message, '中😀A\n ');
+  await expectCounts(3, 5);
+  check(await clearMessage.isEnabled(), '非空草稿时清空消息可用');
+
+  // 入口在桌面与窄屏均可见、位于视口内且不遮挡计数与原有操作。
+  const rectOf = async locator => await locator.evaluate(el => {
+    const rect = el.getBoundingClientRect();
+    return {x: rect.x, y: rect.y, width: rect.width, height: rect.height, right: rect.right, bottom: rect.bottom};
+  });
+  const overlaps = (a, b) => a.x < b.right && a.right > b.x && a.y < b.bottom && a.bottom > b.y;
+  const clearBox = await rectOf(clearMessage);
+  check(clearBox.width > 0 && clearBox.height > 0, '清空消息占据可见区域');
+  check(clearBox.x >= -1 && clearBox.right <= width + 1, `清空消息在 ${width}px 视口内`);
+  check(await clearMessage.evaluate(el => {
+    const rect = el.getBoundingClientRect();
+    const hit = document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2);
+    return hit === el || Boolean(hit && el.contains(hit));
+  }), '清空消息未被其他元素遮挡');
+  const clearBoxes = {
+    count: await rectOf(page.locator('#call-message-count')),
+    message: await rectOf(message),
+    temperatureLabel: await rectOf(page.locator('label[for="call-temperature"]')),
+    send: await rectOf(page.getByRole('button', {name: '发送', exact: true})),
+    clearRounds: await rectOf(page.getByRole('button', {name: '清空对话', exact: true})),
+    exportButton: await rectOf(page.locator('#call-export')),
+  };
+  for (const [name, box] of Object.entries(clearBoxes)) {
+    check(!overlaps(clearBox, box), `清空消息不遮挡${name}`);
+  }
+  check(await page.getByRole('button', {name: '发送', exact: true}).isVisible(), '发送按钮仍可见');
+  check(await page.getByRole('button', {name: '清空对话', exact: true}).isVisible(), '清空对话按钮仍可见');
+  check(await page.locator('#call-export').isVisible(), '导出 Markdown 按钮仍可见');
+
+  // 鼠标清空整段草稿（含换行、空白与 emoji），计数归零、焦点回消息框。
+  await clearMessage.click();
+  check(await message.inputValue() === '', '鼠标清空后消息为空');
+  await expectCounts(3, 0);
+  check(await page.evaluate(() => document.activeElement?.id) === 'call-message', '鼠标清空后焦点回到消息框');
+  check(await clearMessage.isDisabled(), '清空后按钮回到禁用');
+  await page.keyboard.insertText('继续');
+  check(await message.inputValue() === '继续', '清空后可直接继续输入');
+  await expectCounts(3, 2);
+  check(await clearMessage.isEnabled(), '重新输入后清空消息恢复可用');
+
+  // 键盘 Enter 与 Space 均可清空，并恢复焦点。
+  await replaceByTyping(message, '键盘😀\n');
+  await clearMessage.focus();
+  await page.keyboard.press('Enter');
+  check(await message.inputValue() === '', 'Enter 清空后消息为空');
+  await expectCounts(3, 0);
+  check(await page.evaluate(() => document.activeElement?.id) === 'call-message', 'Enter 清空后焦点回到消息框');
+  check(await clearMessage.isDisabled(), 'Enter 清空后按钮禁用');
+
+  await replaceByTyping(message, '空格😀');
+  await clearMessage.focus();
+  await page.keyboard.press('Space');
+  check(await message.inputValue() === '', 'Space 清空后消息为空');
+  await expectCounts(3, 0);
+  check(await page.evaluate(() => document.activeElement?.id) === 'call-message', 'Space 清空后焦点回到消息框');
+  check(await clearMessage.isDisabled(), 'Space 清空后按钮禁用');
+
+  // 清空不触碰系统提示词、发送可用性与既有写入边界。
+  check(await system.inputValue() === '系统😀', '清空消息不改系统提示词');
+  check(await page.getByRole('button', {name: '发送', exact: true}).isEnabled(), '清空消息后发送按钮仍可用');
+  await page.waitForTimeout(100);
+  check(requests.length === 0, `清空消息未触发模型调用或写入：${requests.join(', ') || '无请求'}`);
 };

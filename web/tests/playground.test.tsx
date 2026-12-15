@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PlaygroundPage } from '../src/features/playground';
 import { ApiClient } from '../src/shared/api';
@@ -930,6 +931,128 @@ describe('Playground 输入字符数', () => {
     expect(download.createObjectURL).not.toHaveBeenCalled();
     expect(download.anchorClick).not.toHaveBeenCalled();
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('Playground 清空消息', () => {
+  const messageCount = () => document.getElementById('call-message-count')?.textContent ?? null;
+
+  it('清空混合草稿、计数归零并恢复焦点，空草稿禁用、重新输入恢复', async () => {
+    const fetchMock = stubFetch([]);
+    await readyPlayground();
+    const messageInput = screen.getByLabelText('消息', { exact: true }) as HTMLTextAreaElement;
+    const clearButton = screen.getByRole('button', { name: '清空消息' }) as HTMLButtonElement;
+    expect(clearButton.type).toBe('button');
+    expect(clearButton.getAttribute('aria-controls')).toBe('call-message');
+    expect(clearButton.disabled).toBe(true);
+    expect(messageCount()).toBe('消息字符数：0');
+
+    // 换行、空白和代理对 emoji 都随整段草稿清空，计数回到 0。
+    fireEvent.change(messageInput, { target: { value: '中😀A\n ' } });
+    expect(messageCount()).toBe('消息字符数：5');
+    expect(clearButton.disabled).toBe(false);
+    clearButton.focus();
+    fireEvent.click(clearButton);
+    expect(messageInput.value).toBe('');
+    expect(messageCount()).toBe('消息字符数：0');
+    expect(document.activeElement).toBe(messageInput);
+    expect(clearButton.disabled).toBe(true);
+    // 焦点在消息框内可直接继续编辑。
+    fireEvent.change(messageInput, { target: { value: '继续' } });
+    expect(messageCount()).toBe('消息字符数：2');
+    expect(clearButton.disabled).toBe(false);
+
+    // 纯空白草稿仍视为非空，可清空。
+    fireEvent.change(messageInput, { target: { value: '\n ' } });
+    expect(clearButton.disabled).toBe(false);
+    fireEvent.click(clearButton);
+    expect(messageInput.value).toBe('');
+    expect(document.activeElement).toBe(messageInput);
+    expect(clearButton.disabled).toBe(true);
+
+    // 键盘激活（Enter 与 Space）走同一清空路径。
+    const user = userEvent.setup();
+    fireEvent.change(messageInput, { target: { value: '键盘 😀' } });
+    clearButton.focus();
+    await user.keyboard('{Enter}');
+    expect(messageInput.value).toBe('');
+    expect(messageCount()).toBe('消息字符数：0');
+    expect(document.activeElement).toBe(messageInput);
+    expect(clearButton.disabled).toBe(true);
+    fireEvent.change(messageInput, { target: { value: '空格' } });
+    clearButton.focus();
+    await user.keyboard(' ');
+    expect(messageInput.value).toBe('');
+    expect(document.activeElement).toBe(messageInput);
+    expect(clearButton.disabled).toBe(true);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('只清空当前草稿，保留系统提示词、参数与已完成轮次，不提交也不发请求', async () => {
+    const handlers: Handler[] = [];
+    const fetchMock = stubFetch(handlers);
+    const stub = await readyPlayground();
+    const download = stubDownload();
+    await fillBasics();
+    const systemInput = screen.getByLabelText('系统提示词（可留空）') as HTMLTextAreaElement;
+    const modelSelect = screen.getByLabelText('公共模型名') as HTMLSelectElement;
+    const temperatureInput = screen.getByLabelText('温度（0–2，可留空）') as HTMLInputElement;
+    const maxTokensInput = screen.getByLabelText('最大输出长度（正整数，可留空）') as HTMLInputElement;
+    const streamInput = screen.getByLabelText('SSE流式', { exact: true }) as HTMLInputElement;
+    const messageInput = screen.getByLabelText('消息', { exact: true }) as HTMLTextAreaElement;
+    const clearButton = screen.getByRole('button', { name: '清空消息' }) as HTMLButtonElement;
+    fireEvent.change(systemInput, { target: { value: '保留系统提示词' } });
+    fireEvent.change(temperatureInput, { target: { value: '0.7' } });
+    fireEvent.change(maxTokensInput, { target: { value: '128' } });
+    await sendNonStreaming(handlers, '第一轮问题', '第一轮答复', 'req-1');
+    fireEvent.click(streamInput);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    fireEvent.change(messageInput, { target: { value: '待发草稿 😀\n' } });
+    expect(messageCount()).toBe('消息字符数：7');
+    const form = document.getElementById('call-form') as HTMLFormElement;
+    const submitSpy = vi.fn();
+    form.addEventListener('submit', submitSpy);
+    clearButton.focus();
+    fireEvent.click(clearButton);
+    form.removeEventListener('submit', submitSpy);
+
+    expect(messageInput.value).toBe('');
+    expect(messageCount()).toBe('消息字符数：0');
+    expect(document.activeElement).toBe(messageInput);
+    expect(submitSpy).not.toHaveBeenCalled();
+    expect(systemInput.value).toBe('保留系统提示词');
+    expect(modelSelect.value).toBe('chat-a');
+    expect(temperatureInput.value).toBe('0.7');
+    expect(maxTokensInput.value).toBe('128');
+    expect(streamInput.checked).toBe(true);
+    expect(screen.getByText('第一轮问题')).toBeTruthy();
+    expect(screen.getByText('第一轮答复')).toBeTruthy();
+    expect(document.querySelectorAll('#call-output .round').length).toBe(1);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(stub.value.notice).not.toHaveBeenCalled();
+
+    // 导出仍使用已完成轮次，且清空消息不发请求。
+    fireEvent.click(screen.getByRole('button', { name: '导出 Markdown' }));
+    await waitFor(() => expect(download.blobs.length).toBe(1));
+    const exported = await download.blobs[0].text();
+    expect(exported).toContain('**用户**\n\n第一轮问题');
+    expect(exported).toContain('**模型**\n\n第一轮答复');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    // 清空后的空草稿仍触发既有必填校验，不调用模型。
+    fireEvent.submit(form);
+    expect(screen.getByText('请输入消息')).toBeTruthy();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(document.querySelectorAll('#call-output .round').length).toBe(1);
+
+    // 清空对话仍只重置轮次，保留输入区与参数。
+    fireEvent.click(screen.getByRole('button', { name: '清空对话' }));
+    await waitFor(() => expect(screen.getByText('尚未调用')).toBeTruthy());
+    expect(systemInput.value).toBe('保留系统提示词');
+    expect(modelSelect.value).toBe('chat-a');
+    expect(temperatureInput.value).toBe('0.7');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 });
 

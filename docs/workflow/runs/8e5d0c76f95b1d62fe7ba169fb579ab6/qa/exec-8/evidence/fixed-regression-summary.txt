@@ -1,0 +1,14 @@
+固定回归回执（节点 tests，执行 6）：test-results/verification/20261215T001744Z-1364282607
+- mode=executed, test_scope=incremental, base_commit=6f790a4ec19281ea6684947107fbbebb39f67ac9
+- gate_exit=0, exit_code=0, failed_commands=0, source_unchanged=true, candidate_unchanged=true
+- source_before/source_after: files=368, working_tree_sha256=1d3c351b31978094da0feb5a1571608baf0b53743b9d3fe28c5c5ce914170af5
+- selected groups:
+  - core: make format-check exit=0; make vet exit=0; make build exit=0
+  - node-lint: make lint exit=0
+  - node-react-components: make console-test exit=0 (36 files / 252 tests passed)
+  - browser-focus-matched: go run ./tests/browser -focus tests/browser/focus/playground.mjs exit=0
+    - width=1280 checks=100 shots=2 result=passed
+    - width=390 checks=100 shots=2 result=passed
+- REAL_* private provider groups: not_run reason=private_config_absent（本期明确无需真实供应商）
+- dependency receipt: playwright=1.59.1; react=19.3.1; chromium=Google Chrome for Testing 147.0.7727.15
+- 独立复算 make dev-evidence 与 source_after 完全一致（见 source-evidence.json）
