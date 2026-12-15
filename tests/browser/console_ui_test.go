@@ -225,4 +225,28 @@ func TestConsoleUsageSeededFixture(test *testing.T) {
 	if applied["from"] != "2026-09-01T00:00:00Z" || applied["to"] != "2026-09-01T23:59:59Z" {
 		test.Fatalf("seeded window echo: %v", applied)
 	}
+	// A second seed into the same installation must stay an isolated tenant:
+	// aliases and identities cannot collide, and neither scope changes.
+	status, second := seed(seedToken)
+	if status != 200 {
+		test.Fatalf("second usage seed status %d", status)
+	}
+	secondTenant, _ := second["tenant"].(string)
+	if secondTenant == "" || secondTenant == tenant {
+		test.Fatalf("second usage seed tenant: %q", secondTenant)
+	}
+	secondUsage := session.call("GET", "/admin/api/usage?tenant="+secondTenant, nil, 200)
+	secondTotals, _ := secondUsage["totals"].(map[string]any)
+	if secondTotals["requests"] != float64(27) || secondTotals["fee_micro_usd"] != "9007199254762203" {
+		test.Fatalf("second seeded totals: %v", secondTotals)
+	}
+	secondItems, _ := secondUsage["items"].([]any)
+	if len(secondItems) != 26 {
+		test.Fatalf("second seeded stable identity groups: got %d", len(secondItems))
+	}
+	firstAgain := session.call("GET", "/admin/api/usage?tenant="+tenant, nil, 200)
+	firstTotals, _ := firstAgain["totals"].(map[string]any)
+	if firstTotals["requests"] != float64(27) || firstTotals["fee_micro_usd"] != "9007199254762203" {
+		test.Fatalf("first seeded totals after second seed: %v", firstTotals)
+	}
 }

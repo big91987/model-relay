@@ -55,7 +55,7 @@ function group(alias: string, requests = 1) {
 type Call = { url: string };
 
 let calls: Call[] = [];
-let usageByTenant: Record<string, () => Response> = {};
+let usageByTenant: Record<string, (url: URL) => Response> = {};
 
 function json(value: unknown, status = 200): Response {
   return new Response(JSON.stringify(value), { status, headers: { 'Content-Type': 'application/json' } });
@@ -71,7 +71,7 @@ function handle(url: URL): Response {
   if (path === '/admin/api/usage') {
     const tenant = url.searchParams.get('tenant') ?? '';
     const respond = usageByTenant[tenant];
-    if (respond) return respond();
+    if (respond) return respond(url);
     return json({ items: [], totals: totals(), applied_time: { from: '', to: '' }, currency: 'USD', unknown_is_not_zero: true });
   }
   return json({ error: { code: 'not_found' } }, 404);
@@ -196,17 +196,35 @@ describe('usage scope totals', () => {
     await screen.findByText(/读取失败：时间筛选无效/);
     expect((screen.getByLabelText('起始UTC时间') as HTMLInputElement).value).toBe('not-a-time');
     expect(calls.some(call => call.url.includes('from=not-a-time'))).toBe(true);
-    // The shared filter form stays usage-only: records' clear action is not
-    // rendered here even when a condition is applied or the read fails.
-    expect(screen.queryByRole('button', { name: '清除筛选' })).toBeNull();
+    // Applied conditions (including an invalid-time error) expose the usage
+    // clear action outside the error area.
+    const clear = await screen.findByRole('button', { name: '清除筛选' });
+    expect(clear.closest('.error')).toBeNull();
 
-    usageByTenant['tenant-alpha'] = () =>
-      json({ items: [group('alias-alpha')], totals: totals({ requests: 1, fee_micro_usd: '3', confirmed_requests: 1 }), applied_time: { from: '2026-09-01T00:00:00Z', to: '' }, currency: 'USD', unknown_is_not_zero: true });
+    usageByTenant['tenant-alpha'] = url =>
+      json({
+        items: [group('alias-alpha')],
+        totals: totals({ requests: 1, fee_micro_usd: '3', confirmed_requests: 1 }),
+        applied_time: { from: url.searchParams.get('from') ?? '', to: url.searchParams.get('to') ?? '' },
+        currency: 'USD',
+        unknown_is_not_zero: true,
+      });
     fireEvent.change(screen.getByLabelText('起始UTC时间'), { target: { value: '2026-09-01T00:00:00Z' } });
     fireEvent.click(screen.getByRole('button', { name: '筛选' }));
     await screen.findByText('共 1 条请求');
     expect(screen.getByText('时间口径：UTC，起止均包含 · 起始 2026-09-01T00:00:00Z · 截止 未设置')).toBeTruthy();
+    expect(screen.getByRole('button', { name: '清除筛选' })).toBeInTheDocument();
+
+    // Clearing drops the applied time condition and returns to unfiltered.
+    fireEvent.click(screen.getByRole('button', { name: '清除筛选' }));
+    await waitFor(() => {
+      const latest = calls.filter(call => call.url.startsWith('/admin/api/usage?')).pop();
+      expect(latest).toBeTruthy();
+      expect(new URL('http://localhost' + latest!.url).searchParams.get('from')).toBeNull();
+    });
+    await screen.findByText('时间口径：UTC，起止均包含 · 起始 未设置 · 截止 未设置');
     expect(screen.queryByRole('button', { name: '清除筛选' })).toBeNull();
+    expect((screen.getByLabelText('起始UTC时间') as HTMLInputElement).value).toBe('');
   });
 
   it('renders stable model identity rows, history and the unknown group', async () => {

@@ -136,8 +136,15 @@ function UsageSummary({ report, tenantName }: { report: any; tenantName: string 
   );
 }
 
+// "Applied" follows the query state, not the form's unsubmitted draft: any
+// condition that survives trim() is actually in use by the totals and export.
+function appliedFilters(filters: Record<string, string>) {
+  return Object.entries(filters).filter(([, value]) => (value ?? '').trim() !== '');
+}
+
 export function UsagePage() {
   const c = useConsole();
+  const hasFilters = appliedFilters(c.filters).length > 0;
   const query = new URLSearchParams(c.filters).toString();
   usePageAction('导出当前筛选', () => exportData(c, `usage/export?${query}`));
   const state = usePageData(async () => ({ values: await c.api.request(c.scoped(`usage?${query}`)) }));
@@ -147,7 +154,11 @@ export function UsagePage() {
       {/* The filter form stays outside AsyncBody: a failed read (for example an
           invalid time filter) replaces only the result area, so the operator
           can correct the value and resubmit instead of losing the filter. */}
-      <FilterForm />
+      <FilterForm>
+        {hasFilters ? (
+          <button type="button" onClick={() => c.setFilters({})}>清除筛选</button>
+        ) : null}
+      </FilterForm>
       <AsyncBody state={state}>
         {({ values }) => (
           <>

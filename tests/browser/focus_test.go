@@ -5,6 +5,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -23,12 +24,32 @@ func TestFocusedJourneyRejectsMissingAndEscapingInputs(t *testing.T) {
 	}
 }
 
+// isolateGitEnvironment keeps the temporary fixture repository independent of
+// any GIT_* variable injected by an isolated verifier, worktree wrapper, or
+// caller environment. Without this, git init/commit and focus-plan.mjs would
+// operate on the real checkout instead of the test's temporary directory.
+// Every inherited GIT_* variable is restored when the test finishes.
+func isolateGitEnvironment(t *testing.T) {
+	t.Helper()
+	for _, entry := range os.Environ() {
+		name, value, ok := strings.Cut(entry, "=")
+		if !ok || !strings.HasPrefix(strings.ToUpper(name), "GIT_") {
+			continue
+		}
+		t.Setenv(name, value)
+		if err := os.Unsetenv(name); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 func focusFixture(t *testing.T) (func(...string), func(string, string)) {
 	t.Helper()
 	selection, err := os.ReadFile("focus-plan.mjs")
 	if err != nil {
 		t.Fatal(err)
 	}
+	isolateGitEnvironment(t)
 	t.Chdir(t.TempDir())
 	git := func(args ...string) {
 		t.Helper()
