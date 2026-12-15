@@ -44,7 +44,7 @@ func TestCandidateCopyAndEnvironment(test *testing.T) {
 	if exists(filepath.Join(target, "node_modules")) || exists(filepath.Join(target, ".cache/npm")) {
 		test.Fatal("not clean")
 	}
-	for _, bad := range []string{"../escape", "/absolute", "sub/../escape"} {
+	for _, bad := range []string{"../escape", "/absolute", "sub/../escape", ".git/config"} {
 		if copyFiles(source, target, [][]byte{[]byte(bad)}) == nil {
 			test.Fatalf("accepted %s", bad)
 		}
@@ -55,13 +55,13 @@ func TestCandidateCopyAndEnvironment(test *testing.T) {
 	if copyFiles(source, target, [][]byte{[]byte("link")}) == nil {
 		test.Fatal("accepted symlink")
 	}
-	environment := strings.Join(candidateEnv([]string{"PATH=/tools", "NODE_PATH=external", "NODE_OPTIONS=inject", "npm_config_cache=external", "NPM_CONFIG_USERCONFIG=external", "GIT_WORK_TREE=old", "MAKEFLAGS=-n", "GOCACHE=old"}, target, "/history"), "\n")
-	for _, forbidden := range []string{"external", "inject", "=old", "MAKEFLAGS="} {
+	environment := strings.Join(candidateEnv([]string{"PATH=/tools", "NODE_PATH=external", "NODE_OPTIONS=inject", "npm_config_cache=external", "NPM_CONFIG_USERCONFIG=external", "GIT_DIR=source", "GIT_WORK_TREE=old", "MAKEFLAGS=-n", "GOCACHE=old"}, target), "\n")
+	for _, forbidden := range []string{"external", "inject", "=old", "MAKEFLAGS=", "GIT_DIR=", "GIT_WORK_TREE="} {
 		if strings.Contains(environment, forbidden) {
 			test.Fatal(environment)
 		}
 	}
-	for _, required := range []string{"PATH=/tools", "GIT_DIR=/history", "GIT_WORK_TREE=" + target, "GOCACHE=" + filepath.Join(target, ".cache/go-build"), "NPM_CONFIG_USERCONFIG=" + filepath.Join(target, ".cache/verification-config/user.npmrc"), "NPM_CONFIG_GLOBALCONFIG=" + filepath.Join(target, ".cache/verification-config/global.npmrc")} {
+	for _, required := range []string{"PATH=/tools", "GOCACHE=" + filepath.Join(target, ".cache/go-build"), "NPM_CONFIG_USERCONFIG=" + filepath.Join(target, ".cache/verification-config/user.npmrc"), "NPM_CONFIG_GLOBALCONFIG=" + filepath.Join(target, ".cache/verification-config/global.npmrc")} {
 		if !strings.Contains(environment, required) {
 			test.Fatal(environment)
 		}
@@ -209,7 +209,7 @@ func TestRealNPMIsolatedConfig(test *testing.T) {
 	if err := prepareNPMConfig(directory); err != nil {
 		test.Fatal(err)
 	}
-	environment := candidateEnv(os.Environ(), directory, "/unused-history")
+	environment := candidateEnv(os.Environ(), directory)
 	for _, name := range []string{"user", "global"} {
 		path := filepath.Join(directory, ".cache", "verification-config", name+".npmrc")
 		data, err := os.ReadFile(path)
@@ -269,7 +269,7 @@ func TestDependencyProbeChromiumFailureOutput(test *testing.T) {
 	var captured bytes.Buffer
 	log := newLog(&captured, root, "", os.Getenv("HOME"))
 	command := exec.Command("node", "-e", dependencyProbe)
-	command.Dir, command.Env = root, candidateEnv(os.Environ(), root, "/unused-history")
+	command.Dir, command.Env = root, candidateEnv(os.Environ(), root)
 	var state receipt
 	stdout, err := captureCommand(context.Background(), "dependency-probe", command, log, &state)
 	if err == nil || !bytes.Contains(stdout, []byte("chromium-stdout-diagnostic")) {
@@ -566,7 +566,7 @@ func TestFixedRunnerReceipts(test *testing.T) {
 			}
 			files := map[string]string{
 				"input.txt":  "fixture-source",
-				"tools/git":  "#!/bin/sh\ncase \"$1\" in ls-files) printf 'input.txt\\0';; rev-parse) printf '/fixture/history\\n';; *) exit 19;; esac\n",
+				"tools/git":  "#!/bin/sh\ncase \"$1\" in ls-files) printf 'input.txt\\0';; clone|remote|read-tree) exit 0;; *) exit 19;; esac\n",
 				"tools/go":   "#!/bin/sh\ncase \"$1\" in version) echo go-fixture;; run) printf 'evidence-stderr-success\\n' >&2; echo '{\"head\":\"fixture\",\"working_tree_sha256\":\"fixture\"}';; *) exit 19;; esac\n",
 				"tools/npm":  "#!/bin/sh\necho npm-fixture\n",
 				"tools/node": "#!/bin/sh\nif [ \"$1\" = --version ]; then echo node-fixture; else test -d node_modules && echo locked-local-fixture; fi\n",

@@ -456,10 +456,17 @@
       "note": "relay test changes run the relay package tests"
     },
     {
+      "id": "browser-harness-go-tests",
+      "match": ["tests/browser/**/*_test.go"],
+      "groups": ["go-tests-browser"],
+      "note": "Go 测试文件不编入浏览器驱动。只改用例时运行整个驱动包的竞态测试。"
+    },
+    {
       "id": "browser-harness-go",
       "match": [
         "tests/browser/**/*.go"
       ],
+      "exclude": ["tests/browser/**/*_test.go"],
       "groups": [
         "go-tests-browser",
         "browser-console-quick"
