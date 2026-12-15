@@ -20,6 +20,7 @@ Commands:
   serve                Run the local gateway service
   backup               Back up an installation
   restore              Restore an installation from a backup
+  verify-backup        Verify an offline backup and key without restoring
   upgrade              Upgrade an existing installation
   deployment-contract  Print the deployment contract as JSON
   reset-password       Reset the administrator password from standard input
@@ -52,7 +53,7 @@ func TestTopLevelHelpEntriesAgree(t *testing.T) {
 	}
 	commandsBlock := expectedTopLevelHelp[commandIndex:]
 	for _, command := range []string{
-		"version", "init", "serve", "backup", "restore", "upgrade",
+		"version", "init", "serve", "backup", "restore", "verify-backup", "upgrade",
 		"deployment-contract", "reset-password", "help",
 	} {
 		if !strings.Contains(commandsBlock, "\n  "+command+" ") {

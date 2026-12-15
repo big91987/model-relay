@@ -1,0 +1,44 @@
+PASS edge/directory-entry: code :: {'ok': False, 'error_code': 'archive_invalid', 'message': 'backup archive is malformed or outside allowed bounds'}
+PASS edge/directory-entry: temp clean :: []
+PASS edge/directory-entry: safe
+PASS edge/manifest-oversize: code :: {'ok': False, 'error_code': 'archive_invalid', 'message': 'backup archive is malformed or outside allowed bounds'}
+PASS edge/manifest-oversize: temp clean :: []
+PASS edge/manifest-oversize: safe
+PASS edge/missing-relay-db: code :: {'ok': False, 'error_code': 'archive_invalid', 'message': 'backup archive is malformed or outside allowed bounds'}
+PASS edge/missing-relay-db: temp clean :: []
+PASS edge/missing-relay-db: safe
+PASS edge/non-regular-first: code :: {'ok': False, 'error_code': 'archive_invalid', 'message': 'backup archive is malformed or outside allowed bounds'}
+PASS edge/non-regular-first: temp clean :: []
+PASS edge/non-regular-first: safe
+PASS edge/negative-version: code :: {'ok': False, 'error_code': 'version_unsupported', 'message': 'backup storage version is not supported'}
+PASS edge/negative-version: temp clean :: []
+PASS edge/negative-version: safe
+PASS edge/oversized-entry: code :: {'ok': False, 'error_code': 'archive_invalid', 'message': 'backup archive is malformed or outside allowed bounds'}
+PASS edge/oversized-entry: temp clean :: []
+PASS edge/oversized-entry: safe
+PASS default-install-poisoned: succeeds independent of cwd/data :: {'ok': True, 'storage_version': 13, 'database_bytes': 659456}
+PASS default-install-poisoned: tree unchanged
+PASS held-lock-sentinel: verify succeeds while locks are held :: {'ok': True, 'storage_version': 13, 'database_bytes': 659456}
+PASS held-lock-sentinel: tree unchanged
+PASS relative paths: success :: {'ok': True, 'storage_version': 13, 'database_bytes': 659456}
+PASS relative paths: temp clean
+PASS key mode 400: success and mode preserved
+PASS key mode 644: success and mode preserved
+PASS README contains verify-backup --input
+PASS README contains storage_version
+PASS README contains database_bytes
+PASS README contains error_code
+PASS README contains invalid_arguments
+PASS README contains input_unavailable
+PASS README contains key_unavailable
+PASS README contains key_invalid
+PASS README contains archive_invalid
+PASS README contains integrity_mismatch
+PASS README contains version_unsupported
+PASS README contains database_invalid
+PASS README contains key_mismatch
+PASS README contains workspace_failed
+PASS README contains cleanup_failed
+PASS README contains 不读取 `SQLITE_PATH`
+PASS README contains 仅表示恢复前的材料校验通过
+SUMMARY checks=43 failed=0

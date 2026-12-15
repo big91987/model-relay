@@ -1,0 +1,49 @@
+console build up to date (8c55bab79538)
+=== RUN   TestBackupVerifyAcceptsMatchingBackup
+--- PASS: TestBackupVerifyAcceptsMatchingBackup (0.16s)
+=== RUN   TestBackupVerifyInvalidArguments
+--- PASS: TestBackupVerifyInvalidArguments (0.00s)
+=== RUN   TestBackupVerifyMaterialFailureClassification
+=== RUN   TestBackupVerifyMaterialFailureClassification/matching
+=== RUN   TestBackupVerifyMaterialFailureClassification/wrong_key
+=== RUN   TestBackupVerifyMaterialFailureClassification/short_key
+=== RUN   TestBackupVerifyMaterialFailureClassification/missing_key
+=== RUN   TestBackupVerifyMaterialFailureClassification/missing_input
+=== RUN   TestBackupVerifyMaterialFailureClassification/garbage_archive
+=== RUN   TestBackupVerifyMaterialFailureClassification/truncated_archive
+=== RUN   TestBackupVerifyMaterialFailureClassification/truncated_database_entry
+=== RUN   TestBackupVerifyMaterialFailureClassification/missing_manifest
+=== RUN   TestBackupVerifyMaterialFailureClassification/unexpected_entry
+=== RUN   TestBackupVerifyMaterialFailureClassification/checksum_mismatch
+=== RUN   TestBackupVerifyMaterialFailureClassification/unsupported_version
+=== RUN   TestBackupVerifyMaterialFailureClassification/zero_version
+=== RUN   TestBackupVerifyMaterialFailureClassification/metadata_version_mismatch
+=== RUN   TestBackupVerifyMaterialFailureClassification/invalid_database
+=== RUN   TestBackupVerifyMaterialFailureClassification/archive_error_precedes_missing_key
+--- PASS: TestBackupVerifyMaterialFailureClassification (0.20s)
+    --- PASS: TestBackupVerifyMaterialFailureClassification/matching (0.01s)
+    --- PASS: TestBackupVerifyMaterialFailureClassification/wrong_key (0.01s)
+    --- PASS: TestBackupVerifyMaterialFailureClassification/short_key (0.00s)
+    --- PASS: TestBackupVerifyMaterialFailureClassification/missing_key (0.00s)
+    --- PASS: TestBackupVerifyMaterialFailureClassification/missing_input (0.00s)
+    --- PASS: TestBackupVerifyMaterialFailureClassification/garbage_archive (0.00s)
+    --- PASS: TestBackupVerifyMaterialFailureClassification/truncated_archive (0.00s)
+    --- PASS: TestBackupVerifyMaterialFailureClassification/truncated_database_entry (0.00s)
+    --- PASS: TestBackupVerifyMaterialFailureClassification/missing_manifest (0.00s)
+    --- PASS: TestBackupVerifyMaterialFailureClassification/unexpected_entry (0.00s)
+    --- PASS: TestBackupVerifyMaterialFailureClassification/checksum_mismatch (0.00s)
+    --- PASS: TestBackupVerifyMaterialFailureClassification/unsupported_version (0.00s)
+    --- PASS: TestBackupVerifyMaterialFailureClassification/zero_version (0.00s)
+    --- PASS: TestBackupVerifyMaterialFailureClassification/metadata_version_mismatch (0.01s)
+    --- PASS: TestBackupVerifyMaterialFailureClassification/invalid_database (0.00s)
+    --- PASS: TestBackupVerifyMaterialFailureClassification/archive_error_precedes_missing_key (0.00s)
+=== RUN   TestBackupVerifyWorkspaceFailureAndCleanupFailure
+=== RUN   TestBackupVerifyWorkspaceFailureAndCleanupFailure/workspace_unavailable
+=== RUN   TestBackupVerifyWorkspaceFailureAndCleanupFailure/cleanup_failure_is_not_reported_as_success
+--- PASS: TestBackupVerifyWorkspaceFailureAndCleanupFailure (0.15s)
+    --- PASS: TestBackupVerifyWorkspaceFailureAndCleanupFailure/workspace_unavailable (0.00s)
+    --- PASS: TestBackupVerifyWorkspaceFailureAndCleanupFailure/cleanup_failure_is_not_reported_as_success (0.00s)
+=== RUN   TestBackupVerifyRestoreLegacyErrorsPreserved
+--- PASS: TestBackupVerifyRestoreLegacyErrorsPreserved (0.15s)
+PASS
+ok  	model-relay/internal/relay	1.323s
