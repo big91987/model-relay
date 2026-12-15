@@ -1,0 +1,121 @@
+console build up to date (a3a37bd12b3b)
+=== RUN   TestTopLevelHelpEntriesAgree
+--- PASS: TestTopLevelHelpEntriesAgree (1.81s)
+=== RUN   TestTopLevelHelpIndependentOfLocalState
+=== RUN   TestTopLevelHelpIndependentOfLocalState/--help/invalid_SQLITE_PATH
+=== RUN   TestTopLevelHelpIndependentOfLocalState/--help/blank_SQLITE_PATH
+=== RUN   TestTopLevelHelpIndependentOfLocalState/--help/read-only_empty_workspace
+=== RUN   TestTopLevelHelpIndependentOfLocalState/-h/invalid_SQLITE_PATH
+=== RUN   TestTopLevelHelpIndependentOfLocalState/-h/blank_SQLITE_PATH
+=== RUN   TestTopLevelHelpIndependentOfLocalState/-h/read-only_empty_workspace
+=== RUN   TestTopLevelHelpIndependentOfLocalState/help/invalid_SQLITE_PATH
+=== RUN   TestTopLevelHelpIndependentOfLocalState/help/blank_SQLITE_PATH
+=== RUN   TestTopLevelHelpIndependentOfLocalState/help/read-only_empty_workspace
+=== RUN   TestTopLevelHelpIndependentOfLocalState/existing_sentinel_installation_untouched
+--- PASS: TestTopLevelHelpIndependentOfLocalState (0.08s)
+    --- PASS: TestTopLevelHelpIndependentOfLocalState/--help/invalid_SQLITE_PATH (0.01s)
+    --- PASS: TestTopLevelHelpIndependentOfLocalState/--help/blank_SQLITE_PATH (0.01s)
+    --- PASS: TestTopLevelHelpIndependentOfLocalState/--help/read-only_empty_workspace (0.01s)
+    --- PASS: TestTopLevelHelpIndependentOfLocalState/-h/invalid_SQLITE_PATH (0.01s)
+    --- PASS: TestTopLevelHelpIndependentOfLocalState/-h/blank_SQLITE_PATH (0.01s)
+    --- PASS: TestTopLevelHelpIndependentOfLocalState/-h/read-only_empty_workspace (0.01s)
+    --- PASS: TestTopLevelHelpIndependentOfLocalState/help/invalid_SQLITE_PATH (0.01s)
+    --- PASS: TestTopLevelHelpIndependentOfLocalState/help/blank_SQLITE_PATH (0.01s)
+    --- PASS: TestTopLevelHelpIndependentOfLocalState/help/read-only_empty_workspace (0.01s)
+    --- PASS: TestTopLevelHelpIndependentOfLocalState/existing_sentinel_installation_untouched (0.02s)
+=== RUN   TestTopLevelHelpRejectsExtraArguments
+=== RUN   TestTopLevelHelpRejectsExtraArguments/--help_extra
+=== RUN   TestTopLevelHelpRejectsExtraArguments/-h_extra
+=== RUN   TestTopLevelHelpRejectsExtraArguments/help_extra
+=== RUN   TestTopLevelHelpRejectsExtraArguments/help_init
+=== RUN   TestTopLevelHelpRejectsExtraArguments/help_--version
+=== RUN   TestTopLevelHelpRejectsExtraArguments/--help_--version
+=== RUN   TestTopLevelHelpRejectsExtraArguments/--help_--data-dir_/nonexistent/help-argument-secret-sentinel
+=== RUN   TestTopLevelHelpRejectsExtraArguments/-h_--key-file_/nonexistent/help-argument-secret-sentinel
+=== RUN   TestTopLevelHelpRejectsExtraArguments/help_--key-file_/nonexistent/help-argument-secret-sentinel
+=== RUN   TestTopLevelHelpRejectsExtraArguments/help_--data-dir=/nonexistent/help-argument-secret-sentinel
+=== RUN   TestTopLevelHelpRejectsExtraArguments/help_--unknown=/nonexistent/help-argument-secret-sentinel
+--- PASS: TestTopLevelHelpRejectsExtraArguments (0.07s)
+    --- PASS: TestTopLevelHelpRejectsExtraArguments/--help_extra (0.01s)
+    --- PASS: TestTopLevelHelpRejectsExtraArguments/-h_extra (0.01s)
+    --- PASS: TestTopLevelHelpRejectsExtraArguments/help_extra (0.01s)
+    --- PASS: TestTopLevelHelpRejectsExtraArguments/help_init (0.01s)
+    --- PASS: TestTopLevelHelpRejectsExtraArguments/help_--version (0.01s)
+    --- PASS: TestTopLevelHelpRejectsExtraArguments/--help_--version (0.01s)
+    --- PASS: TestTopLevelHelpRejectsExtraArguments/--help_--data-dir_/nonexistent/help-argument-secret-sentinel (0.01s)
+    --- PASS: TestTopLevelHelpRejectsExtraArguments/-h_--key-file_/nonexistent/help-argument-secret-sentinel (0.01s)
+    --- PASS: TestTopLevelHelpRejectsExtraArguments/help_--key-file_/nonexistent/help-argument-secret-sentinel (0.01s)
+    --- PASS: TestTopLevelHelpRejectsExtraArguments/help_--data-dir=/nonexistent/help-argument-secret-sentinel (0.01s)
+    --- PASS: TestTopLevelHelpRejectsExtraArguments/help_--unknown=/nonexistent/help-argument-secret-sentinel (0.01s)
+=== RUN   TestTopLevelUnknownCommandDoesNotEchoArguments
+=== RUN   TestTopLevelUnknownCommandDoesNotEchoArguments/unknown-command
+=== RUN   TestTopLevelUnknownCommandDoesNotEchoArguments/unknown-command_/nonexistent/unknown-secret-sentinel
+=== RUN   TestTopLevelUnknownCommandDoesNotEchoArguments/unknown-command_--data-dir_/nonexistent/unknown-secret-sentinel
+=== RUN   TestTopLevelUnknownCommandDoesNotEchoArguments/-help
+=== RUN   TestTopLevelUnknownCommandDoesNotEchoArguments/--h
+=== RUN   TestTopLevelUnknownCommandDoesNotEchoArguments/--help=true
+=== RUN   TestTopLevelUnknownCommandDoesNotEchoArguments/help=true
+=== RUN   TestTopLevelUnknownCommandDoesNotEchoArguments/--data-dir_/nonexistent/unknown-secret-sentinel
+--- PASS: TestTopLevelUnknownCommandDoesNotEchoArguments (0.05s)
+    --- PASS: TestTopLevelUnknownCommandDoesNotEchoArguments/unknown-command (0.01s)
+    --- PASS: TestTopLevelUnknownCommandDoesNotEchoArguments/unknown-command_/nonexistent/unknown-secret-sentinel (0.01s)
+    --- PASS: TestTopLevelUnknownCommandDoesNotEchoArguments/unknown-command_--data-dir_/nonexistent/unknown-secret-sentinel (0.01s)
+    --- PASS: TestTopLevelUnknownCommandDoesNotEchoArguments/-help (0.01s)
+    --- PASS: TestTopLevelUnknownCommandDoesNotEchoArguments/--h (0.01s)
+    --- PASS: TestTopLevelUnknownCommandDoesNotEchoArguments/--help=true (0.01s)
+    --- PASS: TestTopLevelUnknownCommandDoesNotEchoArguments/help=true (0.01s)
+    --- PASS: TestTopLevelUnknownCommandDoesNotEchoArguments/--data-dir_/nonexistent/unknown-secret-sentinel (0.01s)
+=== RUN   TestVersionCLIEntriesAndContractAgreement
+=== RUN   TestVersionCLIEntriesAndContractAgreement/default_build_reports_dev
+=== RUN   TestVersionCLIEntriesAndContractAgreement/injected_build_reports_injected_value
+--- PASS: TestVersionCLIEntriesAndContractAgreement (2.34s)
+    --- PASS: TestVersionCLIEntriesAndContractAgreement/default_build_reports_dev (0.02s)
+    --- PASS: TestVersionCLIEntriesAndContractAgreement/injected_build_reports_injected_value (2.32s)
+=== RUN   TestVersionCLIIndependentOfLocalState
+=== RUN   TestVersionCLIIndependentOfLocalState/version/invalid_SQLITE_PATH
+=== RUN   TestVersionCLIIndependentOfLocalState/version/blank_SQLITE_PATH
+=== RUN   TestVersionCLIIndependentOfLocalState/version/read-only_empty_workspace
+=== RUN   TestVersionCLIIndependentOfLocalState/--version/invalid_SQLITE_PATH
+=== RUN   TestVersionCLIIndependentOfLocalState/--version/blank_SQLITE_PATH
+=== RUN   TestVersionCLIIndependentOfLocalState/--version/read-only_empty_workspace
+--- PASS: TestVersionCLIIndependentOfLocalState (0.04s)
+    --- PASS: TestVersionCLIIndependentOfLocalState/version/invalid_SQLITE_PATH (0.01s)
+    --- PASS: TestVersionCLIIndependentOfLocalState/version/blank_SQLITE_PATH (0.01s)
+    --- PASS: TestVersionCLIIndependentOfLocalState/version/read-only_empty_workspace (0.01s)
+    --- PASS: TestVersionCLIIndependentOfLocalState/--version/invalid_SQLITE_PATH (0.01s)
+    --- PASS: TestVersionCLIIndependentOfLocalState/--version/blank_SQLITE_PATH (0.01s)
+    --- PASS: TestVersionCLIIndependentOfLocalState/--version/read-only_empty_workspace (0.01s)
+=== RUN   TestVersionCLIRejectsExtraArguments
+=== RUN   TestVersionCLIRejectsExtraArguments/version_extra
+=== RUN   TestVersionCLIRejectsExtraArguments/version_--unknown
+=== RUN   TestVersionCLIRejectsExtraArguments/version_--help
+=== RUN   TestVersionCLIRejectsExtraArguments/version_--data-dir_/nonexistent/version-secret-sentinel
+=== RUN   TestVersionCLIRejectsExtraArguments/version_--key-file_/nonexistent/version-secret-sentinel
+=== RUN   TestVersionCLIRejectsExtraArguments/version_--data-dir=/nonexistent/version-secret-sentinel
+=== RUN   TestVersionCLIRejectsExtraArguments/--version_extra
+=== RUN   TestVersionCLIRejectsExtraArguments/--version_--unknown
+=== RUN   TestVersionCLIRejectsExtraArguments/--version_--help
+=== RUN   TestVersionCLIRejectsExtraArguments/--version_--data-dir_/nonexistent/version-secret-sentinel
+=== RUN   TestVersionCLIRejectsExtraArguments/--version_--key-file_/nonexistent/version-secret-sentinel
+=== RUN   TestVersionCLIRejectsExtraArguments/--version_--data-dir=/nonexistent/version-secret-sentinel
+=== RUN   TestVersionCLIRejectsExtraArguments/not_a_version_entry:_-version
+=== RUN   TestVersionCLIRejectsExtraArguments/not_a_version_entry:_--version=true
+--- PASS: TestVersionCLIRejectsExtraArguments (0.09s)
+    --- PASS: TestVersionCLIRejectsExtraArguments/version_extra (0.01s)
+    --- PASS: TestVersionCLIRejectsExtraArguments/version_--unknown (0.01s)
+    --- PASS: TestVersionCLIRejectsExtraArguments/version_--help (0.01s)
+    --- PASS: TestVersionCLIRejectsExtraArguments/version_--data-dir_/nonexistent/version-secret-sentinel (0.01s)
+    --- PASS: TestVersionCLIRejectsExtraArguments/version_--key-file_/nonexistent/version-secret-sentinel (0.01s)
+    --- PASS: TestVersionCLIRejectsExtraArguments/version_--data-dir=/nonexistent/version-secret-sentinel (0.01s)
+    --- PASS: TestVersionCLIRejectsExtraArguments/--version_extra (0.01s)
+    --- PASS: TestVersionCLIRejectsExtraArguments/--version_--unknown (0.01s)
+    --- PASS: TestVersionCLIRejectsExtraArguments/--version_--help (0.01s)
+    --- PASS: TestVersionCLIRejectsExtraArguments/--version_--data-dir_/nonexistent/version-secret-sentinel (0.01s)
+    --- PASS: TestVersionCLIRejectsExtraArguments/--version_--key-file_/nonexistent/version-secret-sentinel (0.01s)
+    --- PASS: TestVersionCLIRejectsExtraArguments/--version_--data-dir=/nonexistent/version-secret-sentinel (0.01s)
+    --- PASS: TestVersionCLIRejectsExtraArguments/not_a_version_entry:_-version (0.01s)
+    --- PASS: TestVersionCLIRejectsExtraArguments/not_a_version_entry:_--version=true (0.01s)
+=== RUN   TestCLIUsageAdvertisesVersion
+--- PASS: TestCLIUsageAdvertisesVersion (0.01s)
+PASS
+ok  	model-relay/cmd/model-relay	4.960s

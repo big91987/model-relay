@@ -1,0 +1,378 @@
+=== AC-1 top-level help entries ===
+PASS AC-1 --help exit 0
+PASS AC-1 --help stderr empty
+PASS AC-1 --help stdout matches expected help
+PASS AC-1 --help directory empty
+PASS AC-1 -h exit 0
+PASS AC-1 -h stderr empty
+PASS AC-1 -h stdout matches expected help
+PASS AC-1 -h directory empty
+PASS AC-1 help exit 0
+PASS AC-1 help stderr empty
+PASS AC-1 help stdout matches expected help
+PASS AC-1 help directory empty
+PASS AC-1 --help and -h byte-identical
+PASS AC-1 --help and help byte-identical
+help stdout sha256: 9c594ebdfbabae22ed46e3d66ed91db900f7fb94c9f7bdc46410c18f6c73cd05 bytes=692
+PASS AC-1 advertised commands match real dispatch set
+PASS AC-1 version has description
+PASS AC-1 init has description
+PASS AC-1 serve has description
+PASS AC-1 backup has description
+PASS AC-1 restore has description
+PASS AC-1 upgrade has description
+PASS AC-1 deployment-contract has description
+PASS AC-1 reset-password has description
+PASS AC-1 version description advertises --version
+=== AC-2 local-state independence and secrecy ===
+PASS AC-2 read-only --help exit 0
+PASS AC-2 read-only --help stderr empty
+PASS AC-2 read-only --help output identical
+PASS AC-2 read-only --help directory empty
+PASS AC-2 read-only -h exit 0
+PASS AC-2 read-only -h stderr empty
+PASS AC-2 read-only -h output identical
+PASS AC-2 read-only -h directory empty
+PASS AC-2 read-only help exit 0
+PASS AC-2 read-only help stderr empty
+PASS AC-2 read-only help output identical
+PASS AC-2 read-only help directory empty
+PASS AC-2 sentinel env --help exit 0
+PASS AC-2 sentinel env --help stderr empty
+PASS AC-2 sentinel env --help output identical
+PASS AC-2 --help stdout no leak of [help-env-secret-sentinel]
+PASS AC-2 --help stderr no leak of [help-env-secret-sentinel]
+PASS AC-2 --help stdout no leak of [key-secret-sentinel]
+PASS AC-2 --help stderr no leak of [key-secret-sentinel]
+PASS AC-2 --help stdout no leak of [admin-secret-sentinel]
+PASS AC-2 --help stderr no leak of [admin-secret-sentinel]
+PASS AC-2 sentinel env --help directory empty
+PASS AC-2 sentinel env -h exit 0
+PASS AC-2 sentinel env -h stderr empty
+PASS AC-2 sentinel env -h output identical
+PASS AC-2 -h stdout no leak of [help-env-secret-sentinel]
+PASS AC-2 -h stderr no leak of [help-env-secret-sentinel]
+PASS AC-2 -h stdout no leak of [key-secret-sentinel]
+PASS AC-2 -h stderr no leak of [key-secret-sentinel]
+PASS AC-2 -h stdout no leak of [admin-secret-sentinel]
+PASS AC-2 -h stderr no leak of [admin-secret-sentinel]
+PASS AC-2 sentinel env -h directory empty
+PASS AC-2 sentinel env help exit 0
+PASS AC-2 sentinel env help stderr empty
+PASS AC-2 sentinel env help output identical
+PASS AC-2 help stdout no leak of [help-env-secret-sentinel]
+PASS AC-2 help stderr no leak of [help-env-secret-sentinel]
+PASS AC-2 help stdout no leak of [key-secret-sentinel]
+PASS AC-2 help stderr no leak of [key-secret-sentinel]
+PASS AC-2 help stdout no leak of [admin-secret-sentinel]
+PASS AC-2 help stderr no leak of [admin-secret-sentinel]
+PASS AC-2 sentinel env help directory empty
+PASS AC-2 blank SQLITE_PATH --help exit 0
+PASS AC-2 blank SQLITE_PATH --help stderr empty
+PASS AC-2 blank SQLITE_PATH --help output identical
+PASS AC-2 blank SQLITE_PATH -h exit 0
+PASS AC-2 blank SQLITE_PATH -h stderr empty
+PASS AC-2 blank SQLITE_PATH -h output identical
+PASS AC-2 blank SQLITE_PATH help exit 0
+PASS AC-2 blank SQLITE_PATH help stderr empty
+PASS AC-2 blank SQLITE_PATH help output identical
+PASS AC-2 blank SQLITE_PATH directory empty
+PASS AC-2 existing install --help exit 0
+PASS AC-2 existing install --help stderr empty
+PASS AC-2 existing install --help output identical
+PASS AC-2 existing install --help stdout no leak of [sentinel-database-bytes]
+PASS AC-2 existing install --help stdout no leak of [sentinel-key-bytes]
+PASS AC-2 existing install --help stdout no leak of [sentinel-backup-bytes]
+PASS AC-2 existing install --help stdout no leak of [relay.db]
+PASS AC-2 existing install -h exit 0
+PASS AC-2 existing install -h stderr empty
+PASS AC-2 existing install -h output identical
+PASS AC-2 existing install -h stdout no leak of [sentinel-database-bytes]
+PASS AC-2 existing install -h stdout no leak of [sentinel-key-bytes]
+PASS AC-2 existing install -h stdout no leak of [sentinel-backup-bytes]
+PASS AC-2 existing install -h stdout no leak of [relay.db]
+PASS AC-2 existing install help exit 0
+PASS AC-2 existing install help stderr empty
+PASS AC-2 existing install help output identical
+PASS AC-2 existing install help stdout no leak of [sentinel-database-bytes]
+PASS AC-2 existing install help stdout no leak of [sentinel-key-bytes]
+PASS AC-2 existing install help stdout no leak of [sentinel-backup-bytes]
+PASS AC-2 existing install help stdout no leak of [relay.db]
+PASS AC-2 existing install tree unchanged
+PASS AC-2 existing install entries unchanged
+TIMING rc=0 elapsed_ms=6.1 stdout_bytes=692 stderr_bytes=0
+=== AC-3 failures, adjacent commands, and version ===
+PASS AC-3 no arguments exit nonzero (1)
+PASS AC-3 no arguments stdout empty
+PASS AC-3 no arguments stderr contains [version]
+PASS AC-3 no arguments stderr contains [--version]
+PASS AC-3 no arguments preserved usage contains [model-relay version|init|serve|backup|restore|upgrade|deployment-contract|reset-password (or --version)]
+PASS AC-3 no arguments directory empty
+PASS AC-3 rejected [unknown-command] exit nonzero (1)
+PASS AC-3 rejected [unknown-command] stdout empty
+PASS AC-3 rejected [unknown-command] stderr contains [unknown command]
+PASS AC-3 rejected [unknown-command] stderr no leak of [unknown-secret-sentinel]
+PASS AC-3 rejected [unknown-command] stderr no leak of [help-env-secret-sentinel]
+PASS AC-3 rejected [unknown-command] stderr no leak of [unknown-command]
+PASS AC-3 rejected [unknown-command] stdout no leak of [Model Relay]
+PASS AC-3 rejected [unknown-command] directory empty
+PASS AC-3 rejected [unknown-command /nonexistent/unknown-secret-sentinel] exit nonzero (1)
+PASS AC-3 rejected [unknown-command /nonexistent/unknown-secret-sentinel] stdout empty
+PASS AC-3 rejected [unknown-command /nonexistent/unknown-secret-sentinel] stderr contains [unknown command]
+PASS AC-3 rejected [unknown-command /nonexistent/unknown-secret-sentinel] stderr no leak of [unknown-secret-sentinel]
+PASS AC-3 rejected [unknown-command /nonexistent/unknown-secret-sentinel] stderr no leak of [help-env-secret-sentinel]
+PASS AC-3 rejected [unknown-command /nonexistent/unknown-secret-sentinel] stderr no leak of [unknown-command]
+PASS AC-3 rejected [unknown-command /nonexistent/unknown-secret-sentinel] stdout no leak of [Model Relay]
+PASS AC-3 rejected [unknown-command /nonexistent/unknown-secret-sentinel] directory empty
+PASS AC-3 rejected [unknown-command --data-dir /nonexistent/unknown-secret-sentinel] exit nonzero (1)
+PASS AC-3 rejected [unknown-command --data-dir /nonexistent/unknown-secret-sentinel] stdout empty
+PASS AC-3 rejected [unknown-command --data-dir /nonexistent/unknown-secret-sentinel] stderr contains [unknown command]
+PASS AC-3 rejected [unknown-command --data-dir /nonexistent/unknown-secret-sentinel] stderr no leak of [unknown-secret-sentinel]
+PASS AC-3 rejected [unknown-command --data-dir /nonexistent/unknown-secret-sentinel] stderr no leak of [help-env-secret-sentinel]
+PASS AC-3 rejected [unknown-command --data-dir /nonexistent/unknown-secret-sentinel] stderr no leak of [unknown-command]
+PASS AC-3 rejected [unknown-command --data-dir /nonexistent/unknown-secret-sentinel] stdout no leak of [Model Relay]
+PASS AC-3 rejected [unknown-command --data-dir /nonexistent/unknown-secret-sentinel] directory empty
+PASS AC-3 rejected [--data-dir /nonexistent/unknown-secret-sentinel] exit nonzero (1)
+PASS AC-3 rejected [--data-dir /nonexistent/unknown-secret-sentinel] stdout empty
+PASS AC-3 rejected [--data-dir /nonexistent/unknown-secret-sentinel] stderr contains [unknown command]
+PASS AC-3 rejected [--data-dir /nonexistent/unknown-secret-sentinel] stderr no leak of [unknown-secret-sentinel]
+PASS AC-3 rejected [--data-dir /nonexistent/unknown-secret-sentinel] stderr no leak of [help-env-secret-sentinel]
+PASS AC-3 rejected [--data-dir /nonexistent/unknown-secret-sentinel] stderr no leak of [unknown-command]
+PASS AC-3 rejected [--data-dir /nonexistent/unknown-secret-sentinel] stdout no leak of [Model Relay]
+PASS AC-3 rejected [--data-dir /nonexistent/unknown-secret-sentinel] directory empty
+PASS AC-3 rejected [-help] exit nonzero (1)
+PASS AC-3 rejected [-help] stdout empty
+PASS AC-3 rejected [-help] stderr contains [unknown command]
+PASS AC-3 rejected [-help] stderr no leak of [unknown-secret-sentinel]
+PASS AC-3 rejected [-help] stderr no leak of [help-env-secret-sentinel]
+PASS AC-3 rejected [-help] stderr no leak of [unknown-command]
+PASS AC-3 rejected [-help] stdout no leak of [Model Relay]
+PASS AC-3 rejected [-help] directory empty
+PASS AC-3 rejected [--h] exit nonzero (1)
+PASS AC-3 rejected [--h] stdout empty
+PASS AC-3 rejected [--h] stderr contains [unknown command]
+PASS AC-3 rejected [--h] stderr no leak of [unknown-secret-sentinel]
+PASS AC-3 rejected [--h] stderr no leak of [help-env-secret-sentinel]
+PASS AC-3 rejected [--h] stderr no leak of [unknown-command]
+PASS AC-3 rejected [--h] stdout no leak of [Model Relay]
+PASS AC-3 rejected [--h] directory empty
+PASS AC-3 rejected [--help=true] exit nonzero (1)
+PASS AC-3 rejected [--help=true] stdout empty
+PASS AC-3 rejected [--help=true] stderr contains [unknown command]
+PASS AC-3 rejected [--help=true] stderr no leak of [unknown-secret-sentinel]
+PASS AC-3 rejected [--help=true] stderr no leak of [help-env-secret-sentinel]
+PASS AC-3 rejected [--help=true] stderr no leak of [unknown-command]
+PASS AC-3 rejected [--help=true] stdout no leak of [Model Relay]
+PASS AC-3 rejected [--help=true] directory empty
+PASS AC-3 rejected [help=true] exit nonzero (1)
+PASS AC-3 rejected [help=true] stdout empty
+PASS AC-3 rejected [help=true] stderr contains [unknown command]
+PASS AC-3 rejected [help=true] stderr no leak of [unknown-secret-sentinel]
+PASS AC-3 rejected [help=true] stderr no leak of [help-env-secret-sentinel]
+PASS AC-3 rejected [help=true] stderr no leak of [unknown-command]
+PASS AC-3 rejected [help=true] stdout no leak of [Model Relay]
+PASS AC-3 rejected [help=true] directory empty
+PASS AC-3 rejected [--help extra] exit nonzero (1)
+PASS AC-3 rejected [--help extra] stdout empty
+PASS AC-3 rejected [--help extra] stderr contains [help accepts no arguments]
+PASS AC-3 rejected [--help extra] stderr no leak of [help-argument-secret-sentinel]
+PASS AC-3 rejected [--help extra] stderr no leak of [help-env-secret-sentinel]
+PASS AC-3 rejected [--help extra] stderr no leak of [key-secret-sentinel]
+PASS AC-3 rejected [--help extra] stderr no leak of [extra]
+PASS AC-3 rejected [--help extra] full stderr contains [Model Relay operation failed: help accepts no arguments]
+PASS AC-3 rejected [--help extra] directory empty
+PASS AC-3 rejected [-h extra] exit nonzero (1)
+PASS AC-3 rejected [-h extra] stdout empty
+PASS AC-3 rejected [-h extra] stderr contains [help accepts no arguments]
+PASS AC-3 rejected [-h extra] stderr no leak of [help-argument-secret-sentinel]
+PASS AC-3 rejected [-h extra] stderr no leak of [help-env-secret-sentinel]
+PASS AC-3 rejected [-h extra] stderr no leak of [key-secret-sentinel]
+PASS AC-3 rejected [-h extra] stderr no leak of [extra]
+PASS AC-3 rejected [-h extra] full stderr contains [Model Relay operation failed: help accepts no arguments]
+PASS AC-3 rejected [-h extra] directory empty
+PASS AC-3 rejected [help extra] exit nonzero (1)
+PASS AC-3 rejected [help extra] stdout empty
+PASS AC-3 rejected [help extra] stderr contains [help accepts no arguments]
+PASS AC-3 rejected [help extra] stderr no leak of [help-argument-secret-sentinel]
+PASS AC-3 rejected [help extra] stderr no leak of [help-env-secret-sentinel]
+PASS AC-3 rejected [help extra] stderr no leak of [key-secret-sentinel]
+PASS AC-3 rejected [help extra] stderr no leak of [extra]
+PASS AC-3 rejected [help extra] full stderr contains [Model Relay operation failed: help accepts no arguments]
+PASS AC-3 rejected [help extra] directory empty
+PASS AC-3 rejected [help init] exit nonzero (1)
+PASS AC-3 rejected [help init] stdout empty
+PASS AC-3 rejected [help init] stderr contains [help accepts no arguments]
+PASS AC-3 rejected [help init] stderr no leak of [help-argument-secret-sentinel]
+PASS AC-3 rejected [help init] stderr no leak of [help-env-secret-sentinel]
+PASS AC-3 rejected [help init] stderr no leak of [key-secret-sentinel]
+PASS AC-3 rejected [help init] stderr no leak of [extra]
+PASS AC-3 rejected [help init] full stderr contains [Model Relay operation failed: help accepts no arguments]
+PASS AC-3 rejected [help init] directory empty
+PASS AC-3 rejected [help --version] exit nonzero (1)
+PASS AC-3 rejected [help --version] stdout empty
+PASS AC-3 rejected [help --version] stderr contains [help accepts no arguments]
+PASS AC-3 rejected [help --version] stderr no leak of [help-argument-secret-sentinel]
+PASS AC-3 rejected [help --version] stderr no leak of [help-env-secret-sentinel]
+PASS AC-3 rejected [help --version] stderr no leak of [key-secret-sentinel]
+PASS AC-3 rejected [help --version] stderr no leak of [extra]
+PASS AC-3 rejected [help --version] full stderr contains [Model Relay operation failed: help accepts no arguments]
+PASS AC-3 rejected [help --version] directory empty
+PASS AC-3 rejected [--help --version] exit nonzero (1)
+PASS AC-3 rejected [--help --version] stdout empty
+PASS AC-3 rejected [--help --version] stderr contains [help accepts no arguments]
+PASS AC-3 rejected [--help --version] stderr no leak of [help-argument-secret-sentinel]
+PASS AC-3 rejected [--help --version] stderr no leak of [help-env-secret-sentinel]
+PASS AC-3 rejected [--help --version] stderr no leak of [key-secret-sentinel]
+PASS AC-3 rejected [--help --version] stderr no leak of [extra]
+PASS AC-3 rejected [--help --version] full stderr contains [Model Relay operation failed: help accepts no arguments]
+PASS AC-3 rejected [--help --version] directory empty
+PASS AC-3 rejected [--help --data-dir /nonexistent/help-argument-secret-sentinel] exit nonzero (1)
+PASS AC-3 rejected [--help --data-dir /nonexistent/help-argument-secret-sentinel] stdout empty
+PASS AC-3 rejected [--help --data-dir /nonexistent/help-argument-secret-sentinel] stderr contains [help accepts no arguments]
+PASS AC-3 rejected [--help --data-dir /nonexistent/help-argument-secret-sentinel] stderr no leak of [help-argument-secret-sentinel]
+PASS AC-3 rejected [--help --data-dir /nonexistent/help-argument-secret-sentinel] stderr no leak of [help-env-secret-sentinel]
+PASS AC-3 rejected [--help --data-dir /nonexistent/help-argument-secret-sentinel] stderr no leak of [key-secret-sentinel]
+PASS AC-3 rejected [--help --data-dir /nonexistent/help-argument-secret-sentinel] stderr no leak of [extra]
+PASS AC-3 rejected [--help --data-dir /nonexistent/help-argument-secret-sentinel] full stderr contains [Model Relay operation failed: help accepts no arguments]
+PASS AC-3 rejected [--help --data-dir /nonexistent/help-argument-secret-sentinel] directory empty
+PASS AC-3 rejected [-h --key-file /nonexistent/help-argument-secret-sentinel] exit nonzero (1)
+PASS AC-3 rejected [-h --key-file /nonexistent/help-argument-secret-sentinel] stdout empty
+PASS AC-3 rejected [-h --key-file /nonexistent/help-argument-secret-sentinel] stderr contains [help accepts no arguments]
+PASS AC-3 rejected [-h --key-file /nonexistent/help-argument-secret-sentinel] stderr no leak of [help-argument-secret-sentinel]
+PASS AC-3 rejected [-h --key-file /nonexistent/help-argument-secret-sentinel] stderr no leak of [help-env-secret-sentinel]
+PASS AC-3 rejected [-h --key-file /nonexistent/help-argument-secret-sentinel] stderr no leak of [key-secret-sentinel]
+PASS AC-3 rejected [-h --key-file /nonexistent/help-argument-secret-sentinel] stderr no leak of [extra]
+PASS AC-3 rejected [-h --key-file /nonexistent/help-argument-secret-sentinel] full stderr contains [Model Relay operation failed: help accepts no arguments]
+PASS AC-3 rejected [-h --key-file /nonexistent/help-argument-secret-sentinel] directory empty
+PASS AC-3 rejected [help --key-file /nonexistent/help-argument-secret-sentinel] exit nonzero (1)
+PASS AC-3 rejected [help --key-file /nonexistent/help-argument-secret-sentinel] stdout empty
+PASS AC-3 rejected [help --key-file /nonexistent/help-argument-secret-sentinel] stderr contains [help accepts no arguments]
+PASS AC-3 rejected [help --key-file /nonexistent/help-argument-secret-sentinel] stderr no leak of [help-argument-secret-sentinel]
+PASS AC-3 rejected [help --key-file /nonexistent/help-argument-secret-sentinel] stderr no leak of [help-env-secret-sentinel]
+PASS AC-3 rejected [help --key-file /nonexistent/help-argument-secret-sentinel] stderr no leak of [key-secret-sentinel]
+PASS AC-3 rejected [help --key-file /nonexistent/help-argument-secret-sentinel] stderr no leak of [extra]
+PASS AC-3 rejected [help --key-file /nonexistent/help-argument-secret-sentinel] full stderr contains [Model Relay operation failed: help accepts no arguments]
+PASS AC-3 rejected [help --key-file /nonexistent/help-argument-secret-sentinel] directory empty
+PASS AC-3 rejected [help --data-dir=/nonexistent/help-argument-secret-sentinel] exit nonzero (1)
+PASS AC-3 rejected [help --data-dir=/nonexistent/help-argument-secret-sentinel] stdout empty
+PASS AC-3 rejected [help --data-dir=/nonexistent/help-argument-secret-sentinel] stderr contains [help accepts no arguments]
+PASS AC-3 rejected [help --data-dir=/nonexistent/help-argument-secret-sentinel] stderr no leak of [help-argument-secret-sentinel]
+PASS AC-3 rejected [help --data-dir=/nonexistent/help-argument-secret-sentinel] stderr no leak of [help-env-secret-sentinel]
+PASS AC-3 rejected [help --data-dir=/nonexistent/help-argument-secret-sentinel] stderr no leak of [key-secret-sentinel]
+PASS AC-3 rejected [help --data-dir=/nonexistent/help-argument-secret-sentinel] stderr no leak of [extra]
+PASS AC-3 rejected [help --data-dir=/nonexistent/help-argument-secret-sentinel] full stderr contains [Model Relay operation failed: help accepts no arguments]
+PASS AC-3 rejected [help --data-dir=/nonexistent/help-argument-secret-sentinel] directory empty
+PASS AC-3 rejected [help --unknown=/nonexistent/help-argument-secret-sentinel] exit nonzero (1)
+PASS AC-3 rejected [help --unknown=/nonexistent/help-argument-secret-sentinel] stdout empty
+PASS AC-3 rejected [help --unknown=/nonexistent/help-argument-secret-sentinel] stderr contains [help accepts no arguments]
+PASS AC-3 rejected [help --unknown=/nonexistent/help-argument-secret-sentinel] stderr no leak of [help-argument-secret-sentinel]
+PASS AC-3 rejected [help --unknown=/nonexistent/help-argument-secret-sentinel] stderr no leak of [help-env-secret-sentinel]
+PASS AC-3 rejected [help --unknown=/nonexistent/help-argument-secret-sentinel] stderr no leak of [key-secret-sentinel]
+PASS AC-3 rejected [help --unknown=/nonexistent/help-argument-secret-sentinel] stderr no leak of [extra]
+PASS AC-3 rejected [help --unknown=/nonexistent/help-argument-secret-sentinel] full stderr contains [Model Relay operation failed: help accepts no arguments]
+PASS AC-3 rejected [help --unknown=/nonexistent/help-argument-secret-sentinel] directory empty
+PASS AC-3 rejected [help empty-arg] exit nonzero (1)
+PASS AC-3 rejected [help empty-arg] stdout empty
+PASS AC-3 rejected [help empty-arg] stderr contains [help accepts no arguments]
+PASS AC-3 rejected [help empty-arg] directory empty
+PASS AC-3 version exit 0
+PASS AC-3 version stderr empty
+PASS AC-3 version stdout
+PASS AC-3 version directory empty
+PASS AC-3 --version exit 0
+PASS AC-3 --version stderr empty
+PASS AC-3 --version stdout
+PASS AC-3 --version directory empty
+PASS AC-3 rejected [version extra] exit nonzero (1)
+PASS AC-3 rejected [version extra] stdout empty
+PASS AC-3 rejected [version extra] stderr contains [version accepts no arguments]
+PASS AC-3 rejected [version extra] stderr no leak of [version-secret-sentinel]
+PASS AC-3 rejected [version extra] stderr no leak of [help-env-secret-sentinel]
+PASS AC-3 rejected [version extra] directory empty
+PASS AC-3 rejected [version --help] exit nonzero (1)
+PASS AC-3 rejected [version --help] stdout empty
+PASS AC-3 rejected [version --help] stderr contains [version accepts no arguments]
+PASS AC-3 rejected [version --help] stderr no leak of [version-secret-sentinel]
+PASS AC-3 rejected [version --help] stderr no leak of [help-env-secret-sentinel]
+PASS AC-3 rejected [version --help] directory empty
+PASS AC-3 rejected [version --data-dir /nonexistent/version-secret-sentinel] exit nonzero (1)
+PASS AC-3 rejected [version --data-dir /nonexistent/version-secret-sentinel] stdout empty
+PASS AC-3 rejected [version --data-dir /nonexistent/version-secret-sentinel] stderr contains [version accepts no arguments]
+PASS AC-3 rejected [version --data-dir /nonexistent/version-secret-sentinel] stderr no leak of [version-secret-sentinel]
+PASS AC-3 rejected [version --data-dir /nonexistent/version-secret-sentinel] stderr no leak of [help-env-secret-sentinel]
+PASS AC-3 rejected [version --data-dir /nonexistent/version-secret-sentinel] directory empty
+PASS AC-3 rejected [version --key-file /nonexistent/version-secret-sentinel] exit nonzero (1)
+PASS AC-3 rejected [version --key-file /nonexistent/version-secret-sentinel] stdout empty
+PASS AC-3 rejected [version --key-file /nonexistent/version-secret-sentinel] stderr contains [version accepts no arguments]
+PASS AC-3 rejected [version --key-file /nonexistent/version-secret-sentinel] stderr no leak of [version-secret-sentinel]
+PASS AC-3 rejected [version --key-file /nonexistent/version-secret-sentinel] stderr no leak of [help-env-secret-sentinel]
+PASS AC-3 rejected [version --key-file /nonexistent/version-secret-sentinel] directory empty
+PASS AC-3 rejected [--version extra] exit nonzero (1)
+PASS AC-3 rejected [--version extra] stdout empty
+PASS AC-3 rejected [--version extra] stderr contains [version accepts no arguments]
+PASS AC-3 rejected [--version extra] stderr no leak of [version-secret-sentinel]
+PASS AC-3 rejected [--version extra] stderr no leak of [help-env-secret-sentinel]
+PASS AC-3 rejected [--version extra] directory empty
+PASS AC-3 rejected [--version --help] exit nonzero (1)
+PASS AC-3 rejected [--version --help] stdout empty
+PASS AC-3 rejected [--version --help] stderr contains [version accepts no arguments]
+PASS AC-3 rejected [--version --help] stderr no leak of [version-secret-sentinel]
+PASS AC-3 rejected [--version --help] stderr no leak of [help-env-secret-sentinel]
+PASS AC-3 rejected [--version --help] directory empty
+PASS AC-3 rejected [--version --data-dir /nonexistent/version-secret-sentinel] exit nonzero (1)
+PASS AC-3 rejected [--version --data-dir /nonexistent/version-secret-sentinel] stdout empty
+PASS AC-3 rejected [--version --data-dir /nonexistent/version-secret-sentinel] stderr contains [version accepts no arguments]
+PASS AC-3 rejected [--version --data-dir /nonexistent/version-secret-sentinel] stderr no leak of [version-secret-sentinel]
+PASS AC-3 rejected [--version --data-dir /nonexistent/version-secret-sentinel] stderr no leak of [help-env-secret-sentinel]
+PASS AC-3 rejected [--version --data-dir /nonexistent/version-secret-sentinel] directory empty
+PASS AC-3 rejected [--version --key-file /nonexistent/version-secret-sentinel] exit nonzero (1)
+PASS AC-3 rejected [--version --key-file /nonexistent/version-secret-sentinel] stdout empty
+PASS AC-3 rejected [--version --key-file /nonexistent/version-secret-sentinel] stderr contains [version accepts no arguments]
+PASS AC-3 rejected [--version --key-file /nonexistent/version-secret-sentinel] stderr no leak of [version-secret-sentinel]
+PASS AC-3 rejected [--version --key-file /nonexistent/version-secret-sentinel] stderr no leak of [help-env-secret-sentinel]
+PASS AC-3 rejected [--version --key-file /nonexistent/version-secret-sentinel] directory empty
+PASS existing deployment-contract exit 0
+PASS existing deployment-contract stderr empty
+PASS existing deployment-contract JSON contract_version=1
+PASS existing deployment-contract directory empty
+PASS existing contract-extra exit nonzero (1)
+PASS existing contract-extra stdout empty
+PASS existing contract-extra stderr contains [unexpected arguments]
+PASS existing contract-extra directory empty
+PASS existing backup-missing exit nonzero (1)
+PASS existing backup-missing stdout empty
+PASS existing backup-missing stderr contains [--output required]
+PASS existing backup-missing directory empty
+PASS existing backup-badflag exit nonzero (1)
+PASS existing backup-badflag stdout empty
+PASS existing backup-badflag stderr contains [flag provided but not defined: -bogus]
+PASS existing backup-badflag directory empty
+PASS existing restore-missing exit nonzero (1)
+PASS existing restore-missing stdout empty
+PASS existing restore-missing stderr contains [--input required]
+PASS existing restore-missing directory empty
+PASS existing reset-missing exit nonzero (1)
+PASS existing reset-missing stdout empty
+PASS existing reset-missing stderr contains [--password-stdin required]
+PASS existing reset-missing directory empty
+PASS existing serve-nonloopback exit nonzero (1)
+PASS existing serve-nonloopback stdout empty
+PASS existing serve-nonloopback stderr contains [v0.1 requires an explicit loopback address]
+PASS existing serve-nonloopback directory empty
+PASS existing serve-badlisten exit nonzero (1)
+PASS existing serve-badlisten stdout empty
+PASS existing serve-badlisten stderr contains [invalid listen authority]
+PASS existing serve-badlisten directory empty
+PASS existing init-badflag exit nonzero (1)
+PASS existing init-badflag stdout empty
+PASS existing init-badflag stderr contains [flag provided but not defined: -bogus]
+PASS existing init-badflag directory empty
+PASS existing upgrade-badflag exit nonzero (1)
+PASS existing upgrade-badflag stdout empty
+PASS existing upgrade-badflag stderr contains [flag provided but not defined: -bogus]
+PASS existing upgrade-badflag directory empty
+PASS existing init-help exit nonzero (1)
+PASS existing init-help stdout empty
+PASS existing init-help stderr contains [Model Relay operation failed: flag: help requested]
+PASS existing init-help directory empty
+SUMMARY checks=372 failures=0

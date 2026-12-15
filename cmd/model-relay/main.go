@@ -21,9 +21,38 @@ import (
 
 var buildVersion = "dev"
 
+const topLevelHelp = `Model Relay
+
+Usage:
+  model-relay <command> [arguments]
+  model-relay --help | -h | help
+  model-relay --version
+
+Commands:
+  version              Print the build version (also: --version)
+  init                 Initialize an installation and print the administrator password once
+  serve                Run the local gateway service
+  backup               Back up an installation
+  restore              Restore an installation from a backup
+  upgrade              Upgrade an existing installation
+  deployment-contract  Print the deployment contract as JSON
+  reset-password       Reset the administrator password from standard input
+  help                 Show this help (also: -h, --help)
+`
+
 func run(args []string) error {
 	if len(args) == 0 {
 		return errors.New("usage: model-relay version|init|serve|backup|restore|upgrade|deployment-contract|reset-password (or --version)")
+	}
+	// Top-level help is a read-only local query: handle it before flag
+	// parsing, SQLITE_PATH lookup or any installation access so it works
+	// without initialized data or keys.
+	if args[0] == "--help" || args[0] == "-h" || args[0] == "help" {
+		if len(args) != 1 {
+			return errors.New("help accepts no arguments")
+		}
+		fmt.Fprint(os.Stdout, topLevelHelp)
+		return nil
 	}
 	// Version reporting is a read-only local query: handle it before flag
 	// parsing, SQLITE_PATH lookup or any installation access so it works
@@ -34,6 +63,13 @@ func run(args []string) error {
 		}
 		fmt.Fprintln(os.Stdout, buildVersion)
 		return nil
+	}
+	switch args[0] {
+	case "init", "serve", "backup", "restore", "upgrade", "deployment-contract", "reset-password":
+	default:
+		// Reject unknown top-level commands before shared flag parsing so
+		// flag errors never echo the unknown command or raw argument values.
+		return errors.New("unknown command")
 	}
 	flags := flag.NewFlagSet(args[0], flag.ContinueOnError)
 	directory := flags.String("data-dir", "data", "installation directory")

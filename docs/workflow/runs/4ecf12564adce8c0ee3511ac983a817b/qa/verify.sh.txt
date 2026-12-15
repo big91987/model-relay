@@ -1,0 +1,321 @@
+#!/bin/bash
+set -u
+ROOT="$PWD/test-results/qa/issue-230"
+BIN="$ROOT/bin/model-relay"
+WORK="$ROOT/work"
+rm -rf "$WORK"
+mkdir -p "$WORK"
+FAILURES=0
+CHECKS=0
+
+pass() { CHECKS=$((CHECKS+1)); printf 'PASS %s\n' "$1"; }
+fail() { CHECKS=$((CHECKS+1)); FAILURES=$((FAILURES+1)); printf 'FAIL %s\n' "$1"; }
+
+# run_case <name> <dir> <env-spec> -- args...
+# env-spec: "clean" (PATH only), "secret" (PATH + sentinel env vars), "default" (inherit)
+run_case() {
+  local name="$1" dir="$2" envspec="$3"; shift 3; shift # drop --
+  local out="$WORK/$name.out" err="$WORK/$name.err"
+  local rc=0
+  if [ "$envspec" = clean ]; then
+    (cd "$dir" && env -i PATH="$PATH" "$BIN" "$@") >"$out" 2>"$err" || rc=$?
+  elif [ "$envspec" = secret ]; then
+    (cd "$dir" && env -i PATH="$PATH" \
+      SQLITE_PATH="/nonexistent/help-env-secret-sentinel/relay.db" \
+      RELAY_KEY="key-secret-sentinel-xyz" \
+      MODEL_RELAY_ADMIN_PASSWORD="admin-secret-sentinel-xyz" \
+      "$BIN" "$@") >"$out" 2>"$err" || rc=$?
+  else
+    (cd "$dir" && "$BIN" "$@") >"$out" 2>"$err" || rc=$?
+  fi
+  LAST_RC=$rc; LAST_OUT="$out"; LAST_ERR="$err"
+}
+
+assert_eq() { # label actual expected
+  if [ "$2" = "$3" ]; then pass "$1"; else fail "$1 (got [$2], want [$3])"; fi
+}
+assert_nonzero() {
+  if [ "$1" -ne 0 ]; then pass "$2 exit nonzero ($1)"; else fail "$2 expected nonzero exit, got 0"; fi
+}
+assert_zero() {
+  if [ "$1" -eq 0 ]; then pass "$2 exit 0"; else fail "$2 expected exit 0, got $1"; fi
+}
+assert_empty() {
+  if [ ! -s "$1" ]; then pass "$2 empty"; else fail "$2 expected empty, got: $(tr '\n' '|' <"$1" | cut -c1-300)"; fi
+}
+assert_contains() {
+  if grep -Fq -- "$2" "$1"; then pass "$3 contains [$2]"; else fail "$3 missing [$2], got: $(tr '\n' '|' <"$1" | cut -c1-300)"; fi
+}
+assert_not_contains() {
+  if grep -Fq -- "$2" "$1"; then fail "$3 leaked [$2]"; else pass "$3 no leak of [$2]"; fi
+}
+assert_dir_empty() {
+  local n; n=$(find "$1" -mindepth 1 | wc -l | tr -d ' ')
+  assert_eq "$2 directory empty" "$n" "0"
+}
+assert_tree_hash() { # dir
+  (cd "$1" && find . -type f -print0 | sort -z | xargs -0 shasum -a 256 | shasum -a 256 | awk '{print $1}')
+}
+
+EXPECTED="$WORK/expected-help.txt"
+cat >"$EXPECTED" <<'EOF'
+Model Relay
+
+Usage:
+  model-relay <command> [arguments]
+  model-relay --help | -h | help
+  model-relay --version
+
+Commands:
+  version              Print the build version (also: --version)
+  init                 Initialize an installation and print the administrator password once
+  serve                Run the local gateway service
+  backup               Back up an installation
+  restore              Restore an installation from a backup
+  upgrade              Upgrade an existing installation
+  deployment-contract  Print the deployment contract as JSON
+  reset-password       Reset the administrator password from standard input
+  help                 Show this help (also: -h, --help)
+EOF
+
+echo "=== AC-1 top-level help entries ==="
+for entry in --help -h help; do
+  name="ac1-${entry//-/dash}"
+  d="$WORK/$name-dir"; mkdir -p "$d"
+  run_case "$name" "$d" clean -- "$entry"
+  assert_zero "$LAST_RC" "AC-1 $entry"
+  assert_empty "$LAST_ERR" "AC-1 $entry stderr"
+  if cmp -s "$LAST_OUT" "$EXPECTED"; then pass "AC-1 $entry stdout matches expected help"; else fail "AC-1 $entry stdout differs from expected help: $(head -c 300 "$LAST_OUT")"; fi
+  assert_dir_empty "$d" "AC-1 $entry"
+done
+HELP_OUT="$WORK/ac1-dashdashhelp.out"
+H_OUT="$WORK/ac1-dashh.out"
+HELPWORD_OUT="$WORK/ac1-help.out"
+cmp -s "$HELP_OUT" "$H_OUT" && pass "AC-1 --help and -h byte-identical" || fail "AC-1 --help and -h differ"
+cmp -s "$HELP_OUT" "$HELPWORD_OUT" && pass "AC-1 --help and help byte-identical" || fail "AC-1 --help and help differ"
+echo "help stdout sha256: $(shasum -a 256 "$HELP_OUT" | awk '{print $1}') bytes=$(wc -c < "$HELP_OUT" | tr -d ' ')"
+
+# Parse commands offered in help and verify each is a recognized top-level command.
+awk '/^Commands:/{f=1;next} f&&/^  [a-z]/{print $1}' "$HELP_OUT" | sort >"$WORK/help-commands.txt"
+printf '%s\n' backup deployment-contract help init reset-password restore serve upgrade version | sort >"$WORK/expected-commands.txt"
+if cmp -s "$WORK/help-commands.txt" "$WORK/expected-commands.txt"; then pass "AC-1 advertised commands match real dispatch set"; else fail "AC-1 advertised commands mismatch: $(cat "$WORK/help-commands.txt")"; fi
+for cmd in version init serve backup restore upgrade deployment-contract reset-password; do
+  if grep -Eq "^  $cmd[[:space:]]+[A-Za-z]" "$HELP_OUT"; then pass "AC-1 $cmd has description"; else fail "AC-1 $cmd missing or lacks description"; fi
+done
+grep -Fq "version              Print the build version (also: --version)" "$HELP_OUT" && pass "AC-1 version description advertises --version" || fail "AC-1 version description missing --version"
+
+echo "=== AC-2 local-state independence and secrecy ==="
+ro="$WORK/ac2-readonly-dir"; mkdir -p "$ro"; chmod 500 "$ro"
+for entry in --help -h help; do
+  name="ac2-ro-${entry//-/dash}"
+  run_case "$name" "$ro" clean -- "$entry"
+  assert_zero "$LAST_RC" "AC-2 read-only $entry"
+  assert_empty "$LAST_ERR" "AC-2 read-only $entry stderr"
+  cmp -s "$LAST_OUT" "$EXPECTED" && pass "AC-2 read-only $entry output identical" || fail "AC-2 read-only $entry output differs"
+  assert_dir_empty "$ro" "AC-2 read-only $entry"
+done
+chmod 700 "$ro"
+
+for entry in --help -h help; do
+  name="ac2-secret-${entry//-/dash}"
+  d="$WORK/$name-dir"; mkdir -p "$d"
+  run_case "$name" "$d" secret -- "$entry"
+  assert_zero "$LAST_RC" "AC-2 sentinel env $entry"
+  assert_empty "$LAST_ERR" "AC-2 sentinel env $entry stderr"
+  cmp -s "$LAST_OUT" "$EXPECTED" && pass "AC-2 sentinel env $entry output identical" || fail "AC-2 sentinel env $entry output differs"
+  for needle in help-env-secret-sentinel key-secret-sentinel admin-secret-sentinel; do
+    assert_not_contains "$LAST_OUT" "$needle" "AC-2 $entry stdout"
+    assert_not_contains "$LAST_ERR" "$needle" "AC-2 $entry stderr"
+  done
+  assert_dir_empty "$d" "AC-2 sentinel env $entry"
+done
+
+# Blank SQLITE_PATH must not affect help.
+d="$WORK/ac2-blank-dir"; mkdir -p "$d"
+for entry in --help -h help; do
+  name="ac2-blank-${entry//-/dash}"
+  out="$WORK/$name.out"; err="$WORK/$name.err"; rc=0
+  (cd "$d" && env -i PATH="$PATH" SQLITE_PATH="" "$BIN" "$entry") >"$out" 2>"$err" || rc=$?
+  assert_zero "$rc" "AC-2 blank SQLITE_PATH $entry"
+  assert_empty "$err" "AC-2 blank SQLITE_PATH $entry stderr"
+  cmp -s "$out" "$EXPECTED" && pass "AC-2 blank SQLITE_PATH $entry output identical" || fail "AC-2 blank SQLITE_PATH $entry output differs"
+done
+assert_dir_empty "$d" "AC-2 blank SQLITE_PATH"
+
+# Existing installation data and relay.key must be neither changed nor echoed.
+d="$WORK/ac2-sentinel-install"; mkdir -p "$d/data/backups"
+printf 'sentinel-database-bytes' >"$d/data/relay.db"
+printf 'sentinel-key-bytes' >"$d/relay.key"
+printf 'sentinel-backup-bytes' >"$d/data/backups/backup-1.json"
+before_hash=$(assert_tree_hash "$d")
+for entry in --help -h help; do
+  name="ac2-existing-${entry//-/dash}"
+  out="$WORK/$name.out"; err="$WORK/$name.err"; rc=0
+  (cd "$d" && env -i PATH="$PATH" SQLITE_PATH="$d/data/relay.db" "$BIN" "$entry") >"$out" 2>"$err" || rc=$?
+  assert_zero "$rc" "AC-2 existing install $entry"
+  assert_empty "$err" "AC-2 existing install $entry stderr"
+  cmp -s "$out" "$EXPECTED" && pass "AC-2 existing install $entry output identical" || fail "AC-2 existing install $entry output differs"
+  for needle in sentinel-database-bytes sentinel-key-bytes sentinel-backup-bytes relay.db; do
+    assert_not_contains "$out" "$needle" "AC-2 existing install $entry stdout"
+  done
+done
+after_hash=$(assert_tree_hash "$d")
+assert_eq "AC-2 existing install tree unchanged" "$before_hash" "$after_hash"
+entries=$(cd "$d" && find . -mindepth 1 | sort | tr '\n' ',')
+assert_eq "AC-2 existing install entries unchanged" "$entries" "./data,./data/backups,./data/backups/backup-1.json,./data/relay.db,./relay.key,"
+
+# Timing evidence: help exits promptly.
+timing=$(python3 - <<PY
+import subprocess, time
+bin_path = "$BIN"
+start = time.monotonic()
+p = subprocess.run([bin_path, "--help"], capture_output=True, text=True, cwd="$WORK/ac1-dashdashhelp-dir")
+print(f"rc={p.returncode} elapsed_ms={(time.monotonic()-start)*1000:.1f} stdout_bytes={len(p.stdout)} stderr_bytes={len(p.stderr)}")
+PY
+)
+echo "TIMING $timing"
+
+echo "=== AC-3 failures, adjacent commands, and version ==="
+# no arguments
+d="$WORK/ac3-noargs-dir"; mkdir -p "$d"
+run_case ac3-noargs "$d" clean --
+assert_nonzero "$LAST_RC" "AC-3 no arguments"
+assert_empty "$LAST_OUT" "AC-3 no arguments stdout"
+assert_contains "$LAST_ERR" "version" "AC-3 no arguments stderr"
+assert_contains "$LAST_ERR" "--version" "AC-3 no arguments stderr"
+assert_contains "$LAST_ERR" "model-relay version|init|serve|backup|restore|upgrade|deployment-contract|reset-password (or --version)" "AC-3 no arguments preserved usage"
+assert_dir_empty "$d" "AC-3 no arguments"
+
+# unknown commands and non-help variants
+idx=0
+for spec in \
+  "unknown-command" \
+  "unknown-command /nonexistent/unknown-secret-sentinel" \
+  "unknown-command --data-dir /nonexistent/unknown-secret-sentinel" \
+  "--data-dir /nonexistent/unknown-secret-sentinel" \
+  "-help" \
+  "--h" \
+  "--help=true" \
+  "help=true"
+do
+  idx=$((idx+1)); name="ac3-unknown-$idx"; d="$WORK/$name-dir"; mkdir -p "$d"
+  # split spec into args
+  read -r -a args <<<"$spec"
+  run_case "$name" "$d" secret -- "${args[@]}"
+  assert_nonzero "$LAST_RC" "AC-3 rejected [$spec]"
+  assert_empty "$LAST_OUT" "AC-3 rejected [$spec] stdout"
+  if [ "$idx" -le 4 ]; then
+    assert_contains "$LAST_ERR" "unknown command" "AC-3 rejected [$spec] stderr"
+  else
+    assert_contains "$LAST_ERR" "unknown command" "AC-3 rejected [$spec] stderr"
+  fi
+  assert_not_contains "$LAST_ERR" "unknown-secret-sentinel" "AC-3 rejected [$spec] stderr"
+  assert_not_contains "$LAST_ERR" "help-env-secret-sentinel" "AC-3 rejected [$spec] stderr"
+  assert_not_contains "$LAST_ERR" "unknown-command" "AC-3 rejected [$spec] stderr"
+  assert_not_contains "$LAST_OUT" "Model Relay" "AC-3 rejected [$spec] stdout"
+  assert_dir_empty "$d" "AC-3 rejected [$spec]"
+done
+
+# help entries with extra arguments
+idx=0
+while IFS= read -r spec; do
+  idx=$((idx+1)); name="ac3-helpextra-$idx"; d="$WORK/$name-dir"; mkdir -p "$d"
+  read -r -a args <<<"$spec"
+  run_case "$name" "$d" secret -- "${args[@]}"
+  assert_nonzero "$LAST_RC" "AC-3 rejected [$spec]"
+  assert_empty "$LAST_OUT" "AC-3 rejected [$spec] stdout"
+  assert_contains "$LAST_ERR" "help accepts no arguments" "AC-3 rejected [$spec] stderr"
+  for needle in help-argument-secret-sentinel help-env-secret-sentinel key-secret-sentinel "extra" "init" "--version"; do
+    # "init"/"--version" only fail leak check if they are in a bad echo context; error text is fixed.
+    if [ "$needle" = "init" ] || [ "$needle" = "--version" ]; then continue; fi
+    assert_not_contains "$LAST_ERR" "$needle" "AC-3 rejected [$spec] stderr"
+  done
+  assert_contains "$LAST_ERR" "Model Relay operation failed: help accepts no arguments" "AC-3 rejected [$spec] full stderr"
+  assert_dir_empty "$d" "AC-3 rejected [$spec]"
+done <<'EOF'
+--help extra
+-h extra
+help extra
+help init
+help --version
+--help --version
+--help --data-dir /nonexistent/help-argument-secret-sentinel
+-h --key-file /nonexistent/help-argument-secret-sentinel
+help --key-file /nonexistent/help-argument-secret-sentinel
+help --data-dir=/nonexistent/help-argument-secret-sentinel
+help --unknown=/nonexistent/help-argument-secret-sentinel
+EOF
+
+# Explicit empty-string argument after help must also fail without help output.
+d="$WORK/ac3-helpextra-empty-dir"; mkdir -p "$d"
+run_case ac3-helpextra-empty "$d" clean -- help ""
+assert_nonzero "$LAST_RC" "AC-3 rejected [help empty-arg]"
+assert_empty "$LAST_OUT" "AC-3 rejected [help empty-arg] stdout"
+assert_contains "$LAST_ERR" "help accepts no arguments" "AC-3 rejected [help empty-arg] stderr"
+assert_dir_empty "$d" "AC-3 rejected [help empty-arg]"
+
+# version entries preserved
+for entry in version --version; do
+  name="ac3-version-${entry//-/dash}"; d="$WORK/$name-dir"; mkdir -p "$d"
+  run_case "$name" "$d" clean -- "$entry"
+  assert_zero "$LAST_RC" "AC-3 $entry"
+  assert_empty "$LAST_ERR" "AC-3 $entry stderr"
+  assert_eq "AC-3 $entry stdout" "$(cat "$LAST_OUT")" "dev"
+  assert_dir_empty "$d" "AC-3 $entry"
+done
+idx=0
+while IFS= read -r spec; do
+  idx=$((idx+1)); name="ac3-versionextra-$idx"; d="$WORK/$name-dir"; mkdir -p "$d"
+  read -r -a args <<<"$spec"
+  run_case "$name" "$d" secret -- "${args[@]}"
+  assert_nonzero "$LAST_RC" "AC-3 rejected [$spec]"
+  assert_empty "$LAST_OUT" "AC-3 rejected [$spec] stdout"
+  assert_contains "$LAST_ERR" "version accepts no arguments" "AC-3 rejected [$spec] stderr"
+  assert_not_contains "$LAST_ERR" "version-secret-sentinel" "AC-3 rejected [$spec] stderr"
+  assert_not_contains "$LAST_ERR" "help-env-secret-sentinel" "AC-3 rejected [$spec] stderr"
+  assert_dir_empty "$d" "AC-3 rejected [$spec]"
+done <<'EOF'
+version extra
+version --help
+version --data-dir /nonexistent/version-secret-sentinel
+version --key-file /nonexistent/version-secret-sentinel
+--version extra
+--version --help
+--version --data-dir /nonexistent/version-secret-sentinel
+--version --key-file /nonexistent/version-secret-sentinel
+EOF
+
+# existing subcommands: dispatch and unchanged argument validation
+d="$WORK/ac3-existing-dir"; mkdir -p "$d"
+run_case ac3-contract "$d" clean -- deployment-contract
+assert_zero "$LAST_RC" "existing deployment-contract"
+assert_empty "$LAST_ERR" "existing deployment-contract stderr"
+python3 - "$LAST_OUT" <<'PY' && pass "existing deployment-contract JSON contract_version=1" || fail "existing deployment-contract JSON invalid"
+import json, sys
+data = json.load(open(sys.argv[1]))
+assert data["contract_version"] == 1 and data["storage"]["sqlite_path"] is True
+PY
+assert_dir_empty "$d" "existing deployment-contract"
+
+check_fail() { # label pattern args...
+  local label="$1" pattern="$2"; shift 2
+  local dir="$WORK/ac3-sub-$label-dir"; mkdir -p "$dir"
+  run_case "ac3-sub-$label" "$dir" clean -- "$@"
+  assert_nonzero "$LAST_RC" "existing $label"
+  assert_empty "$LAST_OUT" "existing $label stdout"
+  assert_contains "$LAST_ERR" "$pattern" "existing $label stderr"
+  assert_dir_empty "$dir" "existing $label"
+}
+check_fail contract-extra "unexpected arguments" deployment-contract extra
+check_fail backup-missing "--output required" backup
+check_fail backup-badflag "flag provided but not defined: -bogus" backup --bogus
+check_fail restore-missing "--input required" restore
+check_fail reset-missing "--password-stdin required" reset-password
+check_fail serve-nonloopback "v0.1 requires an explicit loopback address" serve --listen 0.0.0.0:5544
+check_fail serve-badlisten "invalid listen authority" serve --listen bad
+check_fail init-badflag "flag provided but not defined: -bogus" init --bogus
+check_fail upgrade-badflag "flag provided but not defined: -bogus" upgrade --bogus
+check_fail init-help "Model Relay operation failed: flag: help requested" init --help
+
+echo "SUMMARY checks=$CHECKS failures=$FAILURES"
+[ "$FAILURES" -eq 0 ]
