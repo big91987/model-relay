@@ -1356,6 +1356,301 @@ func seedUsageFixture(store *relay.Store) (string, error) {
 	return tenantID, nil
 }
 
+// usageKeyFixtureRow is the published shape of one seeded key row. It matches
+// the usage?group_by=key item contract so the browser journey can compare the
+// rendered table and summary with the prepared facts instead of hardcoding
+// derived amounts.
+type usageKeyFixtureRow struct {
+	KeyID              string `json:"key_id"`
+	Name               string `json:"name"`
+	KeyStatus          string `json:"key_status"`
+	Requests           int64  `json:"requests"`
+	FeeMicroUSD        string `json:"fee_micro_usd"`
+	CostMicroUSD       string `json:"cost_micro_usd"`
+	ReservedMicroUSD   string `json:"reserved_micro_usd"`
+	Pending            int64  `json:"pending"`
+	ConfirmedRequests  int64  `json:"confirmed_requests"`
+	PendingRequests    int64  `json:"pending_requests"`
+	NotChargedRequests int64  `json:"not_charged_requests"`
+	ZeroFeeRequests    int64  `json:"zero_fee_requests"`
+}
+
+type usageKeyFixture struct {
+	Tenant       string               `json:"tenant"`
+	TenantName   string               `json:"tenant_name"`
+	Rows         []usageKeyFixtureRow `json:"rows"`
+	Totals       map[string]any       `json:"totals"`
+	MissingKeyID string               `json:"missing_key_id"`
+	Unknown      map[string]any       `json:"unknown"`
+}
+
+type usageKeyFxAdmission struct {
+	pending     int64
+	feeReserved int64
+}
+
+type usageKeyFxCharge struct {
+	fee  int64
+	cost int64
+}
+
+// seedUsageKeysFixture writes one isolated tenant with 33 configured Key rows
+// (more than the 25-row table page) plus a non-empty missing-configuration Key
+// ID and unknown attribution history. It covers same-name distinct keys,
+// rotation history under one stable Key ID, disabled/revoked/expired history,
+// pending/not-charged/real-zero/confirmed states and an amount above 2^53. Only
+// harness data preparation; it never calls a supplier or touches product
+// write paths.
+func seedUsageKeysFixture(store *relay.Store) (usageKeyFixture, error) {
+	result := usageKeyFixture{}
+	suffix := make([]byte, 8)
+	if _, err := rand.Read(suffix); err != nil {
+		return result, err
+	}
+	token := hex.EncodeToString(suffix)
+	tenantID := "usage-keys-fixture-" + token
+	tenantName := "按Key夹具租户"
+	prefix := "usage-keys-key-" + token
+	result.Tenant = tenantID
+	result.TenantName = tenantName
+	transaction, err := store.DB.Begin()
+	if err != nil {
+		return result, err
+	}
+	defer transaction.Rollback()
+	if _, err := transaction.Exec("INSERT INTO tenants(id,name,active,created) VALUES(?,?,1,?)", tenantID, tenantName, "2026-09-01T00:00:00Z"); err != nil {
+		return result, err
+	}
+	randomBytes := func() ([]byte, error) {
+		value := make([]byte, 32)
+		_, err := rand.Read(value)
+		return value, err
+	}
+	insertKey := func(id, name string, enabled, revoked int, expires any, generations []map[string]any) error {
+		digest, err := randomBytes()
+		if err != nil {
+			return err
+		}
+		if _, err := transaction.Exec("INSERT INTO app_keys(id,name,digest,hint,enabled,created) VALUES(?,?,?,?,?,?)", id, name, digest, "fixture-hint", enabled, "2026-09-01T00:00:00Z"); err != nil {
+			return err
+		}
+		if _, err := transaction.Exec("INSERT INTO key_controls(key_id,tenant_id,application,expires,revoked,revision,legacy) VALUES(?,?,'tests',?,?,1,0)", id, tenantID, expires, revoked); err != nil {
+			return err
+		}
+		for index, generation := range generations {
+			genDigest, err := randomBytes()
+			if err != nil {
+				return err
+			}
+			if _, err := transaction.Exec("INSERT INTO key_generations(id,key_id,digest,hint,created,expires,retired) VALUES(?,?,?,?,?,?,?)",
+				fmt.Sprintf("%s-gen-%d", id, index+1), id, genDigest, "fixture-gen", fmt.Sprintf("2026-08-0%dT00:00:00Z", index+1), generation["expires"], generation["retired"]); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	insertRequest := func(keyID any, id, state, at string, admission *usageKeyFxAdmission, charges []usageKeyFxCharge) error {
+		if _, err := transaction.Exec("INSERT INTO requests(id,time,key_id,alias,model,stream,revision,state,error_code,upstream_status,duration_ms,prompt_tokens,completion_tokens,total_tokens) VALUES(?,?,?,'governed','controlled',0,1,?,'',200,10,1,1,2)", id, at, keyID, state); err != nil {
+			return err
+		}
+		if admission == nil {
+			return nil
+		}
+		key := keyID.(string)
+		if _, err := transaction.Exec("INSERT INTO admissions(request_id,tenant_id,key_id,period,minute,accepted,running,tokens_reserved,fee_reserved,pending) VALUES(?,?,?,'2026-09',?,'2026-09-01T12:00:00Z',0,0,?,?)",
+			id, tenantID, key, at, admission.feeReserved, admission.pending); err != nil {
+			return err
+		}
+		for index, charge := range charges {
+			if _, err := transaction.Exec("INSERT INTO charge_entries(id,request_id,ordinal,revision,period,input_tokens,output_tokens,cost,fee,reason,evidence) VALUES(?,?,1,1,'2026-09',1,1,?,?,'controlled','controlled')",
+				fmt.Sprintf("%s-charge-%d", id, index), id, charge.cost, charge.fee); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	var totalRequests, totalFee, totalCost, totalReserved, totalPending, totalConfirmed, totalPendingRequests, totalNotCharged, totalZero int64
+	appendRow := func(row usageKeyFixtureRow) {
+		row.FeeMicroUSD = fmt.Sprint(textInt64(row.FeeMicroUSD))
+		row.CostMicroUSD = fmt.Sprint(textInt64(row.CostMicroUSD))
+		row.ReservedMicroUSD = fmt.Sprint(textInt64(row.ReservedMicroUSD))
+		result.Rows = append(result.Rows, row)
+		totalRequests += row.Requests
+		totalFee += textInt64(row.FeeMicroUSD)
+		totalCost += textInt64(row.CostMicroUSD)
+		totalReserved += textInt64(row.ReservedMicroUSD)
+		totalPending += row.Pending
+		totalConfirmed += row.ConfirmedRequests
+		totalPendingRequests += row.PendingRequests
+		totalNotCharged += row.NotChargedRequests
+		totalZero += row.ZeroFeeRequests
+	}
+	// Same-name distinct keys.
+	for _, spec := range []struct {
+		suffix string
+		fee    int64
+		cost   int64
+	}{
+		{"same-a", 100, 10},
+		{"same-b", 200, 20},
+	} {
+		id := prefix + "-" + spec.suffix
+		if err := insertKey(id, "同名应用", 1, 0, nil, []map[string]any{{"retired": 0}}); err != nil {
+			return result, err
+		}
+		if err := insertRequest(id, id+"-req", "success", "2026-09-01T00:00:00Z", &usageKeyFxAdmission{}, []usageKeyFxCharge{{fee: spec.fee, cost: spec.cost}}); err != nil {
+			return result, err
+		}
+		appendRow(usageKeyFixtureRow{KeyID: id, Name: "同名应用", KeyStatus: "active", Requests: 1,
+			FeeMicroUSD: fmt.Sprint(spec.fee), CostMicroUSD: fmt.Sprint(spec.cost), ReservedMicroUSD: "0",
+			ConfirmedRequests: 1})
+	}
+	// Rotation history: same stable Key ID, old retired generation and new
+	// in-grace generation, before and after requests fold into one row.
+	rotatedID := prefix + "-rotated"
+	if err := insertKey(rotatedID, "轮换应用", 1, 0, nil, []map[string]any{
+		{"retired": 1},
+		{"retired": 0, "expires": "2099-01-01T00:00:00Z"},
+	}); err != nil {
+		return result, err
+	}
+	for index, spec := range []struct {
+		id, at string
+		fee    int64
+		cost   int64
+	}{
+		{rotatedID + "-before", "2026-09-01T01:00:00Z", 300, 30},
+		{rotatedID + "-after", "2026-09-01T02:00:00Z", 400, 40},
+	} {
+		if err := insertRequest(rotatedID, spec.id, "success", spec.at, &usageKeyFxAdmission{}, []usageKeyFxCharge{{fee: spec.fee, cost: spec.cost}}); err != nil {
+			return result, err
+		}
+		_ = index
+	}
+	appendRow(usageKeyFixtureRow{KeyID: rotatedID, Name: "轮换应用", KeyStatus: "rotation_grace", Requests: 2,
+		FeeMicroUSD: "700", CostMicroUSD: "70", ReservedMicroUSD: "0", ConfirmedRequests: 2})
+	// Disabled, revoked and expired keys keep their history in distinct rows.
+	for _, spec := range []struct {
+		suffix, name, status string
+		enabled, revoked     int
+		expires              any
+		fee, cost            int64
+	}{
+		{"disabled", "停用应用", "disabled", 0, 0, nil, 50, 5},
+		{"revoked", "撤销应用", "revoked", 1, 1, nil, 60, 6},
+		{"expired", "过期应用", "expired", 1, 0, "2000-01-01T00:00:00Z", 70, 7},
+	} {
+		id := prefix + "-" + spec.suffix
+		if err := insertKey(id, spec.name, spec.enabled, spec.revoked, spec.expires, []map[string]any{{"retired": 0}}); err != nil {
+			return result, err
+		}
+		if err := insertRequest(id, id+"-req", "success", "2026-09-01T00:00:00Z", &usageKeyFxAdmission{}, []usageKeyFxCharge{{fee: spec.fee, cost: spec.cost}}); err != nil {
+			return result, err
+		}
+		appendRow(usageKeyFixtureRow{KeyID: id, Name: spec.name, KeyStatus: spec.status, Requests: 1,
+			FeeMicroUSD: fmt.Sprint(spec.fee), CostMicroUSD: fmt.Sprint(spec.cost), ReservedMicroUSD: "0",
+			ConfirmedRequests: 1})
+	}
+	// Pending request with conservative reservation plus a rejected uncharged
+	// request: pending, not-charged and true zero stay distinguishable.
+	pendingID := prefix + "-pending"
+	if err := insertKey(pendingID, "待确认应用", 1, 0, nil, []map[string]any{{"retired": 0}}); err != nil {
+		return result, err
+	}
+	if err := insertRequest(pendingID, pendingID+"-req", "success", "2026-09-01T00:00:00Z",
+		&usageKeyFxAdmission{pending: 1, feeReserved: 777}, []usageKeyFxCharge{{fee: 13, cost: 2}}); err != nil {
+		return result, err
+	}
+	if err := insertRequest(pendingID, pendingID+"-rejected", "rejected", "2026-09-01T00:00:00Z", nil, nil); err != nil {
+		return result, err
+	}
+	appendRow(usageKeyFixtureRow{KeyID: pendingID, Name: "待确认应用", KeyStatus: "active", Requests: 2,
+		FeeMicroUSD: "13", CostMicroUSD: "2", ReservedMicroUSD: "777", Pending: 1, PendingRequests: 1,
+		NotChargedRequests: 1, ZeroFeeRequests: 1})
+	// Confirmed real zero.
+	zeroID := prefix + "-zero"
+	if err := insertKey(zeroID, "零费用应用", 1, 0, nil, []map[string]any{{"retired": 0}}); err != nil {
+		return result, err
+	}
+	if err := insertRequest(zeroID, zeroID+"-req", "success", "2026-09-01T00:00:00Z", &usageKeyFxAdmission{}, nil); err != nil {
+		return result, err
+	}
+	appendRow(usageKeyFixtureRow{KeyID: zeroID, Name: "零费用应用", KeyStatus: "active", Requests: 1,
+		FeeMicroUSD: "0", CostMicroUSD: "0", ReservedMicroUSD: "0", ConfirmedRequests: 1, ZeroFeeRequests: 1})
+	// Amount above 2^53 stays exact.
+	bigID := prefix + "-big"
+	if err := insertKey(bigID, "大额应用", 1, 0, nil, []map[string]any{{"retired": 0}}); err != nil {
+		return result, err
+	}
+	if err := insertRequest(bigID, bigID+"-req", "success", "2026-09-01T00:00:00Z", &usageKeyFxAdmission{}, []usageKeyFxCharge{{fee: 9007199254740993, cost: 1}}); err != nil {
+		return result, err
+	}
+	appendRow(usageKeyFixtureRow{KeyID: bigID, Name: "大额应用", KeyStatus: "active", Requests: 1,
+		FeeMicroUSD: "9007199254740993", CostMicroUSD: "1", ReservedMicroUSD: "0", ConfirmedRequests: 1})
+	// Batch rows bring the table above one page of 25 rows for paging/search.
+	for index := 1; index <= 24; index++ {
+		id := fmt.Sprintf("%s-batch-%02d", prefix, index)
+		name := fmt.Sprintf("批量应用 %02d", index)
+		fee := int64(1000 + index)
+		cost := int64(index)
+		if err := insertKey(id, name, 1, 0, nil, []map[string]any{{"retired": 0}}); err != nil {
+			return result, err
+		}
+		if err := insertRequest(id, id+"-req", "success", "2026-09-01T00:00:00Z", &usageKeyFxAdmission{}, []usageKeyFxCharge{{fee: fee, cost: cost}}); err != nil {
+			return result, err
+		}
+		appendRow(usageKeyFixtureRow{KeyID: id, Name: name, KeyStatus: "active", Requests: 1,
+			FeeMicroUSD: fmt.Sprint(fee), CostMicroUSD: fmt.Sprint(cost), ReservedMicroUSD: "0", ConfirmedRequests: 1})
+	}
+	// Non-empty Key ID whose configuration rows are absent: visible only in
+	// the platform all-tenant view through the existing visibility join.
+	missingID := prefix + "-missing"
+	if err := insertRequest(missingID, missingID+"-req", "success", "2026-09-01T00:00:00Z", nil, nil); err != nil {
+		return result, err
+	}
+	result.MissingKeyID = missingID
+	// Unknown attribution: NULL Key ID is pending (success without admission)
+	// or not-charged (rejected), never guessed.
+	if err := insertRequest(nil, prefix+"-unknown-pending", "success", "2026-09-01T00:00:00Z", nil, nil); err != nil {
+		return result, err
+	}
+	if err := insertRequest(nil, prefix+"-unknown-rejected", "rejected", "2026-09-01T00:00:00Z", nil, nil); err != nil {
+		return result, err
+	}
+	result.Unknown = map[string]any{
+		"requests":             int64(2),
+		"fee_micro_usd":        "0",
+		"cost_micro_usd":       "0",
+		"reserved_micro_usd":   "0",
+		"pending":              int64(0),
+		"confirmed_requests":   int64(0),
+		"pending_requests":     int64(1),
+		"not_charged_requests": int64(1),
+		"zero_fee_requests":    int64(1),
+	}
+	result.Totals = map[string]any{
+		"requests":             totalRequests,
+		"fee_micro_usd":        fmt.Sprint(totalFee),
+		"cost_micro_usd":       fmt.Sprint(totalCost),
+		"reserved_micro_usd":   fmt.Sprint(totalReserved),
+		"pending":              totalPending,
+		"confirmed_requests":   totalConfirmed,
+		"pending_requests":     totalPendingRequests,
+		"not_charged_requests": totalNotCharged,
+		"zero_fee_requests":    totalZero,
+	}
+	if err := transaction.Commit(); err != nil {
+		return result, err
+	}
+	return result, nil
+}
+
+func textInt64(value string) int64 {
+	var parsed int64
+	fmt.Sscan(value, &parsed)
+	return parsed
+}
+
 func openConsoleHandler(location relay.Location, authority, testAuthority string) (http.Handler, func() error, error) {
 	return openConsoleHandlerWithSeed(location, authority, testAuthority, "")
 }
@@ -1397,7 +1692,7 @@ func openConsoleHandlerWithSeed(location relay.Location, authority, testAuthorit
 	if seedToken != "" {
 		production := handler
 		handler = http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
-			if request.Method != http.MethodPost || request.URL.Path != "/test/seed-usage" {
+			if request.Method != http.MethodPost || (request.URL.Path != "/test/seed-usage" && request.URL.Path != "/test/seed-usage-keys") {
 				production.ServeHTTP(writer, request)
 				return
 			}
@@ -1405,12 +1700,21 @@ func openConsoleHandlerWithSeed(location relay.Location, authority, testAuthorit
 				http.NotFound(writer, request)
 				return
 			}
+			writer.Header().Set("Content-Type", "application/json")
+			if request.URL.Path == "/test/seed-usage-keys" {
+				fixture, err := seedUsageKeysFixture(store)
+				if err != nil {
+					http.Error(writer, err.Error(), http.StatusInternalServerError)
+					return
+				}
+				_ = json.NewEncoder(writer).Encode(fixture)
+				return
+			}
 			tenant, err := seedUsageFixture(store)
 			if err != nil {
 				http.Error(writer, err.Error(), http.StatusInternalServerError)
 				return
 			}
-			writer.Header().Set("Content-Type", "application/json")
 			fmt.Fprintf(writer, `{"tenant":%q}`, tenant)
 		})
 	}

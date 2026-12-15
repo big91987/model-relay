@@ -202,8 +202,8 @@ describe('records clear filters', () => {
     expect(latestQuery().get('page')).toBe('2');
     expect(latestQuery().get('model')).toBe('journey-one');
 
-    // The page number is part of the page key, so page 2 remounts the page and
-    // the clear control from page 1; click the current mounted button.
+    // The page stays mounted across page/filter changes; clearing from page 2
+    // uses the same form and resets the page number and draft inputs.
     fireEvent.click(screen.getByRole('button', { name: '清除筛选' }));
     await waitFor(() => {
       const latest = latestQuery();

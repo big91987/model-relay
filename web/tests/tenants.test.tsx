@@ -308,6 +308,10 @@ describe('tenants name search', () => {
     window.location.hash = '#/tenants';
     renderApp();
     expect(await screen.findByText('Scoped One')).toBeInTheDocument();
+    // Wait for the page's own data read to finish: the tenant selector in the
+    // shell already lists "Scoped One", so the name alone can resolve before
+    // the tenants table and search region have rendered.
+    expect(await screen.findByRole('search')).toBeInTheDocument();
     expect(screen.getByLabelText('当前租户')).toHaveValue('tenant-scope-one');
     expectCount(2, 2);
     expect(screen.queryByRole('button', { name: '创建租户' })).toBeNull();

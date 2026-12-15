@@ -1,4 +1,5 @@
 import {readFile} from 'node:fs/promises';
+import {seedUsageKeys} from '../usage-fixture.mjs';
 
 // 用量分析页筛选：最近时间范围快捷项仅在本地草稿填入精确 UTC 的 1 小时/24 小时
 // 范围、保留其他草稿字段、不触发查询；已应用条件时一键清除筛选、清空草稿并
@@ -293,4 +294,284 @@ export default async ({page, nav, width, capture, check, seedUsage}) => {
   check((await page.getByLabel('当前租户').inputValue()) === primary.tenant, '非法时间报错清除后当前租户不变');
   const afterErrorClear = usageRequests[usageRequests.length - 1];
   check(afterErrorClear.get('tenant') === primary.tenant && noFilters(afterErrorClear), '非法时间报错清除后以空筛选重读当前租户');
+
+  // ---- 按应用 Key 对账（AC-1～AC-4） ----
+  const keyPrimary = await seedUsageKeys();
+  const keyOther = await seedUsageKeys();
+  const moneyText = micro => {
+    const amount = BigInt(String(micro));
+    const negative = amount < 0n;
+    const absolute = negative ? -amount : amount;
+    return `${negative ? '-' : ''}${absolute / 1000000n}.${String(absolute % 1000000n).padStart(6, '0')} USD`;
+  };
+  const TOTALS_FIELDS = ['requests', 'fee_micro_usd', 'cost_micro_usd', 'reserved_micro_usd', 'pending', 'confirmed_requests', 'pending_requests', 'not_charged_requests', 'zero_fee_requests'];
+  const KEY_ITEM_FIELDS = ['key_id', 'name', 'key_status', ...TOTALS_FIELDS];
+  const waitUsage = predicate => page.waitForResponse(response => {
+    const url = new URL(response.url());
+    return response.request().method() === 'GET' && url.pathname === '/admin/api/usage' && predicate(url.searchParams, response);
+  });
+  const readUsage = async response => {
+    const text = await response.text();
+    let body = null;
+    try { body = JSON.parse(text); } catch {}
+    return {status: response.status(), params: new URL(response.url()).searchParams, text, body};
+  };
+  const assertKeyPayload = (response, label) => {
+    check(response.status === 200, `${label}返回 200`);
+    check(response.body?.group_by === 'key', `${label}回显 group_by=key`);
+    check(!!response.body?.items && Array.isArray(response.body.items), `${label}包含 items`);
+    check(!!response.body?.unknown_key, `${label}包含 unknown_key`);
+    check(!response.text.includes('"digest"') && !response.text.includes('"hint"') && !response.text.includes('"secret"') && !response.text.includes('mr_'), `${label}响应不含密钥派生字段`);
+    check(Object.keys(response.body).sort().join(',') === ['applied_time', 'currency', 'group_by', 'items', 'totals', 'unknown_is_not_zero', 'unknown_key'].sort().join(','), `${label}顶层字段固定`);
+    const sums = Object.fromEntries(TOTALS_FIELDS.map(name => [name, 0n]));
+    for (const item of response.body.items) {
+      check(Object.keys(item).sort().join(',') === [...KEY_ITEM_FIELDS].sort().join(','), `${label}行字段固定且不含凭据`);
+      for (const name of TOTALS_FIELDS) sums[name] += BigInt(String(item[name]));
+    }
+    for (const name of TOTALS_FIELDS) {
+      check(sums[name].toString() === BigInt(String(response.body.totals[name])).toString(), `${label}各行相加等于合计 ${name}`);
+      check(response.body.unknown_key[name] !== undefined, `${label} unknown_key 含 ${name}`);
+    }
+  };
+  const expectedRows = new Map(keyPrimary.rows.map(row => [row.key_id, row]));
+  const groupModel = page.getByRole('button', {name: '按模型', exact: true});
+  const groupKey = page.getByRole('button', {name: '按应用 Key', exact: true});
+  const undoKey = page.getByRole('button', {name: '撤销按 Key 筛选', exact: true});
+  const listSearch = page.getByLabel('搜索当前列表');
+  const keyInput = page.getByLabel('Key ID', {exact: true});
+  const selectKeyTenant = async (tenant, label) => {
+    const pending = waitUsage(params => (params.get('tenant') || '') === tenant);
+    await page.locator('#tenant').selectOption(tenant);
+    await page.waitForFunction(id => (new URLSearchParams(location.hash.split('?')[1] || '').get('tenant') || '') === id, tenant);
+    const response = await readUsage(await pending);
+    check(response.status === 200, `${label}切换租户读取成功`);
+    return response;
+  };
+  const searchKeyRow = async keyID => {
+    await listSearch.fill(keyID);
+    const row = page.locator('#content tbody tr').filter({hasText: keyID});
+    await row.first().waitFor();
+    return row.first();
+  };
+
+  // 选定主夹具租户：默认仍按模型查看，新增分组开关可用。
+  await selectKeyTenant(keyPrimary.tenant, '主夹具');
+  await nav('用量分析');
+  await summary.getByText(`共 ${keyPrimary.totals.requests} 条请求`).waitFor();
+  check(await groupModel.isVisible() && await groupKey.isVisible(), '用量分析显示按模型/按应用 Key 分组开关');
+  check(await groupModel.getAttribute('aria-pressed') === 'true', '默认按模型查看');
+  for (const button of [groupModel, groupKey]) {
+    const box = await button.boundingBox();
+    check(!!box && box.x >= 0 && box.x + box.width <= width, '分组按钮位于视口内可操作');
+  }
+
+  const keyFirstPromise = waitUsage(params => params.get('tenant') === keyPrimary.tenant && params.get('group_by') === 'key');
+  await groupKey.click();
+  const keyFirst = await readUsage(await keyFirstPromise);
+  assertKeyPayload(keyFirst, '主租户按Key');
+  await summary.getByText('分组方式：按应用 Key（Key ID 为稳定归属，名称取自当前配置）。').waitFor();
+  check(keyFirst.body.items.length === keyPrimary.rows.length, '服务端返回全部 Key 行（含翻页外）');
+  for (const item of keyFirst.body.items) {
+    const expected = expectedRows.get(item.key_id);
+    check(!!expected, '返回行属于夹具 Key ID');
+    for (const name of KEY_ITEM_FIELDS) {
+      check(String(item[name]) === String(expected[name]), `服务端行 ${item.key_id} 字段 ${name} 与夹具一致`);
+    }
+  }
+  for (const name of TOTALS_FIELDS) {
+    check(String(keyFirst.body.totals[name]) === String(keyPrimary.totals[name]), `服务端合计 ${name} 与夹具一致`);
+  }
+  const summaryKeyText = await summary.textContent();
+  for (const expected of [
+    `共 ${keyPrimary.totals.requests} 条请求`,
+    `已确认租户费合计 ${moneyText(keyPrimary.totals.fee_micro_usd)}`,
+    `已确认供应商成本合计 ${moneyText(keyPrimary.totals.cost_micro_usd)}`,
+    `保守预留（非实际费用）${moneyText(keyPrimary.totals.reserved_micro_usd)}`,
+    `已定稿 ${keyPrimary.totals.confirmed_requests} · 待确认/未知 ${keyPrimary.totals.pending_requests} · 未计费 ${keyPrimary.totals.not_charged_requests}`,
+    `其中真实零费用 ${keyPrimary.totals.zero_fee_requests} 条`,
+  ]) {
+    check(summaryKeyText.includes(expected), `按Key顶部合计显示「${expected}」`);
+  }
+  check(summaryKeyText.includes('存在待确认记录：上述已确认合计不是最终总额。'), '按Key待确认提示可见');
+  await capture();
+
+  // 33 行分两页；翻页和表内搜索都不改变服务端合计。
+  await page.locator('#content').getByText(`第1组 · 共${keyPrimary.rows.length}项`).waitFor();
+  check(await page.locator('#content tbody tr').count() === 25, '按Key表格首组 25 行');
+  const summaryBeforePage = await summary.textContent();
+  await page.getByRole('button', {name: '下一组', exact: true}).click();
+  await page.locator('#content').getByText(`第2组 · 共${keyPrimary.rows.length}项`).waitFor();
+  check(await summary.textContent() === summaryBeforePage, '翻页不改变顶部合计');
+  await capture();
+  await listSearch.fill('同名应用');
+  await page.locator('#content tbody tr').filter({hasText: '同名应用'}).first().waitFor();
+  check(await page.locator('#content tbody tr').count() === 2, '同名不同 Key 分成两行');
+  const sameRows = await page.locator('#content tbody tr').filter({hasText: '同名应用'}).allTextContents();
+  const sameA = keyPrimary.rows.find(row => row.key_id.endsWith('-same-a'));
+  const sameB = keyPrimary.rows.find(row => row.key_id.endsWith('-same-b'));
+  check(sameRows.some(text => text.includes(sameA.key_id) && text.includes('已启用') && text.includes('0.000100 USD')), '同名应用 A 名称/ID/费用正确');
+  check(sameRows.some(text => text.includes(sameB.key_id) && text.includes('已启用') && text.includes('0.000200 USD')), '同名应用 B 名称/ID/费用正确');
+  check(await summary.textContent() === summaryBeforePage, '表内搜索不改变顶部合计');
+
+  const rotatedRow = keyPrimary.rows.find(row => row.key_id.endsWith('-rotated'));
+  let rowText = await (await searchKeyRow(rotatedRow.key_id)).textContent();
+  check(rowText.includes('轮换应用') && rowText.includes('过渡中') && rowText.includes('0.000700 USD'), '轮换前后请求归入同一 Key 行');
+  for (const expectation of [
+    {suffix: '-disabled', name: '停用应用', status: '已停用', fee: '0.000050 USD'},
+    {suffix: '-revoked', name: '撤销应用', status: '已撤销', fee: '0.000060 USD'},
+    {suffix: '-expired', name: '过期应用', status: '已过期', fee: '0.000070 USD'},
+  ]) {
+    const keyRow = keyPrimary.rows.find(row => row.key_id.endsWith(expectation.suffix));
+    rowText = await (await searchKeyRow(keyRow.key_id)).textContent();
+    check(rowText.includes(expectation.name) && rowText.includes(expectation.status) && rowText.includes(expectation.fee), `停用/撤销/过期历史保留 ${expectation.suffix}`);
+  }
+  const pendingRow = keyPrimary.rows.find(row => row.key_id.endsWith('-pending'));
+  rowText = await (await searchKeyRow(pendingRow.key_id)).textContent();
+  check(rowText.includes('待确认应用') && rowText.includes('非最终，含待确认') && rowText.includes('0.000777 USD'), '待确认行显示保守预留与非最终标记');
+  const zeroRow = keyPrimary.rows.find(row => row.key_id.endsWith('-zero'));
+  rowText = await (await searchKeyRow(zeroRow.key_id)).textContent();
+  check(rowText.includes('零费用应用') && rowText.includes('0.000000 USD') && !rowText.includes('非最终'), '已确认真实零费用与待确认可分辨');
+  const bigRow = keyPrimary.rows.find(row => row.key_id.endsWith('-big'));
+  rowText = await (await searchKeyRow(bigRow.key_id)).textContent();
+  check(rowText.includes('大额应用') && rowText.includes(moneyText(bigRow.fee_micro_usd)), '超 2^53 金额精确显示');
+  // 缺失配置与未知行不在租户范围；租户范围搜索不到缺失 Key ID。
+  await listSearch.fill(keyPrimary.missing_key_id);
+  await page.locator('#content').getByText('当前范围暂无数据').waitFor();
+  check(await page.locator('#content tbody tr').count() === 0, '租户范围不含缺失配置的 Key 行');
+  await listSearch.fill('');
+  await page.locator('#content').getByText(/共\d+项/).waitFor();
+
+  // 切换分组本身不改变导出集合；按模型导出与按 Key 导出一致。
+  const keyExportCsv = await exportCSV();
+  const keyExportRows = parseExportRows(keyExportCsv);
+  const keyExportParams = exportRequests[exportRequests.length - 1];
+  check(keyExportRows.length === keyPrimary.totals.requests, '按Key分组时导出为当前租户全部请求明细');
+  check(keyExportParams.get('tenant') === keyPrimary.tenant && !keyExportParams.get('group_by'), '按Key导出不携带 group_by 且保持当前租户');
+  const modelSwitch = waitUsage(params => params.get('tenant') === keyPrimary.tenant && !params.get('group_by'));
+  await groupModel.click();
+  const modelSwitchResponse = await readUsage(await modelSwitch);
+  check(modelSwitchResponse.status === 200 && modelSwitchResponse.body.group_by === 'model', '切回按模型沿用同一租户条件');
+  await summary.getByText('分组方式：按应用 Key（Key ID 为稳定归属，名称取自当前配置）。').waitFor({state: 'detached'});
+  const modelExportCsv = await exportCSV();
+  check(modelExportCsv === keyExportCsv, '切换分组不改变导出行列与范围');
+  const keyAgain = waitUsage(params => params.get('tenant') === keyPrimary.tenant && params.get('group_by') === 'key');
+  await groupKey.click();
+  await keyAgain;
+
+  // 从确定归属的一行按 Key 筛选并撤销；筛选期间导出按已应用条件缩小。
+  let row = await searchKeyRow(sameA.key_id);
+  const filterResponse = waitUsage(params => params.get('tenant') === keyPrimary.tenant && params.get('group_by') === 'key' && params.get('key') === sameA.key_id);
+  await row.getByRole('button', {name: '按此 Key 筛选', exact: true}).click();
+  const filteredKey = await readUsage(await filterResponse);
+  assertKeyPayload(filteredKey, '按Key筛选');
+  check(filteredKey.body.items.length === 1 && filteredKey.body.items[0].key_id === sameA.key_id, '行筛选后只返回该 Key 行');
+  check(Number(filteredKey.body.totals.requests) === 1 && filteredKey.body.totals.fee_micro_usd === '100', '行筛选后合计为点击行范围');
+  await summary.getByText('共 1 条请求').waitFor();
+  check((await summary.textContent()).includes('已确认租户费合计 0.000100 USD'), '行筛选后界面合计更新为该 Key');
+  check(await keyInput.inputValue() === sameA.key_id, '行筛选写入 Key ID 已应用条件');
+  check(await undoKey.isVisible(), '行筛选后显示撤销按钮');
+  await capture();
+  const filteredCsv = parseExportRows(await exportCSV());
+  const filteredExportParams = exportRequests[exportRequests.length - 1];
+  check(filteredCsv.length === 1 && filteredCsv[0].key_id === sameA.key_id, '行筛选生效后导出按已应用 Key 缩小');
+  check(filteredExportParams.get('key') === sameA.key_id && !filteredExportParams.get('group_by'), '行筛选导出带已应用 Key 且不带 group_by');
+  const undoResponse = waitUsage(params => params.get('tenant') === keyPrimary.tenant && params.get('group_by') === 'key' && !params.get('key'));
+  await undoKey.click();
+  const undone = await readUsage(await undoResponse);
+  assertKeyPayload(undone, '撤销按Key筛选');
+  await summary.getByText(`共 ${keyPrimary.totals.requests} 条请求`).waitFor();
+  check(await keyInput.inputValue() === '', '撤销后 Key ID 条件恢复为空');
+  check(await undoKey.count() === 0, '撤销后不再显示撤销按钮');
+
+  // 其他已应用条件在行筛选与撤销中被保留。
+  await model.fill('governed');
+  const appliedModel = waitUsage(params => params.get('model') === 'governed' && params.get('group_by') === 'key');
+  await page.getByRole('button', {name: '筛选', exact: true}).click();
+  await readUsage(await appliedModel);
+  await summary.getByText(`共 ${keyPrimary.totals.requests} 条请求`).waitFor();
+  row = await searchKeyRow(sameA.key_id);
+  const combined = waitUsage(params => params.get('model') === 'governed' && params.get('key') === sameA.key_id && params.get('group_by') === 'key');
+  await row.getByRole('button', {name: '按此 Key 筛选', exact: true}).click();
+  await readUsage(await combined);
+  await summary.getByText('共 1 条请求').waitFor();
+  const combinedUndo = waitUsage(params => params.get('model') === 'governed' && !params.get('key') && params.get('group_by') === 'key');
+  await undoKey.click();
+  const combinedUndone = await readUsage(await combinedUndo);
+  check(combinedUndone.params.get('model') === 'governed', '撤销仅恢复 Key 条件并保留其他已应用条件');
+  check(combinedUndone.body.totals.requests === keyPrimary.totals.requests, '撤销后恢复点击前完整范围合计');
+  const clearedFilters = waitUsage(params => params.get('tenant') === keyPrimary.tenant && !params.get('model') && params.get('group_by') === 'key');
+  await clear.click();
+  await readUsage(await clearedFilters);
+  await summary.getByText(`共 ${keyPrimary.totals.requests} 条请求`).waitFor();
+  check(await model.inputValue() === '', '清除筛选清空已应用条件');
+
+  // AC-4：切换租户只显示新租户，分组重置为按模型且旧租户 Key 行不残留。
+  const switched = await selectKeyTenant(keyOther.tenant, '次夹具');
+  check(!switched.params.get('group_by'), '切换租户重置分组为按模型');
+  check(await keyInput.inputValue() === '' && await undoKey.count() === 0, '切换租户清空 Key 条件与撤销');
+  await summary.getByText(`共 ${keyOther.totals.requests} 条请求`).waitFor();
+  const otherKeySeed = keyOther.rows.find(row => row.key_id.endsWith('-same-a'));
+  const primaryKeySeed = keyPrimary.rows.find(row => row.key_id.endsWith('-same-a'));
+  const otherKeyResponse = waitUsage(params => params.get('tenant') === keyOther.tenant && params.get('group_by') === 'key');
+  await groupKey.click();
+  const otherPayload = await readUsage(await otherKeyResponse);
+  assertKeyPayload(otherPayload, '次租户按Key');
+  const otherIDs = new Set(keyOther.rows.map(row => row.key_id));
+  const primaryIDs = new Set(keyPrimary.rows.map(row => row.key_id));
+  check(otherPayload.body.items.every(item => otherIDs.has(item.key_id)), '次租户响应只含该租户 Key 行');
+  check(otherPayload.body.items.every(item => !primaryIDs.has(item.key_id)), '次租户响应不残留主租户 Key 行');
+  await summary.getByText(`共 ${keyOther.totals.requests} 条请求`).waitFor();
+  row = await searchKeyRow(otherKeySeed.key_id);
+  check((await row.textContent()).includes(otherKeySeed.key_id) && (await row.textContent()).includes('同名应用'), '界面显示次租户 Key 行');
+  check((await summary.textContent()).includes(moneyText(keyOther.totals.fee_micro_usd)), '界面合计为次租户数据');
+  await listSearch.fill(primaryKeySeed.key_id);
+  await page.locator('#content').getByText('当前范围暂无数据').waitFor();
+  check(await page.locator('#content tbody tr').count() === 0, '界面不残留主租户 Key 行');
+  await listSearch.fill('');
+
+  // 失败时结果区只保留错误与重试，不继续显示旧范围结果；修正后恢复。
+  await selectKeyTenant(keyPrimary.tenant, '回到主夹具');
+  await summary.getByText(`共 ${keyPrimary.totals.requests} 条请求`).waitFor();
+  const backKey = waitUsage(params => params.get('tenant') === keyPrimary.tenant && params.get('group_by') === 'key');
+  await groupKey.click();
+  await readUsage(await backKey);
+  await summary.getByText('分组方式：按应用 Key（Key ID 为稳定归属，名称取自当前配置）。').waitFor();
+  await from.fill('not-a-time');
+  const failure = waitUsage(params => params.get('tenant') === keyPrimary.tenant && params.get('group_by') === 'key' && params.get('from') === 'not-a-time');
+  await page.getByRole('button', {name: '筛选', exact: true}).click();
+  const failedResponse = await readUsage(await failure);
+  check(failedResponse.status === 400, '非法时间返回 400');
+  await page.locator('#content').getByText(/读取失败：时间筛选无效/).waitFor();
+  check(await summary.count() === 0, '失败时不显示旧范围合计');
+  check(await page.locator('#content tbody tr').count() === 0, '失败时不显示旧范围行');
+  check(await from.inputValue() === 'not-a-time' && await groupKey.isVisible(), '失败时筛选表单与分组控件仍可修正');
+  await capture();
+  const recovered = waitUsage(params => params.get('tenant') === keyPrimary.tenant && params.get('group_by') === 'key' && !params.get('from'));
+  await clear.click();
+  await readUsage(await recovered);
+  await summary.getByText(`共 ${keyPrimary.totals.requests} 条请求`).waitFor();
+  check(await page.locator('#content').getByText(/读取失败：/).count() === 0, '修正清除后错误消失并恢复当前范围');
+  check(await page.locator('#content').getByText(`第1组 · 共${keyPrimary.rows.length}项`).count() === 1, '恢复后按Key行重新显示');
+
+  // 平台管理员全部租户范围：缺失配置与未知归属单列且不丢金额。
+  const allTenants = await selectKeyTenant('', '全部租户');
+  check(allTenants.status === 200, '平台全部租户读取成功');
+  const allKey = waitUsage(params => !params.get('tenant') && params.get('group_by') === 'key');
+  await groupKey.click();
+  const allPayload = await readUsage(await allKey);
+  assertKeyPayload(allPayload, '全部租户按Key');
+  await summary.getByText('分组方式：按应用 Key（Key ID 为稳定归属，名称取自当前配置）。').waitFor();
+  row = await searchKeyRow(keyPrimary.missing_key_id);
+  rowText = await row.textContent();
+  check(rowText.includes('记录缺失') && rowText.includes(keyPrimary.missing_key_id), '配置缺失的 Key ID 成行且只标记录缺失');
+  check(!rowText.includes('同名应用'), '配置缺失行不猜测名称');
+  await listSearch.fill('unknown');
+  const unknownRow = page.locator('#content tbody tr').filter({hasText: '归属未知'});
+  await unknownRow.first().waitFor();
+  rowText = await unknownRow.first().textContent();
+  check(rowText.includes('归属未知') && !rowText.includes(keyPrimary.missing_key_id), '未知归属单列且不展示 Key ID/名称');
+  check(await unknownRow.first().getByRole('button', {name: '按此 Key 筛选', exact: true}).count() === 0, '未知行不提供按 Key 筛选');
+  check((await summary.textContent()).includes('应用 Key 归属未知：'), '全部租户摘要解释未知归属行');
+  await listSearch.fill('');
+  await capture();
 };

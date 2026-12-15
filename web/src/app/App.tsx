@@ -419,7 +419,11 @@ export default function App() {
 
   const PageComponent = PAGE_COMPONENTS[page];
   const inviteVisible = Boolean(invitationToken) && !inviteLogin && !inviteMessage;
-  const pageKey = `${page}|${tenant}|${revision}|${pageNumber}|${JSON.stringify(filters)}`;
+  // Only an identity transition (page, tenant, revision) remounts the page,
+  // resetting feature-owned interaction state. Filter and page-number changes
+  // stay inside the mounted page: the feature's data dependency re-reads and
+  // shared FilterForm synchronizes its draft to the applied conditions.
+  const pageKey = `${page}|${tenant}|${revision}`;
 
   if (boot === 'loading') {
     return (

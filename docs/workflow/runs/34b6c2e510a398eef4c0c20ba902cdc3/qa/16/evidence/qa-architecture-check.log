@@ -1,0 +1,7 @@
+# Independent QA static architecture check (2026-12-15T13:55:40Z)
+$ make architecture-check
+npm ci --ignore-scripts --no-audit --no-fund --prefix .harness/archcheck
+
+added 18 packages in 273ms
+python3 -I .harness/archcheck/inspect_project.py
+{"status": "conformant", "snapshot": "d0465070d7b7059deca6b198116301f529255e857c02f7f49450ba3e79e1227b", "report": "harness-output/architecture/26fd98a3642d4fd1a996f9692a4e618b/report.json", "summary": "harness-output/architecture/26fd98a3642d4fd1a996f9692a4e618b/report.md"}

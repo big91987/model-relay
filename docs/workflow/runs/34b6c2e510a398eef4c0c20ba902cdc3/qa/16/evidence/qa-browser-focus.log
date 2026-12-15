@@ -1,0 +1,8 @@
+# Independent QA targeted browser journey (captured from project browser tool run, 2026-12-15T13:55:02Z)
+# scope=focus, exit_code=0, elapsed_ms=4338
+# candidate console build 13e400faccfc; base daab198f0fecd8c3d9cd1dbd41640a3b78b7b35a
+FOCUS_IMAGE test-results/focus/usage-390-9ztdrs/1.png ... 11.png
+FOCUS_IMAGE test-results/focus/usage-1280-ejJg0n/1.png ... 11.png
+{"suite":"focused","file":"tests/browser/focus/usage.mjs","width":390,"checks":880,"shots":11,"result":"passed"}
+{"suite":"focused","file":"tests/browser/focus/usage.mjs","width":1280,"checks":880,"shots":11,"result":"passed"}
+BROWSER_PHASE name=focused state=end utc=2026-12-15T13:55:06.086746Z elapsed_ms=3508 ok=true

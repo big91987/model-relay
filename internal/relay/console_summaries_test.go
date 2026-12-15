@@ -1024,7 +1024,7 @@ func TestConsoleSummariesUsageTotalsFailures(test *testing.T) {
 // configuration, fails here.
 func TestConsoleSummariesExportOwnershipContract(test *testing.T) {
 	test.Parallel()
-	owners := map[string]bool{"ledger_export.go": true, "usage_report.go": true, "model_identity.go": true}
+	owners := map[string]bool{"ledger_export.go": true, "usage_report.go": true, "model_identity.go": true, "key_identity.go": true}
 	markers := []string{
 		"func feeStatus(",
 		"func requestFeeStatus(",
@@ -1047,6 +1047,9 @@ func TestConsoleSummariesExportOwnershipContract(test *testing.T) {
 		"func modelIdentityViewFor(",
 		"func backfillModelIdentity(",
 		"func (store *Store) startRequest(",
+		"func keyIdentityStates(",
+		"keyStatusMissing =",
+		"keyStatusUnknown =",
 	}
 	entries, err := os.ReadDir(".")
 	if err != nil {
@@ -1107,6 +1110,29 @@ func TestConsoleSummariesExportOwnershipContract(test *testing.T) {
 		}
 		if strings.Contains(string(source), "FROM models") || strings.Contains(string(source), "JOIN models") {
 			test.Fatal("ledger and usage reads must not join current model configuration", name)
+		}
+		if strings.Contains(string(source), "FROM app_keys") || strings.Contains(string(source), "JOIN app_keys") || strings.Contains(string(source), "key_generations") {
+			test.Fatal("ledger and usage grouping must not join current key configuration", name)
+		}
+	}
+	keyIdentitySource, keyReadErr := os.ReadFile("key_identity.go")
+	if keyReadErr != nil {
+		test.Fatal("read key identity owner", keyReadErr)
+	}
+	keyIdentityText := string(keyIdentitySource)
+	if strings.Contains(keyIdentityText, "digest") || strings.Contains(keyIdentityText, "hint") {
+		test.Fatal("key identity resolution must not read credential-derived columns")
+	}
+	if !strings.Contains(keyIdentityText, "loadKeyAccess(") || !strings.Contains(keyIdentityText, "keyAvailabilityState(") {
+		test.Fatal("key_identity.go must reuse the shared key lifecycle predicate")
+	}
+	for _, name := range []string{"ledger_export.go", "usage_report.go"} {
+		source, readErr := os.ReadFile(name)
+		if readErr != nil {
+			test.Fatal("read ledger owner", name, readErr)
+		}
+		if strings.Contains(string(source), "keyAvailabilityState") || strings.Contains(string(source), "loadKeyAccess") {
+			test.Fatal("usage report must delegate key lifecycle classification to key_identity.go", name)
 		}
 	}
 	// Request start delegates the identity decision to model_identity.go and

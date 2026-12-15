@@ -122,6 +122,8 @@ const keyAvailability: Record<string, string> = {
   disabled: '已停用',
   no_live_generation: '无可用代际',
   tenant_paused: '租户已暂停',
+  missing: '记录缺失',
+  unknown: '归属未知',
 };
 export function keyAvailabilityText(key: any): string {
   const value = key?.availability;

@@ -15,11 +15,11 @@ export function RecordsPage() {
   const c = useConsole();
   const hasFilters = appliedFilters(c.filters).length > 0;
   usePageAction('导出筛选', () => exportData(c, `workspace/requests/export?${new URLSearchParams(c.filters)}`));
+  const query = new URLSearchParams({ ...c.filters, page: String(c.pageNumber) }).toString();
   const state = usePageData(async () => {
-    const query = new URLSearchParams({ ...c.filters, page: String(c.pageNumber) }).toString();
     const report = await c.api.request(c.scoped(`workspace/requests?${query}`));
     return { report };
-  });
+  }, query);
   const canAudit = c.user.platform || c.role() === 'administrator';
   return (
     <section>

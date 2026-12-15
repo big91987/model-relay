@@ -250,3 +250,78 @@ func TestConsoleUsageSeededFixture(test *testing.T) {
 		test.Fatalf("first seeded totals after second seed: %v", firstTotals)
 	}
 }
+
+// TestConsoleUsageKeysSeededFixture pins the harness-only multi-Key fixture:
+// capability protected, writes one isolated tenant with more than one table
+// page of Key rows, and publishes totals that match the real usage report.
+func TestConsoleUsageKeysSeededFixture(test *testing.T) {
+	root := test.TempDir()
+	database := filepath.Join(root, "relay.db")
+	keyFile := filepath.Join(root, "relay.key")
+	location, err := relay.ResolveLocation("data", keyFile, database, false)
+	if err != nil {
+		test.Fatal(err)
+	}
+	password, err := relay.InitConsoleAt(location)
+	if err != nil {
+		test.Fatal(err)
+	}
+	const authority = "127.0.0.1:5544"
+	const seedToken = "controlled-keys-seed-capability"
+	handler, closeStore, err := openConsoleHandlerWithSeed(location, authority, "", seedToken)
+	if err != nil {
+		test.Fatal(err)
+	}
+	defer closeStore()
+	seed := func(path, token string) (int, map[string]any) {
+		request := httptest.NewRequest("POST", "http://"+authority+path, nil)
+		request.Header.Set("X-Test-Seed-Token", token)
+		writer := httptest.NewRecorder()
+		handler.ServeHTTP(writer, request)
+		value := map[string]any{}
+		_ = json.Unmarshal(writer.Body.Bytes(), &value)
+		return writer.Code, value
+	}
+	if status, _ := seed("/test/seed-usage-keys", "wrong-capability"); status != 404 {
+		test.Fatalf("key usage seed must require the capability, status %d", status)
+	}
+	status, seeded := seed("/test/seed-usage-keys", seedToken)
+	if status != 200 {
+		test.Fatalf("key usage seed status %d", status)
+	}
+	tenant, _ := seeded["tenant"].(string)
+	if tenant == "" {
+		test.Fatal("key usage seed did not return its tenant")
+	}
+	rows, _ := seeded["rows"].([]any)
+	if len(rows) != 33 {
+		test.Fatalf("key usage seed rows = %d, want 33", len(rows))
+	}
+	session := &consoleHTTPSession{test: test, handler: handler, authority: authority}
+	session.login(password)
+	usage := session.call("GET", "/admin/api/usage?tenant="+tenant+"&group_by=key", nil, 200)
+	items, _ := usage["items"].([]any)
+	if len(items) != 33 {
+		test.Fatalf("seeded key usage items = %d, want 33", len(items))
+	}
+	totals, _ := usage["totals"].(map[string]any)
+	expected, _ := seeded["totals"].(map[string]any)
+	for _, key := range []string{"requests", "fee_micro_usd", "cost_micro_usd", "reserved_micro_usd", "pending", "confirmed_requests", "pending_requests", "not_charged_requests", "zero_fee_requests"} {
+		if totals[key] != expected[key] {
+			test.Fatalf("seeded key totals %s: got %#v want %#v", key, totals[key], expected[key])
+		}
+	}
+	if totals["fee_micro_usd"] != "9007199254766486" || totalsNumberForBrowserTest(totals["requests"]) != 35 {
+		test.Fatalf("seeded key totals contract changed: %v", totals)
+	}
+}
+
+func totalsNumberForBrowserTest(value any) int64 {
+	switch item := value.(type) {
+	case float64:
+		return int64(item)
+	case int64:
+		return item
+	}
+	return 0
+}

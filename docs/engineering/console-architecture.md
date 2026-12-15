@@ -98,6 +98,14 @@ make console-test     tests/errorcodes → tsc --noEmit → vitest run
 - 组与 `totals` 由同一次逐请求扫描（`ledger_export.go` 的 `scanRequestLedger`）、同一 `feeStatus` 分类累计并逐项对账；不一致时返回 `503 storage_unavailable`，不发布部分分组。当前身份状态由 `model_identity.go` 每身份读取一次，账本与用量读取不 join `models`。`model` 筛选仍是请求时公共别名的精确等值。
 - 传输归属：分组与合计由 `usage_report.go` 的单一能力调用 `requestLedgerUsage` 在同一事务快照内、从同一批扫描行累计，relay 适配器只序列化；前端 `web/src/features/usage.tsx` 只渲染服务端分组与合计，金额用共享 `money()`（BigInt，6 位小数）展示，不做客户端求和。
 
+按应用 Key 对账（Issue #237）在同一已应用范围上新增 `group_by` 展示维度：
+
+- `GET /admin/api/usage` 接受 `group_by=model|key`，空值与 `model` 等同（并回显 `group_by:"model"`，保持既有按模型字段不变）；其他值在读任何数据前返回 `400 invalid_group_by`。`usage/export` 不读取 `group_by`，导出集合只由当前租户与已应用筛选决定；筛选去空白、草稿/提交分离与导出上限都不变。
+- `group_by=key` 时 `items` 按请求账本事实 `requests.key_id` 归组：同名不同 Key ID 分行；同一 Key ID 的轮换前后请求（不同 `key_generations`）归入同一行；停用、撤销、过期或轮换不删除历史。空/缺失 `key_id` 的可见历史归入唯一未知行（`key_id=""`、`name=""`、`key_status:"unknown"`），固定排最后并计入合计，不猜归属。
+- 每行字段固定为 `key_id`、`name`、`key_status` 与 `totals` 同字段集合，不含密钥正文、`digest`、`hint` 或代次凭据。`key_status` 由 `key_identity.go` 在扫描结束后按去重非空 Key ID 各读一次当前配置：复用 `console_keys.go` 的 `loadKeyAccess` 与 `keyAvailabilityState` 判定 `active|rotation_grace|disabled|revoked|expired|no_live_generation|tenant_paused`；`app_keys`/`key_controls` 任一记录缺失为 `missing` 且 `name=""`，不借用旁证猜名称。未知行摘要放在 `unknown_key`（同 `totals` 字段集合）。响应顶层为 `group_by`、`items`、`totals`、`unknown_key`、`applied_time`、`currency`、`unknown_is_not_zero`。
+- 分组、排序与逐项对账仍只由 `usage_report.go` 持有：同一 `scanRequestLedger` 行流（补 `r.key_id`）每请求只经 `feeStatus` 分类一次，同时计入所在 Key 行与范围合计；未知行固定最后，已知行按名称小写再按 Key ID 排序；各行逐项 `add` 后必须等于 `totals`，否则整次读取失败返回 `503 storage_unavailable`，不发布部分行。账本扫描与分组不 join `app_keys`/`key_generations`，配置改名、停用或删除不能影响归组或金额；可见范围沿用 `resolveReportVisibility` 与导出同一谓词，因此缺失配置与无 Key ID 行只在平台管理员「全部租户」等原本可见范围出现。
+- 前端分组选择（`model|key`）与行筛选的一步撤销快照是 `web/src/features/usage.tsx` 自己的页面状态，不进入共享 `ConsoleContext` 或 shell 的 `scope.ts`；类型也只定义在用量功能页内。shell 仅在身份变化（页面、租户、revision：导航、切换租户、刷新、签出）时重新挂载页面并重置两者；已应用筛选与页码变化不再重新挂载页面，由功能页的数据依赖重新读取、共享 `FilterForm` 同步草稿到已应用条件。普通筛选提交与清除筛选保留分组并清撤销，分组切换不提交、不清空草稿。`usePageData` 以分组+已应用查询为依赖键并在依赖变化的首帧即视为加载中、丢弃迟到响应；读取失败或响应字段缺失时结果区只显示错误与重试，不显示旧范围合计或行。行筛选把已应用 Key ID 设为该行值并保留其他已应用条件，撤销恢复点击前条件（含原有 Key 条件）；未知行不提供按 Key 筛选。
+
 ### 7.3 调用测试页选择已有 Key 的网关入口
 
 `POST /admin/api/workspace/playground/chat/completions?tenant=<tenant_id>` 是调用测试页「选择已有 Key」的唯一调用入口，响应包与公共网关一致（`X-Request-ID`、SSE 帧、`{"error":{"code",...},"request_id"}`）。

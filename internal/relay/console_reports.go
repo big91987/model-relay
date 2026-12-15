@@ -143,26 +143,47 @@ func (server *Server) consoleReports(writer http.ResponseWriter, request *http.R
 		return
 	}
 	if parts[0] == "usage" && len(parts) == 1 {
-		// The relay capability owns both reads: the alias groups and the
+		// group_by selects only the presentation dimension of the same applied
+		// ledger scope; the default model dimension keeps the existing response
+		// shape. An unknown value is rejected before any read so a typo cannot
+		// silently fall back to a different dimension.
+		groupBy := usageGroupModel
+		if raw := strings.TrimSpace(request.URL.Query().Get("group_by")); raw != "" {
+			if raw != usageGroupModel && raw != usageGroupKey {
+				failure(writer, 400, "invalid_group_by", "")
+				return
+			}
+			groupBy = raw
+		}
+		// The relay capability owns both reads: the identity groups and the
 		// scope-wide totals come from one call, one predicate and one
 		// transaction snapshot. The adapter only serializes the result, so page,
 		// page_size and the table's client search can never narrow the totals.
-		report, err := requestLedgerUsage(transaction, scope)
+		report, err := requestLedgerUsage(transaction, scope, groupBy, server.Store.now())
 		if err != nil {
 			failure(writer, 503, "storage_unavailable", "")
 			return
 		}
-		reply(writer, 200, map[string]any{
-			"items":  report.Items,
-			"totals": report.Totals.response(),
-			// The unknown identity group is always reported, even at zero, so
-			// the page can explain requests whose model could not be
-			// determined independently of the 25-row table paging.
-			"unknown_identity":    report.Unknown.response(),
+		payload := map[string]any{
+			"group_by":            groupBy,
+			"items":               report.Items,
+			"totals":              report.Totals.response(),
 			"applied_time":        map[string]any{"from": fromFilter, "to": toFilter},
 			"currency":            "USD",
 			"unknown_is_not_zero": true,
-		})
+		}
+		if groupBy == usageGroupKey {
+			// The unknown Key attribution group is always reported, even at
+			// zero, so the page can explain requests without a Key ID
+			// independently of the 25-row table paging.
+			payload["unknown_key"] = report.Unknown.response()
+		} else {
+			// The unknown identity group is always reported, even at zero, so
+			// the page can explain requests whose model could not be
+			// determined independently of the 25-row table paging.
+			payload["unknown_identity"] = report.Unknown.response()
+		}
+		reply(writer, 200, payload)
 		return
 	}
 	page, size := 1, 25
