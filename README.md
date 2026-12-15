@@ -53,7 +53,7 @@ bin/model-relay init --data-dir ../relay-data --key-file ../relay.key
 bin/model-relay serve --data-dir ../relay-data --key-file ../relay.key --listen 127.0.0.1:5544
 ```
 
-独立数据库（`SQLITE_PATH` 设置后，`init/serve/upgrade/backup/restore/reset-password` 对同一文件生效；相对路径按进程当前工作目录解析）：
+独立数据库（`SQLITE_PATH` 设置后，`init/serve/upgrade/backup/restore/reset-password` 对同一文件生效；相对路径按进程当前工作目录解析；`verify-backup` 不读取 `SQLITE_PATH` 或安装目录）：
 
 ```sh
 mkdir -p ../relay-store
@@ -98,10 +98,14 @@ curl --no-buffer http://127.0.0.1:5544/v1/chat/completions \
 ```sh
 # 先停止服务，再执行；输出文件必须不存在。
 bin/model-relay backup --data-dir ../relay-data --output ../relay.backup
+# 恢复前校验离线备份与原 key-file；不需要安装目录、服务或目标数据库。
+bin/model-relay verify-backup --input ../relay.backup --key-file ../relay.key
 # 使用原 key-file，恢复到不存在或空的独立目录。
 bin/model-relay restore --input ../relay.backup --data-dir ../relay-restored --key-file ../relay.key
 bin/model-relay serve --data-dir ../relay-restored --key-file ../relay.key --listen 127.0.0.1:5544
 ```
+
+`verify-backup` 只校验指定备份与主密钥，两个参数均必需。成功退出 0 并在标准输出打印一行 JSON：`{"ok":true,"storage_version":13,"database_bytes":20480}`，其中 `storage_version` 为清单存储版本，`database_bytes` 为从归档提取的 `relay.db` 字节数。失败退出 1，标准输出为 `{"ok":false,"error_code":"...","message":"..."}`，`error_code` 可区分 `invalid_arguments`、`input_unavailable`、`key_unavailable`、`key_invalid`、`archive_invalid`、`integrity_mismatch`、`version_unsupported`、`database_invalid`、`key_mismatch`、`workspace_failed`、`cleanup_failed`；脚本应同时检查退出码与 `ok`。校验只读取输入并使用私有系统临时目录，正常结束和失败后都会清理，不修改输入、安装或锁；通过仅表示恢复前的材料校验通过，不创建恢复目标，也不保证恢复目标目录与发布条件满足。`verify-backup --help` 打印完整说明。
 
 备份含数据库、版本与摘要，不含独立主密钥或登录会话。数据库仍含认证摘要与加密上游凭据：备份同样属于敏感材料。请分别安全保存备份与原 key-file，丢失材料不能解密恢复。恢复先校验归档路径/类型/大小/摘要/版本与加密哨兵，失败不覆盖原安装；本版恢复的数据库上限 1 GiB。损坏、未知 schema 版本、错误/缺失主密钥必须人工处理，不删库重建。恢复及重启保留配置、应用密钥状态和历史；浏览器旧会话失效。
 

@@ -1,0 +1,356 @@
+PASS valid ro inputs: exit 0 :: code=0 err=b''
+PASS valid ro inputs: JSON fields :: {'ok': True, 'storage_version': 13, 'database_bytes': 659456}
+PASS valid ro inputs: temp clean :: []
+PASS valid ro inputs: cwd empty :: []
+PASS valid ro inputs: tree unchanged :: contents/modes identical
+PASS valid ro inputs: modes preserved
+PASS valid: restore succeeds to isolated target :: rc=0 err=b''
+PASS wrong-key: exit code :: got 1; stderr=Model Relay operation failed: key_mismatch
+PASS wrong-key: single JSON line :: stdout=b'{"ok":false,"error_code":"key_mismatch","message":"encryption key does not match backup"}\n'
+PASS wrong-key: JSON object :: {'ok': False, 'error_code': 'key_mismatch', 'message': 'encryption key does not match backup'}
+PASS wrong-key: output safe :: no password/key/path/contents
+PASS wrong-key: failure shape :: {'ok': False, 'error_code': 'key_mismatch', 'message': 'encryption key does not match backup'}
+PASS wrong-key: no success JSON :: b'{"ok":false,"error_code":"key_mismatch","message":"encryption key does not match backup"}\n'
+PASS wrong-key: stderr has code :: Model Relay operation failed: key_mismatch
+PASS wrong-key: stderr no raw message :: fixed JSON message not repeated as raw error
+PASS wrong-key: temp cleaned :: []
+PASS wrong-key: cwd/tree unchanged :: tree digest and modes identical
+PASS wrong-key: restore fails :: rc=1
+PASS wrong-key: restore leaves no target :: ['input', 'sentinel', 'keys', 'external', 'cwd', 'tmp']
+PASS wrong-key: restore leaves no temp :: []
+PASS wrong-key: restore tmpdir clean :: []
+PASS short-key: exit code :: got 1; stderr=Model Relay operation failed: key_invalid
+PASS short-key: single JSON line :: stdout=b'{"ok":false,"error_code":"key_invalid","message":"key file must contain exactly 32 bytes"}\n'
+PASS short-key: JSON object :: {'ok': False, 'error_code': 'key_invalid', 'message': 'key file must contain exactly 32 bytes'}
+PASS short-key: output safe :: no password/key/path/contents
+PASS short-key: failure shape :: {'ok': False, 'error_code': 'key_invalid', 'message': 'key file must contain exactly 32 bytes'}
+PASS short-key: no success JSON :: b'{"ok":false,"error_code":"key_invalid","message":"key file must contain exactly 32 bytes"}\n'
+PASS short-key: stderr has code :: Model Relay operation failed: key_invalid
+PASS short-key: stderr no raw message :: fixed JSON message not repeated as raw error
+PASS short-key: temp cleaned :: []
+PASS short-key: cwd/tree unchanged :: tree digest and modes identical
+PASS short-key: restore fails :: rc=1
+PASS short-key: restore leaves no target :: ['input', 'sentinel', 'keys', 'external', 'cwd', 'tmp']
+PASS short-key: restore leaves no temp :: []
+PASS short-key: restore tmpdir clean :: []
+PASS long-key: exit code :: got 1; stderr=Model Relay operation failed: key_invalid
+PASS long-key: single JSON line :: stdout=b'{"ok":false,"error_code":"key_invalid","message":"key file must contain exactly 32 bytes"}\n'
+PASS long-key: JSON object :: {'ok': False, 'error_code': 'key_invalid', 'message': 'key file must contain exactly 32 bytes'}
+PASS long-key: output safe :: no password/key/path/contents
+PASS long-key: failure shape :: {'ok': False, 'error_code': 'key_invalid', 'message': 'key file must contain exactly 32 bytes'}
+PASS long-key: no success JSON :: b'{"ok":false,"error_code":"key_invalid","message":"key file must contain exactly 32 bytes"}\n'
+PASS long-key: stderr has code :: Model Relay operation failed: key_invalid
+PASS long-key: stderr no raw message :: fixed JSON message not repeated as raw error
+PASS long-key: temp cleaned :: []
+PASS long-key: cwd/tree unchanged :: tree digest and modes identical
+PASS long-key: restore fails :: rc=1
+PASS long-key: restore leaves no target :: ['input', 'sentinel', 'keys', 'external', 'cwd', 'tmp']
+PASS long-key: restore leaves no temp :: []
+PASS long-key: restore tmpdir clean :: []
+PASS missing-key: exit code :: got 1; stderr=Model Relay operation failed: key_unavailable
+PASS missing-key: single JSON line :: stdout=b'{"ok":false,"error_code":"key_unavailable","message":"key file is unavailable"}\n'
+PASS missing-key: JSON object :: {'ok': False, 'error_code': 'key_unavailable', 'message': 'key file is unavailable'}
+PASS missing-key: output safe :: no password/key/path/contents
+PASS missing-key: failure shape :: {'ok': False, 'error_code': 'key_unavailable', 'message': 'key file is unavailable'}
+PASS missing-key: no success JSON :: b'{"ok":false,"error_code":"key_unavailable","message":"key file is unavailable"}\n'
+PASS missing-key: stderr has code :: Model Relay operation failed: key_unavailable
+PASS missing-key: stderr no raw message :: fixed JSON message not repeated as raw error
+PASS missing-key: temp cleaned :: []
+PASS missing-key: cwd/tree unchanged :: tree digest and modes identical
+PASS missing-key: restore fails :: rc=1
+PASS missing-key: restore leaves no target :: ['input', 'sentinel', 'keys', 'external', 'cwd', 'tmp']
+PASS missing-key: restore leaves no temp :: []
+PASS missing-key: restore tmpdir clean :: []
+PASS key-is-directory: exit code :: got 1; stderr=Model Relay operation failed: key_unavailable
+PASS key-is-directory: single JSON line :: stdout=b'{"ok":false,"error_code":"key_unavailable","message":"key file is unavailable"}\n'
+PASS key-is-directory: JSON object :: {'ok': False, 'error_code': 'key_unavailable', 'message': 'key file is unavailable'}
+PASS key-is-directory: output safe :: no password/key/path/contents
+PASS key-is-directory: failure shape :: {'ok': False, 'error_code': 'key_unavailable', 'message': 'key file is unavailable'}
+PASS key-is-directory: no success JSON :: b'{"ok":false,"error_code":"key_unavailable","message":"key file is unavailable"}\n'
+PASS key-is-directory: stderr has code :: Model Relay operation failed: key_unavailable
+PASS key-is-directory: stderr no raw message :: fixed JSON message not repeated as raw error
+PASS key-is-directory: temp cleaned :: []
+PASS key-is-directory: cwd/tree unchanged :: tree digest and modes identical
+PASS key-is-directory: restore fails :: rc=1
+PASS key-is-directory: restore leaves no target :: ['input', 'sentinel', 'keys', 'external', 'cwd', 'tmp']
+PASS key-is-directory: restore leaves no temp :: []
+PASS key-is-directory: restore tmpdir clean :: []
+PASS missing-input: exit code :: got 1; stderr=Model Relay operation failed: input_unavailable
+PASS missing-input: single JSON line :: stdout=b'{"ok":false,"error_code":"input_unavailable","message":"backup input file is unavailable"}\n'
+PASS missing-input: JSON object :: {'ok': False, 'error_code': 'input_unavailable', 'message': 'backup input file is unavailable'}
+PASS missing-input: output safe :: no password/key/path/contents
+PASS missing-input: failure shape :: {'ok': False, 'error_code': 'input_unavailable', 'message': 'backup input file is unavailable'}
+PASS missing-input: no success JSON :: b'{"ok":false,"error_code":"input_unavailable","message":"backup input file is unavailable"}\n'
+PASS missing-input: stderr has code :: Model Relay operation failed: input_unavailable
+PASS missing-input: stderr no raw message :: fixed JSON message not repeated as raw error
+PASS missing-input: temp cleaned :: []
+PASS missing-input: cwd/tree unchanged :: tree digest and modes identical
+PASS missing-input: restore fails :: rc=1
+PASS missing-input: restore leaves no target :: ['input', 'sentinel', 'keys', 'external', 'cwd', 'tmp']
+PASS missing-input: restore leaves no temp :: []
+PASS missing-input: restore tmpdir clean :: []
+PASS garbage: exit code :: got 1; stderr=Model Relay operation failed: archive_invalid
+PASS garbage: single JSON line :: stdout=b'{"ok":false,"error_code":"archive_invalid","message":"backup archive is malformed or outside allowed bounds"}\n'
+PASS garbage: JSON object :: {'ok': False, 'error_code': 'archive_invalid', 'message': 'backup archive is malformed or outside allowed bounds'}
+PASS garbage: output safe :: no password/key/path/contents
+PASS garbage: failure shape :: {'ok': False, 'error_code': 'archive_invalid', 'message': 'backup archive is malformed or outside allowed bounds'}
+PASS garbage: no success JSON :: b'{"ok":false,"error_code":"archive_invalid","message":"backup archive is malformed or outside allowed bounds"}\n'
+PASS garbage: stderr has code :: Model Relay operation failed: archive_invalid
+PASS garbage: stderr no raw message :: fixed JSON message not repeated as raw error
+PASS garbage: temp cleaned :: []
+PASS garbage: cwd/tree unchanged :: tree digest and modes identical
+PASS garbage: restore fails :: rc=1
+PASS garbage: restore leaves no target :: ['input', 'sentinel', 'keys', 'external', 'cwd', 'tmp']
+PASS garbage: restore leaves no temp :: []
+PASS garbage: restore tmpdir clean :: []
+PASS truncated-half: exit code :: got 1; stderr=Model Relay operation failed: archive_invalid
+PASS truncated-half: single JSON line :: stdout=b'{"ok":false,"error_code":"archive_invalid","message":"backup archive is malformed or outside allowed bounds"}\n'
+PASS truncated-half: JSON object :: {'ok': False, 'error_code': 'archive_invalid', 'message': 'backup archive is malformed or outside allowed bounds'}
+PASS truncated-half: output safe :: no password/key/path/contents
+PASS truncated-half: failure shape :: {'ok': False, 'error_code': 'archive_invalid', 'message': 'backup archive is malformed or outside allowed bounds'}
+PASS truncated-half: no success JSON :: b'{"ok":false,"error_code":"archive_invalid","message":"backup archive is malformed or outside allowed bounds"}\n'
+PASS truncated-half: stderr has code :: Model Relay operation failed: archive_invalid
+PASS truncated-half: stderr no raw message :: fixed JSON message not repeated as raw error
+PASS truncated-half: temp cleaned :: []
+PASS truncated-half: cwd/tree unchanged :: tree digest and modes identical
+PASS truncated-half: restore fails :: rc=1
+PASS truncated-half: restore leaves no target :: ['input', 'sentinel', 'keys', 'external', 'cwd', 'tmp']
+PASS truncated-half: restore leaves no temp :: []
+PASS truncated-half: restore tmpdir clean :: []
+PASS truncated-tail: exit code :: got 1; stderr=Model Relay operation failed: archive_invalid
+PASS truncated-tail: single JSON line :: stdout=b'{"ok":false,"error_code":"archive_invalid","message":"backup archive is malformed or outside allowed bounds"}\n'
+PASS truncated-tail: JSON object :: {'ok': False, 'error_code': 'archive_invalid', 'message': 'backup archive is malformed or outside allowed bounds'}
+PASS truncated-tail: output safe :: no password/key/path/contents
+PASS truncated-tail: failure shape :: {'ok': False, 'error_code': 'archive_invalid', 'message': 'backup archive is malformed or outside allowed bounds'}
+PASS truncated-tail: no success JSON :: b'{"ok":false,"error_code":"archive_invalid","message":"backup archive is malformed or outside allowed bounds"}\n'
+PASS truncated-tail: stderr has code :: Model Relay operation failed: archive_invalid
+PASS truncated-tail: stderr no raw message :: fixed JSON message not repeated as raw error
+PASS truncated-tail: temp cleaned :: []
+PASS truncated-tail: cwd/tree unchanged :: tree digest and modes identical
+PASS truncated-tail: restore fails :: rc=1
+PASS truncated-tail: restore leaves no target :: ['input', 'sentinel', 'keys', 'external', 'cwd', 'tmp']
+PASS truncated-tail: restore leaves no temp :: []
+PASS truncated-tail: restore tmpdir clean :: []
+PASS extra-entry: exit code :: got 1; stderr=Model Relay operation failed: archive_invalid
+PASS extra-entry: single JSON line :: stdout=b'{"ok":false,"error_code":"archive_invalid","message":"backup archive is malformed or outside allowed bounds"}\n'
+PASS extra-entry: JSON object :: {'ok': False, 'error_code': 'archive_invalid', 'message': 'backup archive is malformed or outside allowed bounds'}
+PASS extra-entry: output safe :: no password/key/path/contents
+PASS extra-entry: failure shape :: {'ok': False, 'error_code': 'archive_invalid', 'message': 'backup archive is malformed or outside allowed bounds'}
+PASS extra-entry: no success JSON :: b'{"ok":false,"error_code":"archive_invalid","message":"backup archive is malformed or outside allowed bounds"}\n'
+PASS extra-entry: stderr has code :: Model Relay operation failed: archive_invalid
+PASS extra-entry: stderr no raw message :: fixed JSON message not repeated as raw error
+PASS extra-entry: temp cleaned :: []
+PASS extra-entry: cwd/tree unchanged :: tree digest and modes identical
+PASS extra-entry: restore fails :: rc=1
+PASS extra-entry: restore leaves no target :: ['input', 'sentinel', 'keys', 'external', 'cwd', 'tmp']
+PASS extra-entry: restore leaves no temp :: []
+PASS extra-entry: restore tmpdir clean :: []
+PASS duplicate-entry: exit code :: got 1; stderr=Model Relay operation failed: archive_invalid
+PASS duplicate-entry: single JSON line :: stdout=b'{"ok":false,"error_code":"archive_invalid","message":"backup archive is malformed or outside allowed bounds"}\n'
+PASS duplicate-entry: JSON object :: {'ok': False, 'error_code': 'archive_invalid', 'message': 'backup archive is malformed or outside allowed bounds'}
+PASS duplicate-entry: output safe :: no password/key/path/contents
+PASS duplicate-entry: failure shape :: {'ok': False, 'error_code': 'archive_invalid', 'message': 'backup archive is malformed or outside allowed bounds'}
+PASS duplicate-entry: no success JSON :: b'{"ok":false,"error_code":"archive_invalid","message":"backup archive is malformed or outside allowed bounds"}\n'
+PASS duplicate-entry: stderr has code :: Model Relay operation failed: archive_invalid
+PASS duplicate-entry: stderr no raw message :: fixed JSON message not repeated as raw error
+PASS duplicate-entry: temp cleaned :: []
+PASS duplicate-entry: cwd/tree unchanged :: tree digest and modes identical
+PASS duplicate-entry: restore fails :: rc=1
+PASS duplicate-entry: restore leaves no target :: ['input', 'sentinel', 'keys', 'external', 'cwd', 'tmp']
+PASS duplicate-entry: restore leaves no temp :: []
+PASS duplicate-entry: restore tmpdir clean :: []
+PASS missing-manifest: exit code :: got 1; stderr=Model Relay operation failed: archive_invalid
+PASS missing-manifest: single JSON line :: stdout=b'{"ok":false,"error_code":"archive_invalid","message":"backup archive is malformed or outside allowed bounds"}\n'
+PASS missing-manifest: JSON object :: {'ok': False, 'error_code': 'archive_invalid', 'message': 'backup archive is malformed or outside allowed bounds'}
+PASS missing-manifest: output safe :: no password/key/path/contents
+PASS missing-manifest: failure shape :: {'ok': False, 'error_code': 'archive_invalid', 'message': 'backup archive is malformed or outside allowed bounds'}
+PASS missing-manifest: no success JSON :: b'{"ok":false,"error_code":"archive_invalid","message":"backup archive is malformed or outside allowed bounds"}\n'
+PASS missing-manifest: stderr has code :: Model Relay operation failed: archive_invalid
+PASS missing-manifest: stderr no raw message :: fixed JSON message not repeated as raw error
+PASS missing-manifest: temp cleaned :: []
+PASS missing-manifest: cwd/tree unchanged :: tree digest and modes identical
+PASS missing-manifest: restore fails :: rc=1
+PASS missing-manifest: restore leaves no target :: ['input', 'sentinel', 'keys', 'external', 'cwd', 'tmp']
+PASS missing-manifest: restore leaves no temp :: []
+PASS missing-manifest: restore tmpdir clean :: []
+PASS checksum-mismatch: exit code :: got 1; stderr=Model Relay operation failed: integrity_mismatch
+PASS checksum-mismatch: single JSON line :: stdout=b'{"ok":false,"error_code":"integrity_mismatch","message":"backup database checksum does not match manifest"}\n'
+PASS checksum-mismatch: JSON object :: {'ok': False, 'error_code': 'integrity_mismatch', 'message': 'backup database checksum does not match manifest'}
+PASS checksum-mismatch: output safe :: no password/key/path/contents
+PASS checksum-mismatch: failure shape :: {'ok': False, 'error_code': 'integrity_mismatch', 'message': 'backup database checksum does not match manifest'}
+PASS checksum-mismatch: no success JSON :: b'{"ok":false,"error_code":"integrity_mismatch","message":"backup database checksum does not match manifest"}\n'
+PASS checksum-mismatch: stderr has code :: Model Relay operation failed: integrity_mismatch
+PASS checksum-mismatch: stderr no raw message :: fixed JSON message not repeated as raw error
+PASS checksum-mismatch: temp cleaned :: []
+PASS checksum-mismatch: cwd/tree unchanged :: tree digest and modes identical
+PASS checksum-mismatch: restore fails :: rc=1
+PASS checksum-mismatch: restore leaves no target :: ['input', 'sentinel', 'keys', 'external', 'cwd', 'tmp']
+PASS checksum-mismatch: restore leaves no temp :: []
+PASS checksum-mismatch: restore tmpdir clean :: []
+PASS version-future: exit code :: got 1; stderr=Model Relay operation failed: version_unsupported
+PASS version-future: single JSON line :: stdout=b'{"ok":false,"error_code":"version_unsupported","message":"backup storage version is not supported"}\n'
+PASS version-future: JSON object :: {'ok': False, 'error_code': 'version_unsupported', 'message': 'backup storage version is not supported'}
+PASS version-future: output safe :: no password/key/path/contents
+PASS version-future: failure shape :: {'ok': False, 'error_code': 'version_unsupported', 'message': 'backup storage version is not supported'}
+PASS version-future: no success JSON :: b'{"ok":false,"error_code":"version_unsupported","message":"backup storage version is not supported"}\n'
+PASS version-future: stderr has code :: Model Relay operation failed: version_unsupported
+PASS version-future: stderr no raw message :: fixed JSON message not repeated as raw error
+PASS version-future: temp cleaned :: []
+PASS version-future: cwd/tree unchanged :: tree digest and modes identical
+PASS version-future: restore fails :: rc=1
+PASS version-future: restore leaves no target :: ['input', 'sentinel', 'keys', 'external', 'cwd', 'tmp']
+PASS version-future: restore leaves no temp :: []
+PASS version-future: restore tmpdir clean :: []
+PASS version-zero: exit code :: got 1; stderr=Model Relay operation failed: version_unsupported
+PASS version-zero: single JSON line :: stdout=b'{"ok":false,"error_code":"version_unsupported","message":"backup storage version is not supported"}\n'
+PASS version-zero: JSON object :: {'ok': False, 'error_code': 'version_unsupported', 'message': 'backup storage version is not supported'}
+PASS version-zero: output safe :: no password/key/path/contents
+PASS version-zero: failure shape :: {'ok': False, 'error_code': 'version_unsupported', 'message': 'backup storage version is not supported'}
+PASS version-zero: no success JSON :: b'{"ok":false,"error_code":"version_unsupported","message":"backup storage version is not supported"}\n'
+PASS version-zero: stderr has code :: Model Relay operation failed: version_unsupported
+PASS version-zero: stderr no raw message :: fixed JSON message not repeated as raw error
+PASS version-zero: temp cleaned :: []
+PASS version-zero: cwd/tree unchanged :: tree digest and modes identical
+PASS version-zero: restore fails :: rc=1
+PASS version-zero: restore leaves no target :: ['input', 'sentinel', 'keys', 'external', 'cwd', 'tmp']
+PASS version-zero: restore leaves no temp :: []
+PASS version-zero: restore tmpdir clean :: []
+PASS metadata-mismatch: exit code :: got 1; stderr=Model Relay operation failed: database_invalid
+PASS metadata-mismatch: single JSON line :: stdout=b'{"ok":false,"error_code":"database_invalid","message":"backup database failed validation"}\n'
+PASS metadata-mismatch: JSON object :: {'ok': False, 'error_code': 'database_invalid', 'message': 'backup database failed validation'}
+PASS metadata-mismatch: output safe :: no password/key/path/contents
+PASS metadata-mismatch: failure shape :: {'ok': False, 'error_code': 'database_invalid', 'message': 'backup database failed validation'}
+PASS metadata-mismatch: no success JSON :: b'{"ok":false,"error_code":"database_invalid","message":"backup database failed validation"}\n'
+PASS metadata-mismatch: stderr has code :: Model Relay operation failed: database_invalid
+PASS metadata-mismatch: stderr no raw message :: fixed JSON message not repeated as raw error
+PASS metadata-mismatch: temp cleaned :: []
+PASS metadata-mismatch: cwd/tree unchanged :: tree digest and modes identical
+PASS metadata-mismatch: restore fails :: rc=1
+PASS metadata-mismatch: restore leaves no target :: ['input', 'sentinel', 'keys', 'external', 'cwd', 'tmp']
+PASS metadata-mismatch: restore leaves no temp :: []
+PASS metadata-mismatch: restore tmpdir clean :: []
+PASS invalid-db: exit code :: got 1; stderr=Model Relay operation failed: database_invalid
+PASS invalid-db: single JSON line :: stdout=b'{"ok":false,"error_code":"database_invalid","message":"backup database failed validation"}\n'
+PASS invalid-db: JSON object :: {'ok': False, 'error_code': 'database_invalid', 'message': 'backup database failed validation'}
+PASS invalid-db: output safe :: no password/key/path/contents
+PASS invalid-db: failure shape :: {'ok': False, 'error_code': 'database_invalid', 'message': 'backup database failed validation'}
+PASS invalid-db: no success JSON :: b'{"ok":false,"error_code":"database_invalid","message":"backup database failed validation"}\n'
+PASS invalid-db: stderr has code :: Model Relay operation failed: database_invalid
+PASS invalid-db: stderr no raw message :: fixed JSON message not repeated as raw error
+PASS invalid-db: temp cleaned :: []
+PASS invalid-db: cwd/tree unchanged :: tree digest and modes identical
+PASS invalid-db: restore fails :: rc=1
+PASS invalid-db: restore leaves no target :: ['input', 'sentinel', 'keys', 'external', 'cwd', 'tmp']
+PASS invalid-db: restore leaves no temp :: []
+PASS invalid-db: restore tmpdir clean :: []
+PASS archive-precedes-missing-key: exit code :: got 1; stderr=Model Relay operation failed: archive_invalid
+PASS archive-precedes-missing-key: single JSON line :: stdout=b'{"ok":false,"error_code":"archive_invalid","message":"backup archive is malformed or outside allowed bounds"}\n'
+PASS archive-precedes-missing-key: JSON object :: {'ok': False, 'error_code': 'archive_invalid', 'message': 'backup archive is malformed or outside allowed bounds'}
+PASS archive-precedes-missing-key: output safe :: no password/key/path/contents
+PASS archive-precedes-missing-key: failure shape :: {'ok': False, 'error_code': 'archive_invalid', 'message': 'backup archive is malformed or outside allowed bounds'}
+PASS archive-precedes-missing-key: no success JSON :: b'{"ok":false,"error_code":"archive_invalid","message":"backup archive is malformed or outside allowed bounds"}\n'
+PASS archive-precedes-missing-key: stderr has code :: Model Relay operation failed: archive_invalid
+PASS archive-precedes-missing-key: stderr no raw message :: fixed JSON message not repeated as raw error
+PASS archive-precedes-missing-key: temp cleaned :: []
+PASS archive-precedes-missing-key: cwd/tree unchanged :: tree digest and modes identical
+PASS archive-precedes-missing-key: restore fails :: rc=1
+PASS archive-precedes-missing-key: restore leaves no target :: ['input', 'sentinel', 'keys', 'external', 'cwd', 'tmp']
+PASS archive-precedes-missing-key: restore leaves no temp :: []
+PASS archive-precedes-missing-key: restore tmpdir clean :: []
+PASS args/no-args: failure JSON :: {'ok': False, 'error_code': 'invalid_arguments', 'message': 'verify-backup requires --input and --key-file'}
+PASS args/no-args: safe output :: b'{"ok":false,"error_code":"invalid_arguments","message":"verify-backup requires --input and --key-file"}\nModel Relay operation failed: invalid_arguments\n'
+PASS args/no-args: no temp/cwd/tree change :: tmp=[] cwd=[]
+PASS args/only-input: failure JSON :: {'ok': False, 'error_code': 'invalid_arguments', 'message': 'verify-backup requires --input and --key-file'}
+PASS args/only-input: safe output :: b'{"ok":false,"error_code":"invalid_arguments","message":"verify-backup requires --input and --key-file"}\nModel Relay operation failed: invalid_arguments\n'
+PASS args/only-input: no temp/cwd/tree change :: tmp=[] cwd=[]
+PASS args/only-key: failure JSON :: {'ok': False, 'error_code': 'invalid_arguments', 'message': 'verify-backup requires --input and --key-file'}
+PASS args/only-key: safe output :: b'{"ok":false,"error_code":"invalid_arguments","message":"verify-backup requires --input and --key-file"}\nModel Relay operation failed: invalid_arguments\n'
+PASS args/only-key: no temp/cwd/tree change :: tmp=[] cwd=[]
+PASS args/extra-positional: failure JSON :: {'ok': False, 'error_code': 'invalid_arguments', 'message': 'verify-backup requires --input and --key-file'}
+PASS args/extra-positional: safe output :: b'{"ok":false,"error_code":"invalid_arguments","message":"verify-backup requires --input and --key-file"}\nModel Relay operation failed: invalid_arguments\n'
+PASS args/extra-positional: no temp/cwd/tree change :: tmp=[] cwd=[]
+PASS args/data-dir-rejected: failure JSON :: {'ok': False, 'error_code': 'invalid_arguments', 'message': 'verify-backup requires --input and --key-file'}
+PASS args/data-dir-rejected: safe output :: b'{"ok":false,"error_code":"invalid_arguments","message":"verify-backup requires --input and --key-file"}\nModel Relay operation failed: invalid_arguments\n'
+PASS args/data-dir-rejected: no temp/cwd/tree change :: tmp=[] cwd=[]
+PASS args/listen-rejected: failure JSON :: {'ok': False, 'error_code': 'invalid_arguments', 'message': 'verify-backup requires --input and --key-file'}
+PASS args/listen-rejected: safe output :: b'{"ok":false,"error_code":"invalid_arguments","message":"verify-backup requires --input and --key-file"}\nModel Relay operation failed: invalid_arguments\n'
+PASS args/listen-rejected: no temp/cwd/tree change :: tmp=[] cwd=[]
+PASS args/missing-value: failure JSON :: {'ok': False, 'error_code': 'invalid_arguments', 'message': 'verify-backup requires --input and --key-file'}
+PASS args/missing-value: safe output :: b'{"ok":false,"error_code":"invalid_arguments","message":"verify-backup requires --input and --key-file"}\nModel Relay operation failed: invalid_arguments\n'
+PASS args/missing-value: no temp/cwd/tree change :: tmp=[] cwd=[]
+PASS args/unknown-flag-secret: failure JSON :: {'ok': False, 'error_code': 'invalid_arguments', 'message': 'verify-backup requires --input and --key-file'}
+PASS args/unknown-flag-secret: safe output :: b'{"ok":false,"error_code":"invalid_arguments","message":"verify-backup requires --input and --key-file"}\nModel Relay operation failed: invalid_arguments\n'
+PASS args/unknown-flag-secret: no temp/cwd/tree change :: tmp=[] cwd=[]
+PASS args/help-with-args: failure JSON :: {'ok': False, 'error_code': 'invalid_arguments', 'message': 'verify-backup requires --input and --key-file'}
+PASS args/help-with-args: safe output :: b'{"ok":false,"error_code":"invalid_arguments","message":"verify-backup requires --input and --key-file"}\nModel Relay operation failed: invalid_arguments\n'
+PASS args/help-with-args: no temp/cwd/tree change :: tmp=[] cwd=[]
+PASS args/empty-input: failure JSON :: {'ok': False, 'error_code': 'invalid_arguments', 'message': 'verify-backup requires --input and --key-file'}
+PASS args/empty-input: safe output :: b'{"ok":false,"error_code":"invalid_arguments","message":"verify-backup requires --input and --key-file"}\nModel Relay operation failed: invalid_arguments\n'
+PASS args/empty-input: no temp/cwd/tree change :: tmp=[] cwd=[]
+PASS args/empty-key: failure JSON :: {'ok': False, 'error_code': 'invalid_arguments', 'message': 'verify-backup requires --input and --key-file'}
+PASS args/empty-key: safe output :: b'{"ok":false,"error_code":"invalid_arguments","message":"verify-backup requires --input and --key-file"}\nModel Relay operation failed: invalid_arguments\n'
+PASS args/empty-key: no temp/cwd/tree change :: tmp=[] cwd=[]
+PASS workspace-failure: JSON :: {'ok': False, 'error_code': 'workspace_failed', 'message': 'private temporary workspace is unavailable'}
+PASS workspace-failure: safe output :: b'{"ok":false,"error_code":"workspace_failed","message":"private temporary workspace is unavailable"}\nModel Relay operation failed: workspace_failed\n'
+PASS workspace-failure: tree unchanged :: tree identical
+PASS workspace-failure: cwd empty
+PASS help --help: exit 0 plain text :: code=0
+PASS help --help: contains verify-backup --input <backup> --key-file <key-file>
+PASS help --help: contains storage_version
+PASS help --help: contains database_bytes
+PASS help --help: contains ok":true
+PASS help --help: contains ok":false
+PASS help --help: contains error_code
+PASS help --help: contains invalid_arguments
+PASS help --help: contains input_unavailable
+PASS help --help: contains key_unavailable
+PASS help --help: contains key_invalid
+PASS help --help: contains archive_invalid
+PASS help --help: contains integrity_mismatch
+PASS help --help: contains version_unsupported
+PASS help --help: contains database_invalid
+PASS help --help: contains key_mismatch
+PASS help --help: contains workspace_failed
+PASS help --help: contains cleanup_failed
+PASS help --help: contains pre-restore
+PASS help --help: contains does not create a restore target
+PASS help --help: no SQLITE_PATH leak
+PASS help --help: no temp/cwd artifacts
+PASS help -h: exit 0 plain text :: code=0
+PASS help -h: contains verify-backup --input <backup> --key-file <key-file>
+PASS help -h: contains storage_version
+PASS help -h: contains database_bytes
+PASS help -h: contains ok":true
+PASS help -h: contains ok":false
+PASS help -h: contains error_code
+PASS help -h: contains invalid_arguments
+PASS help -h: contains input_unavailable
+PASS help -h: contains key_unavailable
+PASS help -h: contains key_invalid
+PASS help -h: contains archive_invalid
+PASS help -h: contains integrity_mismatch
+PASS help -h: contains version_unsupported
+PASS help -h: contains database_invalid
+PASS help -h: contains key_mismatch
+PASS help -h: contains workspace_failed
+PASS help -h: contains cleanup_failed
+PASS help -h: contains pre-restore
+PASS help -h: contains does not create a restore target
+PASS help -h: no SQLITE_PATH leak
+PASS help -h: no temp/cwd artifacts
+PASS top-level help lists verify-backup :: Model Relay
+
+Usage:
+  model-relay <command> [arguments]
+  model-relay --help | -h | help
+  model-relay --version
+
+Commands:
+  version              Print the build version (also: --version)
+  init                 Initialize an installation and print the administrator password once
+  serve                Run the local gateway service
+  backup               Back up an installation
+  restore          
+PASS top-level help notes verify-backup without restoring
+PASS initialized installation unchanged :: data/key tree identical
+SUMMARY checks=343 failed=0 version=13 db_bytes=659456

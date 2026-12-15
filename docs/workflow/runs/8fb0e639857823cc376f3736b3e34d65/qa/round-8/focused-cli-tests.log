@@ -1,0 +1,121 @@
+console build up to date (8c55bab79538)
+=== RUN   TestTopLevelHelpEntriesAgree
+--- PASS: TestTopLevelHelpEntriesAgree (1.67s)
+=== RUN   TestTopLevelHelpIndependentOfLocalState
+=== RUN   TestTopLevelHelpIndependentOfLocalState/--help/invalid_SQLITE_PATH
+=== RUN   TestTopLevelHelpIndependentOfLocalState/--help/blank_SQLITE_PATH
+=== RUN   TestTopLevelHelpIndependentOfLocalState/--help/read-only_empty_workspace
+=== RUN   TestTopLevelHelpIndependentOfLocalState/-h/invalid_SQLITE_PATH
+=== RUN   TestTopLevelHelpIndependentOfLocalState/-h/blank_SQLITE_PATH
+=== RUN   TestTopLevelHelpIndependentOfLocalState/-h/read-only_empty_workspace
+=== RUN   TestTopLevelHelpIndependentOfLocalState/help/invalid_SQLITE_PATH
+=== RUN   TestTopLevelHelpIndependentOfLocalState/help/blank_SQLITE_PATH
+=== RUN   TestTopLevelHelpIndependentOfLocalState/help/read-only_empty_workspace
+=== RUN   TestTopLevelHelpIndependentOfLocalState/existing_sentinel_installation_untouched
+--- PASS: TestTopLevelHelpIndependentOfLocalState (0.08s)
+    --- PASS: TestTopLevelHelpIndependentOfLocalState/--help/invalid_SQLITE_PATH (0.01s)
+    --- PASS: TestTopLevelHelpIndependentOfLocalState/--help/blank_SQLITE_PATH (0.01s)
+    --- PASS: TestTopLevelHelpIndependentOfLocalState/--help/read-only_empty_workspace (0.01s)
+    --- PASS: TestTopLevelHelpIndependentOfLocalState/-h/invalid_SQLITE_PATH (0.01s)
+    --- PASS: TestTopLevelHelpIndependentOfLocalState/-h/blank_SQLITE_PATH (0.01s)
+    --- PASS: TestTopLevelHelpIndependentOfLocalState/-h/read-only_empty_workspace (0.01s)
+    --- PASS: TestTopLevelHelpIndependentOfLocalState/help/invalid_SQLITE_PATH (0.01s)
+    --- PASS: TestTopLevelHelpIndependentOfLocalState/help/blank_SQLITE_PATH (0.01s)
+    --- PASS: TestTopLevelHelpIndependentOfLocalState/help/read-only_empty_workspace (0.01s)
+    --- PASS: TestTopLevelHelpIndependentOfLocalState/existing_sentinel_installation_untouched (0.02s)
+=== RUN   TestTopLevelHelpRejectsExtraArguments
+=== RUN   TestTopLevelHelpRejectsExtraArguments/--help_extra
+=== RUN   TestTopLevelHelpRejectsExtraArguments/-h_extra
+=== RUN   TestTopLevelHelpRejectsExtraArguments/help_extra
+=== RUN   TestTopLevelHelpRejectsExtraArguments/help_init
+=== RUN   TestTopLevelHelpRejectsExtraArguments/help_--version
+=== RUN   TestTopLevelHelpRejectsExtraArguments/--help_--version
+=== RUN   TestTopLevelHelpRejectsExtraArguments/--help_--data-dir_/nonexistent/help-argument-secret-sentinel
+=== RUN   TestTopLevelHelpRejectsExtraArguments/-h_--key-file_/nonexistent/help-argument-secret-sentinel
+=== RUN   TestTopLevelHelpRejectsExtraArguments/help_--key-file_/nonexistent/help-argument-secret-sentinel
+=== RUN   TestTopLevelHelpRejectsExtraArguments/help_--data-dir=/nonexistent/help-argument-secret-sentinel
+=== RUN   TestTopLevelHelpRejectsExtraArguments/help_--unknown=/nonexistent/help-argument-secret-sentinel
+--- PASS: TestTopLevelHelpRejectsExtraArguments (0.07s)
+    --- PASS: TestTopLevelHelpRejectsExtraArguments/--help_extra (0.01s)
+    --- PASS: TestTopLevelHelpRejectsExtraArguments/-h_extra (0.01s)
+    --- PASS: TestTopLevelHelpRejectsExtraArguments/help_extra (0.01s)
+    --- PASS: TestTopLevelHelpRejectsExtraArguments/help_init (0.01s)
+    --- PASS: TestTopLevelHelpRejectsExtraArguments/help_--version (0.01s)
+    --- PASS: TestTopLevelHelpRejectsExtraArguments/--help_--version (0.01s)
+    --- PASS: TestTopLevelHelpRejectsExtraArguments/--help_--data-dir_/nonexistent/help-argument-secret-sentinel (0.01s)
+    --- PASS: TestTopLevelHelpRejectsExtraArguments/-h_--key-file_/nonexistent/help-argument-secret-sentinel (0.01s)
+    --- PASS: TestTopLevelHelpRejectsExtraArguments/help_--key-file_/nonexistent/help-argument-secret-sentinel (0.01s)
+    --- PASS: TestTopLevelHelpRejectsExtraArguments/help_--data-dir=/nonexistent/help-argument-secret-sentinel (0.01s)
+    --- PASS: TestTopLevelHelpRejectsExtraArguments/help_--unknown=/nonexistent/help-argument-secret-sentinel (0.01s)
+=== RUN   TestTopLevelUnknownCommandDoesNotEchoArguments
+=== RUN   TestTopLevelUnknownCommandDoesNotEchoArguments/unknown-command
+=== RUN   TestTopLevelUnknownCommandDoesNotEchoArguments/unknown-command_/nonexistent/unknown-secret-sentinel
+=== RUN   TestTopLevelUnknownCommandDoesNotEchoArguments/unknown-command_--data-dir_/nonexistent/unknown-secret-sentinel
+=== RUN   TestTopLevelUnknownCommandDoesNotEchoArguments/-help
+=== RUN   TestTopLevelUnknownCommandDoesNotEchoArguments/--h
+=== RUN   TestTopLevelUnknownCommandDoesNotEchoArguments/--help=true
+=== RUN   TestTopLevelUnknownCommandDoesNotEchoArguments/help=true
+=== RUN   TestTopLevelUnknownCommandDoesNotEchoArguments/--data-dir_/nonexistent/unknown-secret-sentinel
+--- PASS: TestTopLevelUnknownCommandDoesNotEchoArguments (0.05s)
+    --- PASS: TestTopLevelUnknownCommandDoesNotEchoArguments/unknown-command (0.01s)
+    --- PASS: TestTopLevelUnknownCommandDoesNotEchoArguments/unknown-command_/nonexistent/unknown-secret-sentinel (0.01s)
+    --- PASS: TestTopLevelUnknownCommandDoesNotEchoArguments/unknown-command_--data-dir_/nonexistent/unknown-secret-sentinel (0.01s)
+    --- PASS: TestTopLevelUnknownCommandDoesNotEchoArguments/-help (0.01s)
+    --- PASS: TestTopLevelUnknownCommandDoesNotEchoArguments/--h (0.01s)
+    --- PASS: TestTopLevelUnknownCommandDoesNotEchoArguments/--help=true (0.01s)
+    --- PASS: TestTopLevelUnknownCommandDoesNotEchoArguments/help=true (0.01s)
+    --- PASS: TestTopLevelUnknownCommandDoesNotEchoArguments/--data-dir_/nonexistent/unknown-secret-sentinel (0.01s)
+=== RUN   TestVerifyBackupCLIHelp
+--- PASS: TestVerifyBackupCLIHelp (0.01s)
+=== RUN   TestVerifyBackupCLIArgumentErrors
+=== RUN   TestVerifyBackupCLIArgumentErrors/#00
+=== RUN   TestVerifyBackupCLIArgumentErrors/--input_<workspace>/test-results/dev-go/TestVerifyBackupCLIArgumentErrors1678252920/001/backup.tar
+=== RUN   TestVerifyBackupCLIArgumentErrors/--key-file_<workspace>/test-results/dev-go/TestVerifyBackupCLIArgumentErrors1678252920/001/install/relay.key
+=== RUN   TestVerifyBackupCLIArgumentErrors/--input_<workspace>/test-results/dev-go/TestVerifyBackupCLIArgumentErrors1678252920/001/backup.tar_--key-file_<workspace>/test-results/dev-go/TestVerifyBackupCLIArgumentErrors1678252920/001/install/relay.key_extra
+=== RUN   TestVerifyBackupCLIArgumentErrors/--input_<workspace>/test-results/dev-go/TestVerifyBackupCLIArgumentErrors1678252920/001/backup.tar_--key-file_<workspace>/test-results/dev-go/TestVerifyBackupCLIArgumentErrors1678252920/001/install/relay.key_--data-dir_/nonexistent/verify-argument-secret.tar
+=== RUN   TestVerifyBackupCLIArgumentErrors/--input_<workspace>/test-results/dev-go/TestVerifyBackupCLIArgumentErrors1678252920/001/backup.tar_--key-file_<workspace>/test-results/dev-go/TestVerifyBackupCLIArgumentErrors1678252920/001/install/relay.key_--listen_127.0.0.1:1
+=== RUN   TestVerifyBackupCLIArgumentErrors/--input
+=== RUN   TestVerifyBackupCLIArgumentErrors/--input_<workspace>/test-results/dev-go/TestVerifyBackupCLIArgumentErrors1678252920/001/backup.tar_--key-file_<workspace>/test-results/dev-go/TestVerifyBackupCLIArgumentErrors1678252920/001/install/relay.key_--help
+=== RUN   TestVerifyBackupCLIArgumentErrors/--unknown=/nonexistent/verify-argument-secret.tar_--input_<workspace>/test-results/dev-go/TestVerifyBackupCLIArgumentErrors1678252920/001/backup.tar_--key-file_<workspace>/test-results/dev-go/TestVerifyBackupCLIArgumentErrors1678252920/001/install/relay.key
+--- PASS: TestVerifyBackupCLIArgumentErrors (0.25s)
+    --- PASS: TestVerifyBackupCLIArgumentErrors/#00 (0.01s)
+    --- PASS: TestVerifyBackupCLIArgumentErrors/--input_<workspace>/test-results/dev-go/TestVerifyBackupCLIArgumentErrors1678252920/001/backup.tar (0.01s)
+    --- PASS: TestVerifyBackupCLIArgumentErrors/--key-file_<workspace>/test-results/dev-go/TestVerifyBackupCLIArgumentErrors1678252920/001/install/relay.key (0.01s)
+    --- PASS: TestVerifyBackupCLIArgumentErrors/--input_<workspace>/test-results/dev-go/TestVerifyBackupCLIArgumentErrors1678252920/001/backup.tar_--key-file_<workspace>/test-results/dev-go/TestVerifyBackupCLIArgumentErrors1678252920/001/install/relay.key_extra (0.01s)
+    --- PASS: TestVerifyBackupCLIArgumentErrors/--input_<workspace>/test-results/dev-go/TestVerifyBackupCLIArgumentErrors1678252920/001/backup.tar_--key-file_<workspace>/test-results/dev-go/TestVerifyBackupCLIArgumentErrors1678252920/001/install/relay.key_--data-dir_/nonexistent/verify-argument-secret.tar (0.01s)
+    --- PASS: TestVerifyBackupCLIArgumentErrors/--input_<workspace>/test-results/dev-go/TestVerifyBackupCLIArgumentErrors1678252920/001/backup.tar_--key-file_<workspace>/test-results/dev-go/TestVerifyBackupCLIArgumentErrors1678252920/001/install/relay.key_--listen_127.0.0.1:1 (0.01s)
+    --- PASS: TestVerifyBackupCLIArgumentErrors/--input (0.01s)
+    --- PASS: TestVerifyBackupCLIArgumentErrors/--input_<workspace>/test-results/dev-go/TestVerifyBackupCLIArgumentErrors1678252920/001/backup.tar_--key-file_<workspace>/test-results/dev-go/TestVerifyBackupCLIArgumentErrors1678252920/001/install/relay.key_--help (0.01s)
+    --- PASS: TestVerifyBackupCLIArgumentErrors/--unknown=/nonexistent/verify-argument-secret.tar_--input_<workspace>/test-results/dev-go/TestVerifyBackupCLIArgumentErrors1678252920/001/backup.tar_--key-file_<workspace>/test-results/dev-go/TestVerifyBackupCLIArgumentErrors1678252920/001/install/relay.key (0.01s)
+=== RUN   TestVerifyBackupCLIValidAndRestoreAgreement
+--- PASS: TestVerifyBackupCLIValidAndRestoreAgreement (0.18s)
+=== RUN   TestVerifyBackupCLIMaterialFailuresMatchRestore
+=== RUN   TestVerifyBackupCLIMaterialFailuresMatchRestore/wrong_key
+=== RUN   TestVerifyBackupCLIMaterialFailuresMatchRestore/short_key
+=== RUN   TestVerifyBackupCLIMaterialFailuresMatchRestore/missing_key
+=== RUN   TestVerifyBackupCLIMaterialFailuresMatchRestore/missing_input
+=== RUN   TestVerifyBackupCLIMaterialFailuresMatchRestore/garbage_archive
+=== RUN   TestVerifyBackupCLIMaterialFailuresMatchRestore/truncated_archive
+=== RUN   TestVerifyBackupCLIMaterialFailuresMatchRestore/unexpected_entry
+=== RUN   TestVerifyBackupCLIMaterialFailuresMatchRestore/integrity_mismatch
+=== RUN   TestVerifyBackupCLIMaterialFailuresMatchRestore/unsupported_version
+=== RUN   TestVerifyBackupCLIMaterialFailuresMatchRestore/database_invalid
+=== RUN   TestVerifyBackupCLIMaterialFailuresMatchRestore/metadata_version_mismatch
+=== RUN   TestVerifyBackupCLIMaterialFailuresMatchRestore/archive_error_precedes_missing_key
+--- PASS: TestVerifyBackupCLIMaterialFailuresMatchRestore (0.38s)
+    --- PASS: TestVerifyBackupCLIMaterialFailuresMatchRestore/wrong_key (0.02s)
+    --- PASS: TestVerifyBackupCLIMaterialFailuresMatchRestore/short_key (0.02s)
+    --- PASS: TestVerifyBackupCLIMaterialFailuresMatchRestore/missing_key (0.02s)
+    --- PASS: TestVerifyBackupCLIMaterialFailuresMatchRestore/missing_input (0.02s)
+    --- PASS: TestVerifyBackupCLIMaterialFailuresMatchRestore/garbage_archive (0.02s)
+    --- PASS: TestVerifyBackupCLIMaterialFailuresMatchRestore/truncated_archive (0.02s)
+    --- PASS: TestVerifyBackupCLIMaterialFailuresMatchRestore/unexpected_entry (0.02s)
+    --- PASS: TestVerifyBackupCLIMaterialFailuresMatchRestore/integrity_mismatch (0.02s)
+    --- PASS: TestVerifyBackupCLIMaterialFailuresMatchRestore/unsupported_version (0.02s)
+    --- PASS: TestVerifyBackupCLIMaterialFailuresMatchRestore/database_invalid (0.02s)
+    --- PASS: TestVerifyBackupCLIMaterialFailuresMatchRestore/metadata_version_mismatch (0.03s)
+    --- PASS: TestVerifyBackupCLIMaterialFailuresMatchRestore/archive_error_precedes_missing_key (0.02s)
+=== RUN   TestVerifyBackupCLIWorkspaceFailure
+--- PASS: TestVerifyBackupCLIWorkspaceFailure (0.17s)
+PASS
+ok  	model-relay/cmd/model-relay	3.276s

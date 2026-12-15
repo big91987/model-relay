@@ -16,6 +16,55 @@ type manifest struct {
 	SHA256  string `json:"sha256"`
 }
 
+// Stable verification reason codes. Callers decide how to present them; the
+// code itself is the contract.
+const (
+	VerifyReasonInvalidArguments   = "invalid_arguments"
+	VerifyReasonInputUnavailable   = "input_unavailable"
+	VerifyReasonKeyUnavailable     = "key_unavailable"
+	VerifyReasonKeyInvalid         = "key_invalid"
+	VerifyReasonArchiveInvalid     = "archive_invalid"
+	VerifyReasonIntegrityMismatch  = "integrity_mismatch"
+	VerifyReasonVersionUnsupported = "version_unsupported"
+	VerifyReasonDatabaseInvalid    = "database_invalid"
+	VerifyReasonKeyMismatch        = "key_mismatch"
+	VerifyReasonWorkspaceFailed    = "workspace_failed"
+	VerifyReasonCleanupFailed      = "cleanup_failed"
+)
+
+// BackupVerifyError carries a stable reason code alongside the safe message
+// already used by restore. Callers must classify by Code, never by text.
+type BackupVerifyError struct {
+	code    string
+	message string
+}
+
+func (e *BackupVerifyError) Error() string { return e.message }
+
+// Code returns the stable reason code for automation.
+func (e *BackupVerifyError) Code() string { return e.code }
+
+func verifyFailure(code, message string) error {
+	return &BackupVerifyError{code: code, message: message}
+}
+
+// BackupVerification is the outcome of a successful pre-restore material
+// check.
+type BackupVerification struct {
+	StorageVersion int
+	DatabaseBytes  int64
+}
+
+type extractedArchive struct {
+	database      string
+	version       int
+	databaseBytes int64
+}
+
+// verifyRemoveAll is replaced only by focused tests to prove cleanup failure
+// handling.
+var verifyRemoveAll = os.RemoveAll
+
 // Backup archives a stopped installation. The default layout keeps its
 // historical signature; BackupAt accepts an already resolved location.
 func Backup(directory, output string) error {
@@ -229,72 +278,154 @@ func RestoreAt(location Location, input string) error {
 }
 
 // extractArchive writes the archive's relay.db into directory and returns its
-// path after validating entry names, sizes and the manifest checksum.
+// path, manifest version and extracted database byte count after validating
+// entry names, sizes, supported version and the manifest checksum.
 func extractArchive(input, directory string) (string, int, error) {
-	source, err := os.Open(input)
+	extracted, err := extractArchiveVerified(input, directory)
 	if err != nil {
 		return "", 0, err
+	}
+	return extracted.database, extracted.version, nil
+}
+
+func extractArchiveVerified(input, directory string) (extractedArchive, error) {
+	source, err := os.Open(input)
+	if err != nil {
+		return extractedArchive{}, verifyFailure(VerifyReasonInputUnavailable, err.Error())
 	}
 	defer source.Close()
 	archive := tar.NewReader(source)
 	seen := map[string]bool{}
 	var metadata manifest
 	var checksum string
+	var databaseBytes int64
 	for {
 		header, err := archive.Next()
 		if err == io.EOF {
 			break
 		}
 		if err != nil {
-			return "", 0, errors.New("corrupt backup")
+			return extractedArchive{}, verifyFailure(VerifyReasonArchiveInvalid, "corrupt backup")
 		}
 		if seen[header.Name] || header.Typeflag != tar.TypeReg || header.Size < 0 || header.Size > 1<<30 {
-			return "", 0, errors.New("invalid backup entry")
+			return extractedArchive{}, verifyFailure(VerifyReasonArchiveInvalid, "invalid backup entry")
 		}
 		seen[header.Name] = true
 		switch header.Name {
 		case "manifest.json":
 			if header.Size > 4096 {
-				return "", 0, errors.New("manifest too large")
+				return extractedArchive{}, verifyFailure(VerifyReasonArchiveInvalid, "manifest too large")
 			}
 			data, err := io.ReadAll(archive)
 			if err != nil || json.Unmarshal(data, &metadata) != nil {
-				return "", 0, errors.New("invalid manifest")
+				return extractedArchive{}, verifyFailure(VerifyReasonArchiveInvalid, "invalid manifest")
 			}
 		case "relay.db":
 			destination, err := os.OpenFile(filepath.Join(directory, "relay.db"), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
 			if err != nil {
-				return "", 0, err
+				return extractedArchive{}, verifyFailure(VerifyReasonWorkspaceFailed, err.Error())
 			}
 			hash := sha256.New()
-			_, err = io.Copy(io.MultiWriter(destination, hash), archive)
+			written, copyErr := io.Copy(io.MultiWriter(destination, hash), archive)
 			closeErr := destination.Close()
-			if err != nil {
-				return "", 0, err
+			if copyErr != nil {
+				if errors.Is(copyErr, io.ErrUnexpectedEOF) || errors.Is(copyErr, io.EOF) {
+					return extractedArchive{}, verifyFailure(VerifyReasonArchiveInvalid, "corrupt backup")
+				}
+				return extractedArchive{}, verifyFailure(VerifyReasonWorkspaceFailed, copyErr.Error())
 			}
 			if closeErr != nil {
-				return "", 0, closeErr
+				return extractedArchive{}, verifyFailure(VerifyReasonWorkspaceFailed, closeErr.Error())
 			}
 			checksum = hex.EncodeToString(hash.Sum(nil))
+			databaseBytes = written
 		default:
-			return "", 0, errors.New("unexpected backup entry")
+			return extractedArchive{}, verifyFailure(VerifyReasonArchiveInvalid, "unexpected backup entry")
 		}
 	}
-	if !seen["manifest.json"] || !seen["relay.db"] || (metadata.Version < 1 || metadata.Version > currentSchema) || checksum != metadata.SHA256 {
-		return "", 0, errors.New("backup checksum or version invalid")
+	if !seen["manifest.json"] || !seen["relay.db"] {
+		return extractedArchive{}, verifyFailure(VerifyReasonArchiveInvalid, "backup checksum or version invalid")
 	}
-	return filepath.Join(directory, "relay.db"), metadata.Version, nil
+	if metadata.Version < 1 || metadata.Version > currentSchema {
+		return extractedArchive{}, verifyFailure(VerifyReasonVersionUnsupported, "backup checksum or version invalid")
+	}
+	if checksum != metadata.SHA256 {
+		return extractedArchive{}, verifyFailure(VerifyReasonIntegrityMismatch, "backup checksum or version invalid")
+	}
+	return extractedArchive{database: filepath.Join(directory, "relay.db"), version: metadata.Version, databaseBytes: databaseBytes}, nil
 }
 
 func validateRestoredDatabase(location Location, expected int) error {
+	return validateRestoredDatabaseVerified(location, expected)
+}
+
+func validateRestoredDatabaseVerified(location Location, expected int) error {
 	store, err := openLocation(location, true)
 	if err != nil {
-		return err
+		if errors.Is(err, errIncorrectEncryptionKey) {
+			return verifyFailure(VerifyReasonKeyMismatch, err.Error())
+		}
+		return verifyFailure(VerifyReasonDatabaseInvalid, err.Error())
 	}
 	var version int
 	if err = store.DB.QueryRow("SELECT version FROM meta").Scan(&version); err != nil || version != expected {
 		store.Close()
-		return errors.New("backup schema mismatch")
+		return verifyFailure(VerifyReasonDatabaseInvalid, "backup schema mismatch")
 	}
-	return store.Close()
+	if err = store.Close(); err != nil {
+		return verifyFailure(VerifyReasonDatabaseInvalid, err.Error())
+	}
+	return nil
+}
+
+// VerifyBackup checks an offline backup archive and master key without
+// installing, serving, locking a live installation or touching the inputs. It
+// extracts into a private system temporary directory that is removed before
+// returning on every path.
+func VerifyBackup(input, keyFile string) (BackupVerification, error) {
+	if input == "" || keyFile == "" {
+		return BackupVerification{}, verifyFailure(VerifyReasonInvalidArguments, "verify-backup requires --input and --key-file")
+	}
+	workspace, err := os.MkdirTemp("", "model-relay-verify-")
+	if err != nil {
+		return BackupVerification{}, verifyFailure(VerifyReasonWorkspaceFailed, "private temporary workspace is unavailable")
+	}
+	completed := false
+	defer func() {
+		if !completed {
+			_ = os.RemoveAll(workspace)
+		}
+	}()
+	extracted, err := extractArchiveVerified(input, workspace)
+	if err != nil {
+		return BackupVerification{}, err
+	}
+	key, err := os.ReadFile(keyFile)
+	if err != nil {
+		return BackupVerification{}, verifyFailure(VerifyReasonKeyUnavailable, "key file is unavailable")
+	}
+	if len(key) != 32 {
+		return BackupVerification{}, verifyFailure(VerifyReasonKeyInvalid, "key file must contain exactly 32 bytes")
+	}
+	// openLocation tightens permissions and creates locks beside the key. Work
+	// on a private copy so the caller's key file is only ever read.
+	workspaceKey := filepath.Join(workspace, "verify.key")
+	handle, err := os.OpenFile(workspaceKey, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	if err != nil {
+		return BackupVerification{}, verifyFailure(VerifyReasonWorkspaceFailed, "private temporary workspace is unavailable")
+	}
+	_, writeErr := handle.Write(key)
+	closeErr := handle.Close()
+	if writeErr != nil || closeErr != nil {
+		return BackupVerification{}, verifyFailure(VerifyReasonWorkspaceFailed, "private temporary workspace is unavailable")
+	}
+	temporary := Location{Database: extracted.database, KeyFile: workspaceKey, DataDir: workspace, Custom: true}
+	if err = validateRestoredDatabaseVerified(temporary, extracted.version); err != nil {
+		return BackupVerification{}, err
+	}
+	if err = verifyRemoveAll(workspace); err != nil {
+		return BackupVerification{}, verifyFailure(VerifyReasonCleanupFailed, "private temporary workspace could not be removed")
+	}
+	completed = true
+	return BackupVerification{StorageVersion: extracted.version, DatabaseBytes: extracted.databaseBytes}, nil
 }

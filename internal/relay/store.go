@@ -19,6 +19,10 @@ import (
 	"golang.org/x/crypto/argon2"
 )
 
+// errIncorrectEncryptionKey marks the existing key-seal failure so callers can
+// classify it without parsing error text. Its message stays user-visible.
+var errIncorrectEncryptionKey = errors.New("incorrect encryption key")
+
 type Store struct {
 	DB            *sql.DB
 	Key           []byte
@@ -605,7 +609,7 @@ func openLocation(location Location, allowLegacy bool) (*Store, error) {
 	plain, err := unseal(key, sentinel, "installation")
 	if err != nil || plain != "model-relay-v1" {
 		store.Close()
-		return nil, errors.New("incorrect encryption key")
+		return nil, errIncorrectEncryptionKey
 	}
 	if err = validateMaterial(db, key, version); err != nil {
 		store.Close()

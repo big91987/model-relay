@@ -34,6 +34,7 @@ Commands:
   serve                Run the local gateway service
   backup               Back up an installation
   restore              Restore an installation from a backup
+  verify-backup        Verify an offline backup and key without restoring
   upgrade              Upgrade an existing installation
   deployment-contract  Print the deployment contract as JSON
   reset-password       Reset the administrator password from standard input
@@ -42,7 +43,7 @@ Commands:
 
 func run(args []string) error {
 	if len(args) == 0 {
-		return errors.New("usage: model-relay version|init|serve|backup|restore|upgrade|deployment-contract|reset-password (or --version)")
+		return errors.New("usage: model-relay version|init|serve|backup|restore|verify-backup|upgrade|deployment-contract|reset-password (or --version)")
 	}
 	// Top-level help is a read-only local query: handle it before flag
 	// parsing, SQLITE_PATH lookup or any installation access so it works
@@ -64,8 +65,13 @@ func run(args []string) error {
 		fmt.Fprintln(os.Stdout, buildVersion)
 		return nil
 	}
+	// verify-backup is a standalone read-only query: it parses only its own
+	// flags and never resolves an installation, SQLITE_PATH or key default.
+	if args[0] == "verify-backup" {
+		return runVerifyBackup(args[1:])
+	}
 	switch args[0] {
-	case "init", "serve", "backup", "restore", "upgrade", "deployment-contract", "reset-password":
+	case "init", "serve", "backup", "restore", "verify-backup", "upgrade", "deployment-contract", "reset-password":
 	default:
 		// Reject unknown top-level commands before shared flag parsing so
 		// flag errors never echo the unknown command or raw argument values.
@@ -274,6 +280,109 @@ func run(args []string) error {
 	default:
 		return errors.New("unknown command")
 	}
+}
+
+const verifyBackupHelp = `Usage:
+  model-relay verify-backup --input <backup> --key-file <key-file>
+
+Validate an offline backup archive and its installation master key without
+starting the service, opening an installation, or publishing a restore target.
+Both --input and --key-file are required; unknown or extra arguments fail with
+invalid_arguments. The command does not read SQLITE_PATH or --data-dir.
+
+On success the command exits 0 and prints one JSON object to stdout:
+  {"ok":true,"storage_version":13,"database_bytes":20480}
+where storage_version is the manifest storage version and database_bytes is
+the number of relay.db bytes extracted from the archive.
+
+On failure the command exits 1 and prints one JSON object to stdout:
+  {"ok":false,"error_code":"archive_invalid","message":"..."}
+Scripts should check the exit code and the ok field. error_code is one of:
+  invalid_arguments      missing --input or --key-file, unknown or extra arguments
+  input_unavailable      backup file cannot be opened read-only
+  key_unavailable        key file is missing or unreadable
+  key_invalid            key file is not exactly 32 bytes
+  archive_invalid        archive is truncated, malformed, or has invalid entries
+  integrity_mismatch     relay.db checksum does not match manifest.json
+  version_unsupported    manifest storage version is not supported
+  database_invalid       extracted database cannot be opened or fails validation
+  key_mismatch           key does not decrypt the backup's encrypted material
+  workspace_failed       private temporary workspace could not be created or used
+  cleanup_failed         private temporary workspace could not be removed
+
+Help:
+  model-relay verify-backup --help | -h
+
+A passing verify-backup means the backup and key passed the same pre-restore
+material checks used by restore. It does not create a restore target and does
+not guarantee that target directory, lock, or publish conditions are met.
+Diagnostics never print the key, credentials, or database contents.
+`
+
+var verifyBackupMessages = map[string]string{
+	relay.VerifyReasonInvalidArguments:   "verify-backup requires --input and --key-file",
+	relay.VerifyReasonInputUnavailable:   "backup input file is unavailable",
+	relay.VerifyReasonKeyUnavailable:     "key file is unavailable",
+	relay.VerifyReasonKeyInvalid:         "key file must contain exactly 32 bytes",
+	relay.VerifyReasonArchiveInvalid:     "backup archive is malformed or outside allowed bounds",
+	relay.VerifyReasonIntegrityMismatch:  "backup database checksum does not match manifest",
+	relay.VerifyReasonVersionUnsupported: "backup storage version is not supported",
+	relay.VerifyReasonDatabaseInvalid:    "backup database failed validation",
+	relay.VerifyReasonKeyMismatch:        "encryption key does not match backup",
+	relay.VerifyReasonWorkspaceFailed:    "private temporary workspace is unavailable",
+	relay.VerifyReasonCleanupFailed:      "private temporary workspace could not be removed",
+}
+
+type verifyBackupSuccess struct {
+	OK             bool  `json:"ok"`
+	StorageVersion int   `json:"storage_version"`
+	DatabaseBytes  int64 `json:"database_bytes"`
+}
+
+type verifyBackupFailure struct {
+	OK        bool   `json:"ok"`
+	ErrorCode string `json:"error_code"`
+	Message   string `json:"message"`
+}
+
+func verifyBackupFailed(code string) error {
+	message, ok := verifyBackupMessages[code]
+	if !ok {
+		message = verifyBackupMessages[relay.VerifyReasonDatabaseInvalid]
+		code = relay.VerifyReasonDatabaseInvalid
+	}
+	_ = json.NewEncoder(os.Stdout).Encode(verifyBackupFailure{OK: false, ErrorCode: code, Message: message})
+	return errors.New(code)
+}
+
+func runVerifyBackup(args []string) error {
+	if len(args) == 1 && (args[0] == "--help" || args[0] == "-h") {
+		fmt.Fprint(os.Stdout, verifyBackupHelp)
+		return nil
+	}
+	flags := flag.NewFlagSet("verify-backup", flag.ContinueOnError)
+	flags.SetOutput(io.Discard)
+	input := flags.String("input", "", "backup input")
+	keyFile := flags.String("key-file", "", "separate encryption key")
+	if err := flags.Parse(args); err != nil {
+		return verifyBackupFailed(relay.VerifyReasonInvalidArguments)
+	}
+	if flags.NArg() != 0 || *input == "" || *keyFile == "" {
+		return verifyBackupFailed(relay.VerifyReasonInvalidArguments)
+	}
+	result, err := relay.VerifyBackup(*input, *keyFile)
+	if err != nil {
+		code := relay.VerifyReasonDatabaseInvalid
+		var verifyErr *relay.BackupVerifyError
+		if errors.As(err, &verifyErr) {
+			code = verifyErr.Code()
+		}
+		return verifyBackupFailed(code)
+	}
+	if err := json.NewEncoder(os.Stdout).Encode(verifyBackupSuccess{OK: true, StorageVersion: result.StorageVersion, DatabaseBytes: result.DatabaseBytes}); err != nil {
+		return errors.New("verify-backup output failed")
+	}
+	return nil
 }
 
 // prepareSpeechCloneTempDir is the startup component's owner of the private

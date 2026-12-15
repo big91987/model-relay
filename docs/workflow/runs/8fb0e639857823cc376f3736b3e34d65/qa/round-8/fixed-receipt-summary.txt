@@ -1,0 +1,68 @@
+Fixed verification receipt summary (make verify-change)
+receipt_dir=test-results/verification/20261215T123126Z-3024785797
+gate_exit=0 exit_code=0 gate_cancelled=False source_unchanged=True candidate_unchanged=True
+gate_started_utc=2026-12-15T12:31:32.03833Z gate_finished_utc=2026-12-15T12:56:13.62913Z
+log_sha256=eeb24a3dc337932bfc2c52b6246be5b8afd5f242ba5ad979c1f970e0b3da33f0 log_bytes=1204765
+source_before_working_tree_sha256=d884f152bdab67971e66ca3603b70f9190b64aefffa086305d9af45049833900
+source_after_working_tree_sha256=d884f152bdab67971e66ca3603b70f9190b64aefffa086305d9af45049833900
+base=daab198f0fecd8c3d9cd1dbd41640a3b78b7b35a candidate_head=daab198f0fecd8c3d9cd1dbd41640a3b78b7b35a worktree_diff_sha256=e77796000c7c9d3fe15d358445de9cd59ceec2663ed7bb24d36ed9c3d5ec282f
+changed_files=README.md(M),cmd/model-relay/help_test.go(M),cmd/model-relay/main.go(M),cmd/model-relay/verify_backup_test.go(untracked),docs/workflow/runs/8fb0e639857823cc376f3736b3e34d65/design.md(untracked),docs/workflow/runs/8fb0e639857823cc376f3736b3e34d65/development/implementation.md(untracked),docs/workflow/runs/8fb0e639857823cc376f3736b3e34d65/requirements.md(untracked),internal/relay/backup.go(M),internal/relay/backup_test.go(untracked),internal/relay/store.go(M)
+selected_groups:
+  core: reason=always selected: toolchain integrity commands=['make format-check', 'make vet', 'make build']
+  go-cli: reason=rule cli-package via cmd/model-relay/help_test.go (+2 more trigger paths) commands=['go test -race -count=1 -v -timeout=0 ./cmd/model-relay']
+  browser-console-quick: reason=rule relay-go-shared via internal/relay/store.go commands=['go run ./tests/browser -quick']
+  go-relay: reason=rule relay-go-tests via internal/relay/backup_test.go (+1 more trigger paths) commands=['go test -race -count=1 -v -timeout=0 ./internal/relay -parallel=4']
+stage_results:
+  COMMAND_END stage=change-head exit=0 cancelled=false execute_ms=46 group_check_ms=0
+  COMMAND_END stage=change-diff exit=0 cancelled=false execute_ms=33 group_check_ms=0
+  COMMAND_END stage=change-untracked exit=0 cancelled=false execute_ms=42 group_check_ms=0
+  COMMAND_END stage=source-inventory exit=0 cancelled=false execute_ms=37 group_check_ms=0
+  COMMAND_END stage=git-directory exit=0 cancelled=false execute_ms=34 group_check_ms=0
+  COMMAND_END stage=git-directory exit=0 cancelled=false execute_ms=15 group_check_ms=0
+  COMMAND_END stage=git-directory exit=0 cancelled=false execute_ms=29 group_check_ms=0
+  COMMAND_END stage=source-evidence exit=0 cancelled=false execute_ms=2865 group_check_ms=0
+  COMMAND_END stage=source-evidence exit=0 cancelled=false execute_ms=621 group_check_ms=0
+  COMMAND_END stage=prerequisite-go exit=0 cancelled=false execute_ms=7 group_check_ms=0
+  COMMAND_END stage=prerequisite-node exit=0 cancelled=false execute_ms=169 group_check_ms=0
+  COMMAND_END stage=prerequisite-npm exit=0 cancelled=false execute_ms=323 group_check_ms=0
+  COMMAND_END stage=verification-deps exit=0 cancelled=false execute_ms=15504 group_check_ms=0
+  COMMAND_END stage=core: make format-check exit=0 cancelled=false execute_ms=56 group_check_ms=0
+  COMMAND_END stage=core: make vet exit=0 cancelled=false execute_ms=22044 group_check_ms=0
+  COMMAND_END stage=core: make build exit=0 cancelled=false execute_ms=2343 group_check_ms=0
+  COMMAND_END stage=go-cli: go test -race -count=1 -v -timeout=0 ./cmd/model-relay exit=0 cancelled=false execute_ms=40153 group_check_ms=0
+  COMMAND_END stage=browser-console-quick: go run ./tests/browser -quick exit=0 cancelled=false execute_ms=111291 group_check_ms=0
+  COMMAND_END stage=go-relay: go test -race -count=1 -v -timeout=0 ./internal/relay -parallel=4 exit=0 cancelled=false execute_ms=1290206 group_check_ms=0
+  GATE_END exit=0 cancelled=false failed_commands=0 finished_utc=2026-12-15T12:56:13.62913Z
+  COMMAND_END stage=source-evidence exit=0 cancelled=false execute_ms=949 group_check_ms=0
+  COMMAND_END stage=source-evidence exit=0 cancelled=false execute_ms=602 group_check_ms=0
+  COMMAND_END stage=dependency-probe exit=0 cancelled=false execute_ms=856 group_check_ms=0
+relevant_top_level_pass_lines:
+  --- PASS: TestTopLevelHelpEntriesAgree (0.02s)
+  --- PASS: TestTopLevelHelpIndependentOfLocalState (0.09s)
+  --- PASS: TestTopLevelHelpRejectsExtraArguments (0.07s)
+  --- PASS: TestTopLevelUnknownCommandDoesNotEchoArguments (0.06s)
+  --- PASS: TestCLIInstallationCommands (0.86s)
+  --- PASS: TestVerifyBackupCLIHelp (0.02s)
+  --- PASS: TestVerifyBackupCLIArgumentErrors (0.31s)
+  --- PASS: TestVerifyBackupCLIValidAndRestoreAgreement (0.21s)
+  --- PASS: TestVerifyBackupCLIMaterialFailuresMatchRestore (0.48s)
+  --- PASS: TestVerifyBackupCLIWorkspaceFailure (0.22s)
+  --- PASS: TestBackupVerifyAcceptsMatchingBackup (1.35s)
+  --- PASS: TestBackupVerifyInvalidArguments (0.00s)
+  --- PASS: TestBackupVerifyMaterialFailureClassification (1.39s)
+  --- PASS: TestBackupVerifyWorkspaceFailureAndCleanupFailure (1.34s)
+  --- PASS: TestBackupVerifyRestoreLegacyErrorsPreserved (1.29s)
+  --- PASS: TestBackupRefusesProtectedDestinations (1.32s)
+  --- PASS: TestHTTPRestartAndBackup (5.13s)
+  --- PASS: TestInstallationRecovery (7.27s)
+not_run_private_groups:
+  real-seedance-private status=not_run reason=private_config_absent
+  real-speech-async-private status=not_run reason=private_config_absent
+  real-speech-clone-private status=not_run reason=private_config_absent
+  real-speech-design-private status=not_run reason=private_config_absent
+  real-speech-private status=not_run reason=private_config_absent
+  real-speech-stream-private status=not_run reason=private_config_absent
+architecture_review_receipt (node code_review, execution 7):
+  review_mode=incremental architecture_model_status=no_findings baseline_findings=0 regressions=0 unresolved=0 advisories=0
+  tool_exit_codes.archcheck=0 model_called=true model_batches=1/1 source_unchanged=true exit_code=0
+  base=daab198f0fecd8c3d9cd1dbd41640a3b78b7b35a candidate=a4782593f2b202a216b18ab874400be9d06a3f8e
