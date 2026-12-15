@@ -1,0 +1,8 @@
+Independent QA run via project browser tool scope=focus (exit_code=0, elapsed_ms=4440)
+FOCUS_BASE 11471f9fce5b9fa7a34b04547c2c8d8fd1167d25
+{"suite":"focused","file":"tests/browser/focus/records.mjs","width":1280,"checks":51,"shots":4,"result":"passed"}
+{"suite":"focused","file":"tests/browser/focus/records.mjs","width":390,"checks":51,"shots":4,"result":"passed"}
+{"suite":"focused","file":"tests/browser/focus/usage.mjs","width":1280,"checks":86,"shots":6,"result":"passed"}
+{"suite":"focused","file":"tests/browser/focus/usage.mjs","width":390,"checks":86,"shots":6,"result":"passed"}
+BROWSER_PHASE name=focused state=end elapsed_ms=3932 ok=true
+Screenshots retained in workspace test-results/focus/: records-1280-WADP7t, records-390-hvPWVy, usage-1280-jGK556, usage-390-e4k5j2

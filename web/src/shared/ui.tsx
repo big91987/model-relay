@@ -339,6 +339,7 @@ export function AsyncBody<T>({ state, children }: { state: { data?: T; error?: E
 const QUICK_RANGES: Array<[string, number]> = [
   ['最近 1 小时', 3600 * 1000],
   ['最近 24 小时', 24 * 3600 * 1000],
+  ['最近 7 天', 7 * 24 * 3600 * 1000],
 ];
 
 function utcSecond(date: Date): string {

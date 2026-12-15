@@ -2,10 +2,14 @@
 // 非法时间报错恢复、未提交/空白输入不提供清除操作，以及 1280/390 可操作性。
 export default async ({page, nav, width, capture, check}) => {
   const recordRequests = [];
+  const exportRequests = [];
   page.on('request', request => {
     const url = new URL(request.url());
     if (request.method() === 'GET' && url.pathname === '/admin/api/workspace/requests') {
       recordRequests.push(url.searchParams);
+    }
+    if (request.method() === 'GET' && url.pathname === '/admin/api/workspace/requests/export') {
+      exportRequests.push(url.searchParams);
     }
   });
 
@@ -87,6 +91,7 @@ export default async ({page, nav, width, capture, check}) => {
   // 已应用筛选语义（清除筛选）被草稿污染。先取证再断言以配对修前/修后图。
   const quickOne = page.getByRole('button', {name: '最近 1 小时', exact: true});
   const quickDay = page.getByRole('button', {name: '最近 24 小时', exact: true});
+  const quickWeek = page.getByRole('button', {name: '最近 7 天', exact: true});
   const fromField = page.getByLabel('起始UTC时间');
   const toField = page.getByLabel('截止UTC时间');
   await page.getByLabel('Request ID').fill('draft-keep');
@@ -94,23 +99,73 @@ export default async ({page, nav, width, capture, check}) => {
   await capture();
   const requestsBeforeQuick = recordRequests.length;
   const hasQuick = await quickOne.count() === 1 && await quickDay.count() === 1;
+  const hasWeek = await quickWeek.count() === 1;
   if (hasQuick) await quickOne.click();
+  await capture();
+  if (hasWeek) await quickWeek.click();
   await capture();
 
   check(hasQuick, '调用日志页显示最近 1 小时与最近 24 小时快捷项');
-  check(await quickOne.getAttribute('type') === 'button' && await quickDay.getAttribute('type') === 'button', '快捷项为 type=button 不提交表单');
+  check(hasWeek, '调用日志页显示最近 7 天快捷项');
+  check(await quickOne.getAttribute('type') === 'button' && await quickDay.getAttribute('type') === 'button' && await quickWeek.getAttribute('type') === 'button', '快捷项为 type=button 不提交表单');
   const quickFrom = await fromField.inputValue();
   const quickTo = await toField.inputValue();
   check(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(quickFrom) && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(quickTo), '调用日志快捷项使用 UTC 秒级格式');
-  check((Date.parse(quickTo) - Date.parse(quickFrom)) / 1000 === 3600, '调用日志最近 1 小时严格相差 3600 秒');
+  check((Date.parse(quickTo) - Date.parse(quickFrom)) / 1000 === 604800, '调用日志最近 7 天严格相差 604800 秒');
+  check(Math.abs(Date.parse(quickTo) - Date.now()) < 120000, '调用日志最近 7 天终点为本次操作时刻附近');
   check(await page.getByLabel('Request ID').inputValue() === 'draft-keep' && await page.getByLabel('终态').inputValue() === 'success', '快捷填充保留其他草稿字段');
   check(recordRequests.length === requestsBeforeQuick, '快捷填充不发起查询请求');
   check(await clear.count() === 0, '快捷草稿不显示清除筛选');
-  if (hasQuick) await quickDay.click();
+  if (hasWeek) await quickOne.click();
+  const hourFrom = await fromField.inputValue();
+  const hourTo = await toField.inputValue();
+  check((Date.parse(hourTo) - Date.parse(hourFrom)) / 1000 === 3600, '调用日志最近 1 小时严格相差 3600 秒');
+  if (hasWeek) await quickDay.click();
   check((Date.parse(await toField.inputValue()) - Date.parse(await fromField.inputValue())) / 1000 === 86400, '调用日志最近 24 小时严格相差 86400 秒');
+  if (hasWeek) await quickWeek.click();
+  check((Date.parse(await toField.inputValue()) - Date.parse(await fromField.inputValue())) / 1000 === 604800, '调用日志最近 7 天仍精确为 168 小时');
   check(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), '快捷项不引入页面横向滚动');
-  for (const button of [quickOne, quickDay]) {
+  for (const button of [quickOne, quickDay, quickWeek]) {
     const buttonBox = await button.boundingBox();
     check(!!buttonBox && buttonBox.x >= 0 && buttonBox.x + buttonBox.width <= width, '快捷项位于视口内可操作');
+  }
+
+  // 未提交的 7 天草稿不改变导出范围；提交按界面显示时间查询；清除筛选恢复原行为。
+  if (hasWeek) {
+    await page.getByLabel('Request ID').fill('');
+    await page.getByLabel('终态').fill('');
+    await quickWeek.click();
+    const weekFrom = await fromField.inputValue();
+    const weekTo = await toField.inputValue();
+    check(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(weekFrom) && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(weekTo), '7 天草稿使用 UTC 秒级格式');
+    check((Date.parse(weekTo) - Date.parse(weekFrom)) / 1000 === 604800, '7 天草稿严格相差 168 小时');
+    const waitExport = () => page.waitForResponse(response => {
+      const url = new URL(response.url());
+      return response.request().method() === 'GET' && url.pathname === '/admin/api/workspace/requests/export';
+    });
+    const draftExportResponse = await Promise.all([
+      waitExport(),
+      page.getByRole('button', {name: '导出筛选', exact: true}).click(),
+    ]).then(([response]) => response);
+    check(draftExportResponse.status() === 200, '未提交草稿仍可导出');
+    const draftExport = new URL(draftExportResponse.url()).searchParams;
+    check(!draftExport.get('from') && !draftExport.get('to'), '未提交的 7 天草稿不进入导出范围');
+    await submit();
+    const applied = recordRequests[recordRequests.length - 1];
+    check(applied.get('from') === weekFrom && applied.get('to') === weekTo, '提交后按界面显示的 7 天时间查询');
+    await clear.waitFor();
+    check(await clear.isVisible(), '已应用 7 天筛选后出现清除筛选');
+    const appliedExportResponse = await Promise.all([
+      waitExport(),
+      page.getByRole('button', {name: '导出筛选', exact: true}).click(),
+    ]).then(([response]) => response);
+    check(appliedExportResponse.status() === 200, '已应用筛选可导出');
+    const appliedExport = new URL(appliedExportResponse.url()).searchParams;
+    check(appliedExport.get('from') === weekFrom && appliedExport.get('to') === weekTo, '已应用的 7 天筛选进入导出范围');
+    await clear.click();
+    await page.getByText('当前范围暂无数据').waitFor();
+    check((await fromField.inputValue()) === '' && (await toField.inputValue()) === '', '清除后 7 天草稿时间已清空');
+    check(await clear.count() === 0, '清除后不再显示清除筛选');
+    check(noFilters(recordRequests[recordRequests.length - 1]), '清除后请求不带 7 天筛选条件');
   }
 };
