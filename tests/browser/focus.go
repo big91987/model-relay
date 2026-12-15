@@ -87,7 +87,15 @@ func runFocusedPage(file string, width int) (err error) {
 	if err != nil {
 		return err
 	}
-	ui, err := startConsoleUI(location, "")
+	// Isolated controlled loopback chat upstream for this journey viewport:
+	// explicitly a test fixture, admitted only through TestAuthority and never
+	// available to the shipped binary's operator defaults.
+	upstream, err := startFocusUpstream()
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, upstream.close()) }()
+	ui, err := startConsoleUI(location, upstream.address)
 	if err != nil {
 		return err
 	}
@@ -97,6 +105,7 @@ func runFocusedPage(file string, width int) (err error) {
 		"RELAY_CONSOLE_ORIGIN="+ui.origin,
 		"RELAY_CONSOLE_PASSWORD="+password,
 		"RELAY_CONSOLE_SEED_TOKEN="+ui.seedToken,
+		"RELAY_FOCUS_UPSTREAM="+upstream.url,
 	)
 	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
 	return cmd.Run()

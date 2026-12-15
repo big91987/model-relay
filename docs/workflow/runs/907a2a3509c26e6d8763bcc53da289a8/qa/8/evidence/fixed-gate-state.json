@@ -1,0 +1,551 @@
+{
+  "gate_timeout_ms": 0,
+  "gate_started_utc": "2026-12-15T12:38:22.808268Z",
+  "gate_finished_utc": "2026-12-15T12:42:40.237076Z",
+  "gate_cancelled": false,
+  "started_utc": "2026-12-15T12:38:15.154185Z",
+  "finished_utc": "2026-12-15T12:42:45.561033Z",
+  "command": "make verify-change -\u003e isolated change selection",
+  "isolation": "private candidate and git metadata; shared local object lookup",
+  "node_modules_before": false,
+  "clean_start_measured": true,
+  "npm_cache_before": false,
+  "node_modules_after": true,
+  "npm_cache_after": true,
+  "source_unchanged": true,
+  "candidate_unchanged": true,
+  "NODE_PATH": "unset",
+  "manual_preinstall": "none",
+  "source_before": {
+    "files": 378,
+    "go": "go1.27.4",
+    "head": "daab198f0fecd8c3d9cd1dbd41640a3b78b7b35a",
+    "scope": "product + tests + build locks + project contracts + historical/current acceptance/design + Trellis specs + React sources; excludes console build output, dependencies and runtime material to avoid self-reference",
+    "working_tree_sha256": "3c89a45bf3341db93f6d97295bc9ddb4fb69705b6d71506e5cc9a7243ef80375"
+  },
+  "source_after": {
+    "files": 378,
+    "go": "go1.27.4",
+    "head": "daab198f0fecd8c3d9cd1dbd41640a3b78b7b35a",
+    "scope": "product + tests + build locks + project contracts + historical/current acceptance/design + Trellis specs + React sources; excludes console build output, dependencies and runtime material to avoid self-reference",
+    "working_tree_sha256": "3c89a45bf3341db93f6d97295bc9ddb4fb69705b6d71506e5cc9a7243ef80375"
+  },
+  "versions": {
+    "go": "go version go1.27.4 darwin/arm64",
+    "node": "v26.13.0",
+    "npm": "11.20.0"
+  },
+  "dependency_receipt": "playwright=1.59.1; resolution=candidate/node_modules\nplaywright-core=1.59.1; resolution=candidate/node_modules\nreact=19.3.1; resolution=candidate/node_modules\nreact-dom=19.3.1; resolution=candidate/node_modules\nvite=7.3.8; resolution=candidate/node_modules\ntypescript=5.9.3; resolution=candidate/node_modules\nesbuild=0.28.2; rollup=4.68.8; platform binaries=candidate/node_modules\nchromium=Google Chrome for Testing 147.0.7727.15",
+  "gate_exit": 0,
+  "exit_code": 0,
+  "log_sha256": "9827ca0f252924c315eb6233fdb367b27659c5b5147f5b21adb921a285451990",
+  "log_bytes": 855175,
+  "cleanup": "not_started; candidate_removed",
+  "auxiliary_commands": [
+    {
+      "stage": "change-head",
+      "exit": 0,
+      "cancelled": false,
+      "owned_group_absent": true,
+      "started_utc": "2026-12-15T12:38:15.155097Z",
+      "budget_ms": 119999,
+      "execute_ms": 14,
+      "group_check_ms": 0
+    },
+    {
+      "stage": "change-diff",
+      "exit": 0,
+      "cancelled": false,
+      "owned_group_absent": true,
+      "started_utc": "2026-12-15T12:38:15.170076Z",
+      "budget_ms": 119999,
+      "execute_ms": 25,
+      "group_check_ms": 0
+    },
+    {
+      "stage": "change-untracked",
+      "exit": 0,
+      "cancelled": false,
+      "owned_group_absent": true,
+      "started_utc": "2026-12-15T12:38:15.195709Z",
+      "budget_ms": 119999,
+      "execute_ms": 43,
+      "group_check_ms": 0
+    },
+    {
+      "stage": "style-base",
+      "exit": 0,
+      "cancelled": false,
+      "owned_group_absent": true,
+      "started_utc": "2026-12-15T12:38:15.243571Z",
+      "budget_ms": 119999,
+      "execute_ms": 17,
+      "group_check_ms": 0
+    },
+    {
+      "stage": "source-inventory",
+      "exit": 0,
+      "cancelled": false,
+      "owned_group_absent": true,
+      "started_utc": "2026-12-15T12:38:15.261861Z",
+      "budget_ms": 119999,
+      "execute_ms": 38,
+      "group_check_ms": 0
+    },
+    {
+      "stage": "git-directory",
+      "exit": 0,
+      "cancelled": false,
+      "owned_group_absent": true,
+      "started_utc": "2026-12-15T12:38:15.942706Z",
+      "budget_ms": 119999,
+      "execute_ms": 43,
+      "group_check_ms": 0
+    },
+    {
+      "stage": "git-directory",
+      "exit": 0,
+      "cancelled": false,
+      "owned_group_absent": true,
+      "started_utc": "2026-12-15T12:38:15.986814Z",
+      "budget_ms": 119999,
+      "execute_ms": 19,
+      "group_check_ms": 0
+    },
+    {
+      "stage": "git-directory",
+      "exit": 0,
+      "cancelled": false,
+      "owned_group_absent": true,
+      "started_utc": "2026-12-15T12:38:16.006516Z",
+      "budget_ms": 119999,
+      "execute_ms": 35,
+      "group_check_ms": 0
+    },
+    {
+      "stage": "source-evidence",
+      "exit": 0,
+      "cancelled": false,
+      "owned_group_absent": true,
+      "started_utc": "2026-12-15T12:38:17.170209Z",
+      "budget_ms": 119999,
+      "execute_ms": 4526,
+      "group_check_ms": 0
+    },
+    {
+      "stage": "source-evidence",
+      "exit": 0,
+      "cancelled": false,
+      "owned_group_absent": true,
+      "started_utc": "2026-12-15T12:38:21.697243Z",
+      "budget_ms": 119999,
+      "execute_ms": 768,
+      "group_check_ms": 0
+    },
+    {
+      "stage": "prerequisite-go",
+      "exit": 0,
+      "cancelled": false,
+      "owned_group_absent": true,
+      "started_utc": "2026-12-15T12:38:22.466067Z",
+      "budget_ms": 119999,
+      "execute_ms": 11,
+      "group_check_ms": 0
+    },
+    {
+      "stage": "prerequisite-node",
+      "exit": 0,
+      "cancelled": false,
+      "owned_group_absent": true,
+      "started_utc": "2026-12-15T12:38:22.478009Z",
+      "budget_ms": 119999,
+      "execute_ms": 110,
+      "group_check_ms": 0
+    },
+    {
+      "stage": "prerequisite-npm",
+      "exit": 0,
+      "cancelled": false,
+      "owned_group_absent": true,
+      "started_utc": "2026-12-15T12:38:22.588903Z",
+      "budget_ms": 119999,
+      "execute_ms": 219,
+      "group_check_ms": 0
+    },
+    {
+      "stage": "verification-deps",
+      "exit": 0,
+      "cancelled": false,
+      "owned_group_absent": true,
+      "started_utc": "2026-12-15T12:38:22.808436Z",
+      "budget_ms": 599999,
+      "execute_ms": 19398,
+      "group_check_ms": 0
+    },
+    {
+      "stage": "core: make format-check",
+      "exit": 0,
+      "cancelled": false,
+      "owned_group_absent": true,
+      "started_utc": "2026-12-15T12:38:42.207538Z",
+      "budget_ms": 299999,
+      "execute_ms": 66,
+      "group_check_ms": 0
+    },
+    {
+      "stage": "core: make vet",
+      "exit": 0,
+      "cancelled": false,
+      "owned_group_absent": true,
+      "started_utc": "2026-12-15T12:38:42.274083Z",
+      "budget_ms": 299999,
+      "execute_ms": 27217,
+      "group_check_ms": 0
+    },
+    {
+      "stage": "core: make build",
+      "exit": 0,
+      "cancelled": false,
+      "owned_group_absent": true,
+      "started_utc": "2026-12-15T12:39:09.492212Z",
+      "budget_ms": 299999,
+      "execute_ms": 6075,
+      "group_check_ms": 0
+    },
+    {
+      "stage": "go-tests-browser: go test -race -count=1 ./tests/browser",
+      "exit": 0,
+      "cancelled": false,
+      "owned_group_absent": true,
+      "started_utc": "2026-12-15T12:39:15.588814Z",
+      "budget_ms": 299999,
+      "execute_ms": 60492,
+      "group_check_ms": 0
+    },
+    {
+      "stage": "node-frontend: node --test tests/browser/*.test.mjs",
+      "exit": 0,
+      "cancelled": false,
+      "owned_group_absent": true,
+      "started_utc": "2026-12-15T12:40:16.082004Z",
+      "budget_ms": 599999,
+      "execute_ms": 607,
+      "group_check_ms": 0
+    },
+    {
+      "stage": "node-lint: make lint",
+      "exit": 0,
+      "cancelled": false,
+      "owned_group_absent": true,
+      "started_utc": "2026-12-15T12:40:16.689368Z",
+      "budget_ms": 179999,
+      "execute_ms": 1530,
+      "group_check_ms": 0
+    },
+    {
+      "stage": "node-react-components: make console-test",
+      "exit": 0,
+      "cancelled": false,
+      "owned_group_absent": true,
+      "started_utc": "2026-12-15T12:40:18.220028Z",
+      "budget_ms": 599999,
+      "execute_ms": 11428,
+      "group_check_ms": 0
+    },
+    {
+      "stage": "browser-console-quick: go run ./tests/browser -quick",
+      "exit": 0,
+      "cancelled": false,
+      "owned_group_absent": true,
+      "started_utc": "2026-12-15T12:40:29.648644Z",
+      "budget_ms": 719999,
+      "execute_ms": 123007,
+      "group_check_ms": 0
+    },
+    {
+      "stage": "browser-focus-matched: go run ./tests/browser -focus tests/browser/focus/playground.mjs",
+      "exit": 0,
+      "cancelled": false,
+      "owned_group_absent": true,
+      "started_utc": "2026-12-15T12:42:32.645113Z",
+      "budget_ms": 419999,
+      "execute_ms": 7591,
+      "group_check_ms": 0
+    },
+    {
+      "stage": "source-evidence",
+      "exit": 0,
+      "cancelled": false,
+      "owned_group_absent": true,
+      "started_utc": "2026-12-15T12:42:40.23711Z",
+      "budget_ms": 119999,
+      "execute_ms": 558,
+      "group_check_ms": 0
+    },
+    {
+      "stage": "source-evidence",
+      "exit": 0,
+      "cancelled": false,
+      "owned_group_absent": true,
+      "started_utc": "2026-12-15T12:42:40.79618Z",
+      "budget_ms": 119999,
+      "execute_ms": 610,
+      "group_check_ms": 0
+    },
+    {
+      "stage": "dependency-probe",
+      "exit": 0,
+      "cancelled": false,
+      "owned_group_absent": true,
+      "started_utc": "2026-12-15T12:42:41.406808Z",
+      "budget_ms": 119999,
+      "execute_ms": 892,
+      "group_check_ms": 0
+    }
+  ],
+  "change": {
+    "base": {
+      "requested": "daab198f0fecd8c3d9cd1dbd41640a3b78b7b35a",
+      "source": "HARNESS_BASE_COMMIT",
+      "resolved": "daab198f0fecd8c3d9cd1dbd41640a3b78b7b35a"
+    },
+    "candidate": {
+      "head": "daab198f0fecd8c3d9cd1dbd41640a3b78b7b35a",
+      "worktree_diff_sha256": "87df0e13982fa917b69fead504f153adc578e9335221131f1051d8fcc9c4156a",
+      "changed_files": [
+        {
+          "path": "docs/workflow/runs/907a2a3509c26e6d8763bcc53da289a8/design.md",
+          "status": "untracked"
+        },
+        {
+          "path": "docs/workflow/runs/907a2a3509c26e6d8763bcc53da289a8/development/evidence/after-1280-1.png",
+          "status": "untracked"
+        },
+        {
+          "path": "docs/workflow/runs/907a2a3509c26e6d8763bcc53da289a8/development/evidence/after-1280-2.png",
+          "status": "untracked"
+        },
+        {
+          "path": "docs/workflow/runs/907a2a3509c26e6d8763bcc53da289a8/development/evidence/after-1280-failure.png",
+          "status": "untracked"
+        },
+        {
+          "path": "docs/workflow/runs/907a2a3509c26e6d8763bcc53da289a8/development/evidence/after-1280-versions.png",
+          "status": "untracked"
+        },
+        {
+          "path": "docs/workflow/runs/907a2a3509c26e6d8763bcc53da289a8/development/evidence/after-390-1.png",
+          "status": "untracked"
+        },
+        {
+          "path": "docs/workflow/runs/907a2a3509c26e6d8763bcc53da289a8/development/evidence/after-390-2.png",
+          "status": "untracked"
+        },
+        {
+          "path": "docs/workflow/runs/907a2a3509c26e6d8763bcc53da289a8/development/evidence/after-390-failure.png",
+          "status": "untracked"
+        },
+        {
+          "path": "docs/workflow/runs/907a2a3509c26e6d8763bcc53da289a8/development/evidence/after-390-versions.png",
+          "status": "untracked"
+        },
+        {
+          "path": "docs/workflow/runs/907a2a3509c26e6d8763bcc53da289a8/development/evidence/before-1280-1.png",
+          "status": "untracked"
+        },
+        {
+          "path": "docs/workflow/runs/907a2a3509c26e6d8763bcc53da289a8/development/evidence/before-1280-2.png",
+          "status": "untracked"
+        },
+        {
+          "path": "docs/workflow/runs/907a2a3509c26e6d8763bcc53da289a8/development/evidence/before-390-1.png",
+          "status": "untracked"
+        },
+        {
+          "path": "docs/workflow/runs/907a2a3509c26e6d8763bcc53da289a8/development/evidence/before-390-2.png",
+          "status": "untracked"
+        },
+        {
+          "path": "docs/workflow/runs/907a2a3509c26e6d8763bcc53da289a8/development/implementation.md",
+          "status": "untracked"
+        },
+        {
+          "path": "docs/workflow/runs/907a2a3509c26e6d8763bcc53da289a8/requirements.md",
+          "status": "untracked"
+        },
+        {
+          "path": "tests/browser/focus.go",
+          "status": "M"
+        },
+        {
+          "path": "tests/browser/focus/playground.mjs",
+          "status": "M"
+        },
+        {
+          "path": "tests/browser/focus_upstream.go",
+          "status": "untracked"
+        },
+        {
+          "path": "tests/browser/focused.mjs",
+          "status": "M"
+        },
+        {
+          "path": "tests/browser/playground-fixture.mjs",
+          "status": "untracked"
+        },
+        {
+          "path": "web/src/features/playground.tsx",
+          "status": "M"
+        },
+        {
+          "path": "web/src/styles/app.css",
+          "status": "M"
+        },
+        {
+          "path": "web/tests/playground.test.tsx",
+          "status": "M"
+        }
+      ]
+    },
+    "rules_file": "tests/change-rules.json",
+    "rules_sha256": "13cb9a560e1e056dec45461fc12f3f40a834687fd2233b89d4109643d5dfc7be",
+    "selection": {
+      "status": "ok",
+      "groups": [
+        {
+          "id": "core",
+          "reason": "always selected: toolchain integrity",
+          "commands": [
+            [
+              "make",
+              "format-check"
+            ],
+            [
+              "make",
+              "vet"
+            ],
+            [
+              "make",
+              "build"
+            ]
+          ],
+          "budget_ms": 300000
+        },
+        {
+          "id": "go-tests-browser",
+          "reason": "rule browser-harness-go via tests/browser/focus.go (+1 more trigger paths)",
+          "commands": [
+            [
+              "go",
+              "test",
+              "-race",
+              "-count=1",
+              "./tests/browser"
+            ]
+          ],
+          "budget_ms": 300000
+        },
+        {
+          "id": "node-frontend",
+          "reason": "rule browser-harness-mjs via tests/browser/focused.mjs (+1 more trigger paths)",
+          "commands": [
+            [
+              "node",
+              "--test",
+              "tests/browser/*.test.mjs"
+            ]
+          ],
+          "needs_node_deps": true,
+          "budget_ms": 600000
+        },
+        {
+          "id": "node-lint",
+          "reason": "rule react-features via web/src/features/playground.tsx",
+          "commands": [
+            [
+              "make",
+              "lint"
+            ]
+          ],
+          "needs_node_deps": true,
+          "budget_ms": 180000
+        },
+        {
+          "id": "node-react-components",
+          "reason": "rule react-features via web/src/features/playground.tsx (+1 more trigger paths)",
+          "commands": [
+            [
+              "make",
+              "console-test"
+            ]
+          ],
+          "needs_node_deps": true,
+          "budget_ms": 600000
+        },
+        {
+          "id": "browser-console-quick",
+          "reason": "rule browser-harness-go via tests/browser/focus.go (+3 more trigger paths)",
+          "commands": [
+            [
+              "go",
+              "run",
+              "./tests/browser",
+              "-quick"
+            ]
+          ],
+          "needs_node_deps": true,
+          "budget_ms": 720000
+        },
+        {
+          "id": "browser-focus-matched",
+          "reason": "changed journeys and existing journeys for affected pages",
+          "commands": [
+            [
+              "go",
+              "run",
+              "./tests/browser",
+              "-focus",
+              "tests/browser/focus/playground.mjs"
+            ]
+          ],
+          "needs_node_deps": true,
+          "budget_ms": 420000
+        }
+      ],
+      "outside_rules": [],
+      "test_group_count": 6
+    }
+  },
+  "post_groups": [
+    {
+      "group": "real-seedance-private",
+      "status": "not_run",
+      "reason": "private_config_absent"
+    },
+    {
+      "group": "real-speech-async-private",
+      "status": "not_run",
+      "reason": "private_config_absent"
+    },
+    {
+      "group": "real-speech-clone-private",
+      "status": "not_run",
+      "reason": "private_config_absent"
+    },
+    {
+      "group": "real-speech-design-private",
+      "status": "not_run",
+      "reason": "private_config_absent"
+    },
+    {
+      "group": "real-speech-private",
+      "status": "not_run",
+      "reason": "private_config_absent"
+    },
+    {
+      "group": "real-speech-stream-private",
+      "status": "not_run",
+      "reason": "private_config_absent"
+    }
+  ]
+}

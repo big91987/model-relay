@@ -1,4 +1,5 @@
 import {seedUsage} from './usage-fixture.mjs';
+import {seedPlayground as seedPlaygroundFixture} from './playground-fixture.mjs';
 import assert from 'node:assert/strict';
 import {mkdir, mkdtemp} from 'node:fs/promises';
 import {basename} from 'node:path';
@@ -54,7 +55,12 @@ try {
     checks++;
   };
   try {
-    await exercise({page, nav, width, capture, check, seedUsage: () => seedUsage(page, origin, token)});
+    await exercise({
+      page, nav, width, capture, check,
+      seedUsage: () => seedUsage(page, origin, token),
+      upstream: process.env.RELAY_FOCUS_UPSTREAM ?? '',
+      seedPlayground: () => seedPlaygroundFixture(page, origin, process.env.RELAY_FOCUS_UPSTREAM ?? '', width),
+    });
     assert.ok(checks > 0, 'missing page check(condition, label)');
     assert.deepEqual(faults, []);
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'page overflows');
