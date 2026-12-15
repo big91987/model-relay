@@ -104,11 +104,7 @@ func TestCLIManagementConfigurationContract(t *testing.T) {
 
 func TestCLIInstallationCommands(t *testing.T) {
 	root := t.TempDir()
-	binary := filepath.Join(root, "model-relay")
-	build := exec.Command("go", "build", "-o", binary, ".")
-	if output, err := build.CombinedOutput(); err != nil {
-		t.Fatalf("CLI build failed: %v %s", err, output)
-	}
+	binary := buildCLIBinary(t, "")
 	directory := filepath.Join(root, "data")
 	keyFile := filepath.Join(root, "material")
 	execute := func(args ...string) ([]byte, error) {
@@ -353,11 +349,7 @@ func TestCLIInstallationCommands(t *testing.T) {
 
 func TestCLIServeRejectsLegacySchema(t *testing.T) {
 	root := t.TempDir()
-	binary := filepath.Join(root, "model-relay")
-	build := exec.Command("go", "build", "-o", binary, ".")
-	if output, err := build.CombinedOutput(); err != nil {
-		t.Fatalf("CLI build failed: %v %s", err, output)
-	}
+	binary := buildCLIBinary(t, "")
 	directory := filepath.Join(root, "data")
 	keyFile := filepath.Join(root, "material")
 	if _, err := relay.Init(directory, keyFile); err != nil {
@@ -375,11 +367,7 @@ func TestCLIServeRejectsLegacySchema(t *testing.T) {
 
 func TestCLISQLitePathLifecycle(t *testing.T) {
 	root := t.TempDir()
-	binary := filepath.Join(root, "model-relay")
-	build := exec.Command("go", "build", "-o", binary, ".")
-	if output, err := build.CombinedOutput(); err != nil {
-		t.Fatalf("CLI build failed: %v %s", err, output)
-	}
+	binary := buildCLIBinary(t, "")
 	store := filepath.Join(root, "store")
 	if err := os.Mkdir(store, 0700); err != nil {
 		t.Fatal(err)

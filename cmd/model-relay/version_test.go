@@ -7,25 +7,9 @@ import (
 	"io"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"strings"
 	"testing"
 )
-
-func buildCLIBinary(t *testing.T, ldflags string) string {
-	t.Helper()
-	binary := filepath.Join(t.TempDir(), "model-relay")
-	args := []string{"build"}
-	if ldflags != "" {
-		args = append(args, "-ldflags", ldflags)
-	}
-	args = append(args, "-o", binary, ".")
-	build := exec.Command("go", args...)
-	if output, err := build.CombinedOutput(); err != nil {
-		t.Fatalf("CLI build failed: %v %s", err, output)
-	}
-	return binary
-}
 
 func cliEnvironment(extra []string) []string {
 	environment := make([]string, 0, len(os.Environ())+len(extra))

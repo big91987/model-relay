@@ -12,11 +12,7 @@ import (
 
 func TestDeploymentContractAndIdempotentUpgradeCLI(t *testing.T) {
 	root := t.TempDir()
-	binary := filepath.Join(root, "relay")
-	build := exec.Command("go", "build", "-o", binary, ".")
-	if output, err := build.CombinedOutput(); err != nil {
-		t.Fatalf("build failed: %s", output)
-	}
+	binary := buildCLIBinary(t, "")
 	workspace := filepath.Join(root, "work")
 	os.Mkdir(workspace, 0700)
 	command := exec.Command(binary, "deployment-contract")
