@@ -390,13 +390,22 @@
         "internal/relay/configuration.go",
         "internal/relay/upgrade.go",
         "internal/relay/backup.go",
-        "internal/relay/console_reports.go"
+        "internal/relay/console_reports.go",
+        "internal/relay/ledger_export.go",
+        "internal/relay/usage_report.go",
+        "internal/relay/speech_store.go"
       ],
       "groups": [
         "go-relay",
         "browser-console-quick"
       ],
       "note": "Shared or unclassified Relay Go code runs the complete Relay suite and console journey"
+    },
+    {
+      "id": "relay-ledger",
+      "match": ["internal/relay/ledger_export.go", "internal/relay/usage_report.go", "internal/relay/speech_store.go"],
+      "groups": ["go-relay", "browser-console-quick"],
+      "note": "报表读取可按调用方和模块选测。共享计费、可见范围或其他服务同时变化时仍跑整包。"
     },
     {
       "id": "relay-backup",
@@ -453,7 +462,7 @@
       "groups": [
         "go-relay"
       ],
-      "note": "relay test changes run the relay package tests"
+      "note": "常规测试改动按文件和测试助手调用方选测，无法安全识别时保留整包。"
     },
     {
       "id": "browser-harness-go-tests",

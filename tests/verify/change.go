@@ -845,7 +845,7 @@ func selectChangeGroups(rules *changeRulesFile, files []changedFile, existingJou
 		// or do more work, even if the project retains the same group IDs.
 		relay := groups[relayGroupID]
 		combine := relay != nil && relay.Uncapped && len(relay.Commands) == 1 &&
-			slices.Equal(relay.Commands[0], []string{"go", "test", "-race", "-count=1", "-v", "-timeout=0", "./internal/relay", "-parallel=4"}) &&
+			slices.Equal(relay.Commands[0], relayPackageCommand) &&
 			len(quick.Commands) == 1 && slices.Equal(quick.Commands[0], []string{"make", "verify-quick-gates"})
 		if combine {
 			quick.Commands = [][]string{{"make", "verify-quick-except-relay"}}
@@ -1113,12 +1113,16 @@ func runChangeVerification(ctx context.Context, baseFlag string) (result error) 
 		}
 		return data
 	})
+	change.Selection.refineRelayTests(os.DirFS(temporary), rules, change.Candidate.ChangedFiles, func(name string) ([]byte, error) {
+		// Read only the baseline declarations. Keep source code out of logs.
+		return changeGit(ctx, "relay-test-base", source, &state, io.Discard, "cat-file", "blob", change.Base.Resolved+":"+name)
+	})
 	logSelection()
 	var failures []string
 	for _, group := range change.Selection.Groups {
 		// Keep targeted diagnostics, but do not traverse the whole console
 		// or Relay package on an already failed candidate.
-		broad := group.ID == relayGroupID || group.ID == "browser-console-quick" || group.ID == "browser-console-one-width"
+		broad := group.ID == relayGroupID || group.ID == "go-relay-affected" || group.ID == "browser-console-quick" || group.ID == "browser-console-one-width"
 		if broad && len(failures) > 0 {
 			fmt.Fprintln(redaction, "COMMAND_SKIPPED stage="+group.ID+" reason=earlier-selected-check-failed")
 			continue

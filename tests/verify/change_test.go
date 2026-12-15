@@ -907,6 +907,14 @@ func TestChangeEndToEnd(test *testing.T) {
 			requiredCmds: []string{"core: make format-check", "core: make vet", "core: make build", "browser-console-one-width: go run ./tests/browser -quick -console-width=390", "verification-deps"},
 		},
 		{
+			name:         "relay_test_impact",
+			path:         "internal/relay/key_concurrency_process_test.go",
+			append:       "\n// verify-change selftest fixture\n",
+			groups:       []string{"core", "go-relay-affected"},
+			forbidden:    []string{"go-relay:", "verify-quick-gates", "tests/browser -quick"},
+			requiredCmds: []string{"relay-test-base", "go-relay-affected: make verify-relay-module MODULE=affected RELAY_CASES=TestKeyConcurrencyRealProcessCrashRecovery"},
+		},
+		{
 			name:         "relay_go_local",
 			path:         "internal/relay/backup.go",
 			append:       "\n// verify-change selftest fixture\n",

@@ -107,6 +107,7 @@ quick-go-test: quick-relay-test
 quick-go-test quick-verifier-test:
 	go test -race -count=1 ./tests/verify
 
+RELAY_TESTS_affected = ^($(QUICK_RELAY_TESTS)|$(RELAY_CASES))$$$(if $(filter 1,$(RELAY_REPORTS)),|$(RELAY_TESTS_reports))
 RELAY_TESTS_backup := ^Test(Backup|HTTPRestartAndBackup|InstallationRecovery|ConsoleClockRecovery|ExplicitUpgradeConservation|LockIsBoundToTheDatabaseFile)
 RELAY_TESTS_model-import := ^TestUpstreamModel(sRead|Import)
 RELAY_TESTS_reports := ^Test(Console(RequestIDQuery|Summaries|Governance|PeopleScope|ActualHTTPQuotaBillingAndSSE|MigrationConservation|ResourceDimensions)|RoutingSelectionAndEvidence|LatencyRealHTTPMeasurementAgeAndLateConfiguration|Metering(Windows|Terminal)|Embeddings(Ledger|KeyIsolation|FailureAccounting))
@@ -121,16 +122,25 @@ local-go-dir:
 verify-relay-module dev-go-test dev-evidence: export TMPDIR := $(CURDIR)/test-results/dev-go
 verify-relay-module dev-go-test dev-evidence: export GOTMPDIR := $(CURDIR)/test-results/dev-go
 
+# Stream -v to the gate while retaining an exact pass list. POSIX sh has
+# no portable pipefail on older runners, so also check the Go exit status.
 verify-relay-module: local-go-dir
 	@pattern='$(RELAY_TESTS_$(MODULE))'; \
 	test -n "$$pattern" || { echo "Unknown Relay test module"; exit 2; }; \
 	log=$$(mktemp "$(CURDIR)/test-results/dev-go/check.XXXXXXXX") || exit 2; \
-	trap 'rm -f "$$log"' EXIT; \
-	result=0; \
-	go test -race -count=1 -v -timeout=0 ./internal/relay -parallel=4 -run "$$pattern" >"$$log" 2>&1 || result=$$?; \
-	cat "$$log"; \
+	trap 'rm -f "$$log" "$$log.exit"' EXIT; \
+	{ go test -race -count=1 -v -timeout=0 ./internal/relay -parallel=4 -run "$$pattern"; \
+	  echo "$$?" >"$$log.exit"; } 2>&1 | tee "$$log" || exit 1; \
+	read -r result <"$$log.exit" || exit 1; \
 	test "$$result" -eq 0 || exit "$$result"; \
-	grep -q '^--- PASS: Test' "$$log" || { echo "No Relay tests passed for the selected module"; exit 1; }
+	if [ "$(MODULE)" = affected ]; then \
+		awk -v cases='$(QUICK_RELAY_TESTS)|$(RELAY_CASES)' '\
+			BEGIN { n = split(cases, names, /[|]/) } \
+			/^--- PASS: Test/ { passed[$$3] = 1 } \
+			END { for (i = 1; i <= n; i++) if (!passed[names[i]]) { print "Relay case did not pass:", names[i]; failed = 1 }; exit failed }' "$$log"; \
+	else \
+		grep -q '^--- PASS: Test' "$$log" || { echo "No Relay tests passed for the selected module"; exit 1; }; \
+	fi
 
 vet: console-build
 	go vet ./...
