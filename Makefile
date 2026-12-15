@@ -46,12 +46,14 @@ verify-gates:
 	go run ./tests/latency-experiment
 	$(MAKE) browser
 
-verify-quick-gates:
+.PHONY: verify-quick-except-relay quick-verifier-test
+# Only the change selector pairs the second target with the entire Relay package.
+verify-quick-gates verify-quick-except-relay:
 	$(MAKE) format-check
 	$(MAKE) lint
 	go mod verify
 	$(MAKE) vet
-	$(MAKE) quick-go-test
+	$(MAKE) $(if $(filter verify-quick-except-relay,$@),quick-verifier-test,quick-go-test)
 	$(MAKE) build
 	$(MAKE) frontend-test browser-quick
 
@@ -102,6 +104,7 @@ quick-relay-test:
 	go test -race -count=1 -v ./internal/relay -run '^($(QUICK_RELAY_TESTS))$$'
 
 quick-go-test: quick-relay-test
+quick-go-test quick-verifier-test:
 	go test -race -count=1 ./tests/verify
 
 RELAY_TESTS_backup := ^Test(Backup|HTTPRestartAndBackup|InstallationRecovery|ConsoleClockRecovery|ExplicitUpgradeConservation|LockIsBoundToTheDatabaseFile)
