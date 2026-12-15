@@ -53,6 +53,8 @@ func TestChangeSelectionFixtures(test *testing.T) {
 		{"react_docs", []changedFile{{Path: "tests/README.md", Status: "A"}}, "ok", []string{"core"}, 0},
 		{"relay_backup", []changedFile{{Path: "internal/relay/backup.go", Status: "M"}}, "ok", []string{"core", "go-relay-backup"}, 1},
 		{"relay_import_tests", []changedFile{{Path: "internal/relay/model_import_test.go", Status: "M"}}, "ok", []string{"core", "go-relay-model-import"}, 1},
+		{"browser_tool_unit_only", []changedFile{{Path: "tests/browser/focus_test.go", Status: "M"}}, "ok", []string{"core", "go-tests-browser"}, 1},
+		{"browser_tool_and_driver", []changedFile{{Path: "tests/browser/focus_test.go", Status: "M"}, {Path: "tests/browser/console.go", Status: "M"}}, "ok", []string{"core", "go-tests-browser", "browser-console-quick"}, 2},
 		{"realprovider_harness", []changedFile{{Path: "tests/realprovider/realprovider_test.go", Status: "M"}}, "ok", []string{"core", "go-tests-realprovider"}, 1},
 		{"relay_reports", []changedFile{
 			{Path: "internal/relay/console_reports.go", Status: "M"},
@@ -250,6 +252,26 @@ func changeFlowFixture(test *testing.T, uncappedScript string) string {
 	return repo
 }
 
+func TestGitFixtureDoesNotCommitIntoTask(test *testing.T) {
+	// The test command needs the historical tree and the candidate files.
+	// Its own nested repository must never inherit the task's git directory.
+	repo := changeFlowFixture(test, `set -eu; test $(git show HEAD:input.txt) = base; grep -q candidate input.txt; git archive HEAD input.txt >/dev/null; git init -q scratch; cd scratch; echo probe > child; git add .; git -c user.name=Fixture -c user.email=fixture@example.invalid -c commit.gpgsign=false commit -qm child; test $(git show HEAD:child) = probe`)
+	test.Chdir(repo)
+	inspect := func() string {
+		return changeTestGit(test, repo, "--git-dir="+filepath.Join(repo, ".git"), "--work-tree="+repo, "rev-parse", "HEAD") + "\n" +
+			changeTestGit(test, repo, "--git-dir="+filepath.Join(repo, ".git"), "--work-tree="+repo, "ls-files", "--stage") + "\n" +
+			changeTestGit(test, repo, "--git-dir="+filepath.Join(repo, ".git"), "--work-tree="+repo, "config", "--local", "--list")
+	}
+	before := inspect()
+	err := runChangeVerification(context.Background(), "HEAD")
+	if inspect() != before {
+		test.Fatal("nested git fixture changed task HEAD, index or config")
+	}
+	if err != nil {
+		test.Fatalf("nested checkout or historical lookup: %v", err)
+	}
+}
+
 func findChangeStage(test *testing.T, state receipt, prefix string) commandReceipt {
 	test.Helper()
 	for _, entry := range state.AuxiliaryCommands {
@@ -268,6 +290,34 @@ func changeFlowLog(test *testing.T, repo string) string {
 		test.Fatal(err)
 	}
 	return string(logData)
+}
+
+func TestBrowserSweepWaitsForWorkingDriver(test *testing.T) {
+	repo := changeFlowFixture(test, "echo tool-failed; exit 8")
+	rules, _, err := loadChangeRules(repo)
+	if err != nil {
+		test.Fatal(err)
+	}
+	rules.Groups["browser-console-quick"] = rules.Groups["go-b-after"]
+	delete(rules.Groups, "go-b-after")
+	rules.Rules[0].Groups = []string{"go-a-long", "browser-console-quick"}
+	rules.Fallback.Groups = []string{"browser-console-quick"}
+	data, err := json.Marshal(rules)
+	if err != nil {
+		test.Fatal(err)
+	}
+	if err = os.WriteFile(filepath.Join(repo, changeRulesPath), data, 0600); err != nil {
+		test.Fatal(err)
+	}
+	test.Chdir(repo)
+	if err = runChangeVerification(context.Background(), "HEAD"); err == nil {
+		test.Fatal("broken driver passed")
+	}
+	state := readChangeReceipt(test, repo)
+	log := changeFlowLog(test, repo)
+	if state.GateExit == 0 || !strings.Contains(log, "tool-failed") || strings.Contains(log, "COMMAND_START stage=browser-console-quick:") || !strings.Contains(log, "COMMAND_SKIPPED stage=browser-console-quick reason=earlier-selected-check-failed") {
+		test.Fatal("failed prerequisite must keep the gate red and defer the browser sweep explicitly")
+	}
 }
 
 func TestChangeRunsRelayAfterIndependentChecks(test *testing.T) {

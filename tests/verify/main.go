@@ -162,7 +162,7 @@ func runVerificationGate(ctx context.Context, timeout time.Duration, gate, entry
 		return err
 	}
 	fmt.Println("verification_receipt=" + filepath.ToSlash(strings.TrimPrefix(output, source+string(os.PathSeparator))))
-	state := receipt{StartedUTC: time.Now().UTC().Format(time.RFC3339Nano), Command: entry + " -> isolated make " + strings.Join(append([]string{gate}, args...), " "), Isolation: "new private candidate; git history read-only", NodePath: "unset", ManualPreinstall: "none", Versions: map[string]string{}, GateExit: -1, Exit: 1, Cleanup: "not_started"}
+	state := receipt{StartedUTC: time.Now().UTC().Format(time.RFC3339Nano), Command: entry + " -> isolated make " + strings.Join(append([]string{gate}, args...), " "), Isolation: "private candidate and git metadata; shared local object lookup", NodePath: "unset", ManualPreinstall: "none", Versions: map[string]string{}, GateExit: -1, Exit: 1, Cleanup: "not_started"}
 	state.GateTimeoutMilliseconds = timeout.Milliseconds()
 	logFile, err := os.OpenFile(filepath.Join(output, "verify.log"), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 	if err != nil {
@@ -218,14 +218,13 @@ func runVerificationGate(ctx context.Context, timeout time.Duration, gate, entry
 			return err
 		}
 	}
+	environment := candidateEnv(os.Environ(), temporary)
+	if err = prepareCandidateGit(ctx, source, temporary, environment, redaction, &state); err != nil {
+		return err
+	}
 	if err = copyFiles(source, temporary, names); err != nil {
 		return err
 	}
-	gitDir, err := captureCommand(ctx, "git-directory", exec.Command("git", "rev-parse", "--absolute-git-dir"), redaction, &state)
-	if err != nil {
-		return err
-	}
-	environment := candidateEnv(os.Environ(), temporary, strings.TrimSpace(string(gitDir)))
 	if err = prepareNPMConfig(temporary); err != nil {
 		return err
 	}
@@ -344,7 +343,25 @@ func sourceEvidence(ctx context.Context, directory string, environment []string,
 	return bytes.TrimSpace(data), nil
 }
 
-func candidateEnv(inherited []string, directory, gitDir string) []string {
+// Git commands run by a test must discover their own repository. Exporting
+// the task's GIT_DIR makes even git init in a temporary fixture rewrite it.
+// Borrow historical objects locally, without checking out a second source tree.
+func prepareCandidateGit(ctx context.Context, source, directory string, environment []string, output io.Writer, state *receipt) error {
+	for _, args := range [][]string{
+		{"clone", "--quiet", "--local", "--shared", "--no-checkout", "--no-tags", "--single-branch", "--template=", "--origin", "origin", "--", source, directory},
+		{"remote", "remove", "origin"},
+		{"read-tree", "HEAD"},
+	} {
+		cmd := exec.Command("git", args...)
+		cmd.Dir, cmd.Env = directory, environment
+		if _, err := captureCommand(ctx, "git-directory", cmd, output, state); err != nil {
+			return fmt.Errorf("prepare private git metadata (%s): %w", args[0], err)
+		}
+	}
+	return nil
+}
+
+func candidateEnv(inherited []string, directory string) []string {
 	var environment []string
 	for _, entry := range inherited {
 		name, _, _ := strings.Cut(entry, "=")
@@ -354,7 +371,7 @@ func candidateEnv(inherited []string, directory, gitDir string) []string {
 		}
 		environment = append(environment, entry)
 	}
-	return append(environment, "GIT_DIR="+gitDir, "GIT_WORK_TREE="+directory, "GOCACHE="+filepath.Join(directory, ".cache", "go-build"), "GOTOOLCHAIN=local", "CGO_ENABLED=1", "NPM_CONFIG_USERCONFIG="+filepath.Join(directory, ".cache", "verification-config", "user.npmrc"), "NPM_CONFIG_GLOBALCONFIG="+filepath.Join(directory, ".cache", "verification-config", "global.npmrc"))
+	return append(environment, "GOCACHE="+filepath.Join(directory, ".cache", "go-build"), "GOTOOLCHAIN=local", "CGO_ENABLED=1", "NPM_CONFIG_USERCONFIG="+filepath.Join(directory, ".cache", "verification-config", "user.npmrc"), "NPM_CONFIG_GLOBALCONFIG="+filepath.Join(directory, ".cache", "verification-config", "global.npmrc"))
 }
 
 func prepareNPMConfig(directory string) error {
@@ -390,7 +407,7 @@ func workingTreeFiles(root string, files [][]byte) ([][]byte, []string, error) {
 		if name == "" {
 			continue
 		}
-		if filepath.IsAbs(name) || filepath.Clean(name) != name || strings.HasPrefix(name, ".."+string(os.PathSeparator)) || name == ".." || name == "." {
+		if strings.EqualFold(strings.SplitN(filepath.ToSlash(name), "/", 2)[0], ".git") || filepath.IsAbs(name) || filepath.Clean(name) != name || strings.HasPrefix(name, ".."+string(os.PathSeparator)) || name == ".." || name == "." {
 			return nil, nil, errors.New("unsafe inventory path")
 		}
 		if _, err := sourceRoot.Lstat(name); err != nil {
@@ -422,7 +439,7 @@ func copyFiles(source, target string, files [][]byte) error {
 		if name == "" {
 			continue
 		}
-		if filepath.IsAbs(name) || filepath.Clean(name) != name || strings.HasPrefix(name, ".."+string(os.PathSeparator)) || name == ".." || name == "." {
+		if strings.EqualFold(strings.SplitN(filepath.ToSlash(name), "/", 2)[0], ".git") || filepath.IsAbs(name) || filepath.Clean(name) != name || strings.HasPrefix(name, ".."+string(os.PathSeparator)) || name == ".." || name == "." {
 			return errors.New("unsafe inventory path")
 		}
 		if err := copyFile(sourceRoot, targetRoot, name); err != nil {

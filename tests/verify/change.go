@@ -903,7 +903,7 @@ func selectChangeGroups(rules *changeRulesFile, files []changedFile, existingJou
 // groups run to completion, so a long uncapped group never leaves later
 // groups with a cancelled context. Explicit cancellation (SIGINT/SIGTERM /
 // platform stop) ends a command early. Once other checks have failed, the
-// Relay group is skipped on the already-failed candidate. Blocked selections still
+// console sweep and broad Relay group are deferred. Blocked selections still
 // publish a receipt with the reason.
 func runChangeVerification(ctx context.Context, baseFlag string) (result error) {
 	source, err := os.Getwd()
@@ -919,7 +919,7 @@ func runChangeVerification(ctx context.Context, baseFlag string) (result error) 
 		return err
 	}
 	fmt.Println("verification_receipt=" + filepath.ToSlash(strings.TrimPrefix(output, source+string(os.PathSeparator))))
-	state := receipt{StartedUTC: time.Now().UTC().Format(time.RFC3339Nano), Command: "make verify-change -> isolated change selection", Isolation: "new private candidate; git history read-only", NodePath: "unset", ManualPreinstall: "none", Versions: map[string]string{}, GateExit: -1, Exit: 1, Cleanup: "not_started"}
+	state := receipt{StartedUTC: time.Now().UTC().Format(time.RFC3339Nano), Command: "make verify-change -> isolated change selection", Isolation: "private candidate and git metadata; shared local object lookup", NodePath: "unset", ManualPreinstall: "none", Versions: map[string]string{}, GateExit: -1, Exit: 1, Cleanup: "not_started"}
 	// GateTimeoutMilliseconds stays zero: change mode has no gate-level fixed
 	// wall clock. Group budgets (visible in the selection) and explicit
 	// cancellation are the only bounds, recorded per command instead.
@@ -1016,14 +1016,13 @@ func runChangeVerification(ctx context.Context, baseFlag string) (result error) 
 	}
 	inputs := changeInputs(names, change.Candidate.ChangedFiles)
 	fmt.Fprintf(redaction, "CHANGE_INPUTS copied=%d archived_evidence_omitted=%d\n", len(inputs), len(names)-len(inputs))
+	environment := candidateEnv(os.Environ(), temporary)
+	if err = prepareCandidateGit(ctx, source, temporary, environment, redaction, &state); err != nil {
+		return err
+	}
 	if err = copyFiles(source, temporary, inputs); err != nil {
 		return err
 	}
-	gitDir, err := captureCommand(ctx, "git-directory", exec.Command("git", "rev-parse", "--absolute-git-dir"), redaction, &state)
-	if err != nil {
-		return err
-	}
-	environment := candidateEnv(os.Environ(), temporary, strings.TrimSpace(string(gitDir)))
 	// Compile dependencies once within this candidate. The production build
 	// uses -trimpath, so vet and go run must use the same build flags.
 	if _, set := os.LookupEnv("GOFLAGS"); !set {
@@ -1086,7 +1085,10 @@ func runChangeVerification(ctx context.Context, baseFlag string) (result error) 
 	}
 	var failures []string
 	for _, group := range change.Selection.Groups {
-		if group.ID == relayGroupID && len(failures) > 0 {
+		// Keep targeted diagnostics, but do not traverse the whole console
+		// or Relay package on an already failed candidate.
+		broad := group.ID == relayGroupID || group.ID == "browser-console-quick" || group.ID == "browser-console-one-width"
+		if broad && len(failures) > 0 {
 			fmt.Fprintln(redaction, "COMMAND_SKIPPED stage="+group.ID+" reason=earlier-selected-check-failed")
 			continue
 		}
