@@ -12,3 +12,5 @@ nav button{position:relative}nav button[aria-current=page]::before{content:"";po
 #speech-form,[data-speech-design-form]{display:grid;gap:10px}#speech-form>*,[data-speech-design-form]>*{min-width:0}.speech-result{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:4px 16px;margin:0 0 12px}.speech-result dt{margin:0}.speech-result dd{margin:0}.speech-detail{display:grid;gap:10px;margin:12px 0}.speech-detail audio{max-width:100%}
 .filter-quick{display:flex;flex-wrap:wrap;gap:8px}
 .tenant-search{display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin-bottom:16px}.tenant-search input{flex:1 1 220px;min-width:0}.tenant-search-count{flex:0 0 auto;white-space:nowrap;color:var(--text-muted);font-size:13px}
+
+.call-message-meta{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px}

@@ -1,0 +1,179 @@
+// QA 独立补验（临时）：针对研发定向用例未直接断言的边界补最小验证。
+// 1) 键盘 Tab 可达「清空消息」按钮，且清空保留应用 API Key、不写浏览器存储；
+// 2) 进行中的流式轮次下清空草稿：不中止请求、不改变在途轮与停止/发送按钮状态。
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { PlaygroundPage } from '../../../web/src/features/playground';
+import { ApiClient } from '../../../web/src/shared/api';
+import { ConsoleContext, type ConsoleContextValue } from '../../../web/src/shared/context';
+
+const catalog = [
+  { alias: 'chat-a', enabled: true, kind: 'chat' },
+  { alias: 'embed-b', enabled: true, kind: 'embeddings' },
+  { alias: 'off-c', enabled: false, kind: 'chat' },
+];
+
+function consoleStub() {
+  const value = {
+    consumeHandoff: vi.fn(() => null),
+    collection: vi.fn(async (path: string) => {
+      if (path.endsWith('/keys')) return [];
+      return catalog;
+    }),
+    scoped: (path: string) => `tenant-scope/${path}`,
+    tenantPath: (resource: string) => `tenants//${resource}`,
+    api: new ApiClient({
+      epoch: () => 0,
+      user: () => 'user-1',
+      csrf: () => 'csrf-token',
+      onUnauthorized: vi.fn(),
+      onForbidden: vi.fn(),
+    }),
+    notice: vi.fn(),
+    csrf: 'csrf-token',
+    user: { id: 'user-1', account: 'admin', platform: true },
+    role: () => 'administrator',
+    tenant: '',
+    tenants: [],
+  } as unknown as ConsoleContextValue;
+  return { value };
+}
+
+const encoder = new TextEncoder();
+const sseFrame = (payload: string) => `data: ${payload}\n\n`;
+const deltaFrame = (text: string) => sseFrame(JSON.stringify({ choices: [{ index: 0, delta: { content: text } }] }));
+const usageFrame = () => sseFrame(JSON.stringify({ choices: [], usage: { prompt_tokens: 3, completion_tokens: 4, total_tokens: 7 } }));
+
+const messageCount = () => document.getElementById('call-message-count')?.textContent ?? null;
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+async function renderPlayground() {
+  const stub = consoleStub();
+  render(
+    <ConsoleContext.Provider value={stub.value}>
+      <PlaygroundPage />
+    </ConsoleContext.Provider>,
+  );
+  await waitFor(() => expect(stub.value.collection).toHaveBeenCalled());
+  const keyInput = screen.getByLabelText('应用API Key（不会保存）') as HTMLInputElement;
+  fireEvent.change(keyInput, { target: { value: 'sk-qa-key' } });
+  const modelSelect = screen.getByLabelText('公共模型名') as HTMLSelectElement;
+  await waitFor(() => expect(modelSelect.textContent).toContain('chat-a'));
+  fireEvent.change(modelSelect, { target: { value: 'chat-a' } });
+  return { keyInput, modelSelect };
+}
+
+describe('QA 清空消息缺口补验', () => {
+  it('键盘 Tab 可到达清空消息，清空保留 API Key、系统提示词与发送选项，且不写浏览器存储', async () => {
+    const setItemSpy = vi.spyOn(Storage.prototype, 'setItem');
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    const { keyInput, modelSelect } = await renderPlayground();
+    const systemInput = screen.getByLabelText('系统提示词（可留空）') as HTMLTextAreaElement;
+    const temperatureInput = screen.getByLabelText('温度（0–2，可留空）') as HTMLInputElement;
+    const maxTokensInput = screen.getByLabelText('最大输出长度（正整数，可留空）') as HTMLInputElement;
+    const streamInput = screen.getByLabelText('SSE流式', { exact: true }) as HTMLInputElement;
+    const messageInput = screen.getByLabelText('消息', { exact: true }) as HTMLTextAreaElement;
+    const clearButton = screen.getByRole('button', { name: '清空消息' }) as HTMLButtonElement;
+
+    fireEvent.change(systemInput, { target: { value: '保持系统😀' } });
+    fireEvent.change(temperatureInput, { target: { value: '0.7' } });
+    fireEvent.change(maxTokensInput, { target: { value: '64' } });
+    fireEvent.click(streamInput);
+    fireEvent.change(messageInput, { target: { value: '保留草稿😀\n ' } });
+    expect(messageCount()).toBe('消息字符数：7');
+
+    const user = userEvent.setup();
+    messageInput.focus();
+    await user.tab();
+    expect(document.activeElement).toBe(clearButton);
+    await user.keyboard('{Enter}');
+    expect(messageInput.value).toBe('');
+    expect(messageCount()).toBe('消息字符数：0');
+    expect(document.activeElement).toBe(messageInput);
+    expect(clearButton.disabled).toBe(true);
+
+    expect(keyInput.value).toBe('sk-qa-key');
+    expect(modelSelect.value).toBe('chat-a');
+    expect(systemInput.value).toBe('保持系统😀');
+    expect(temperatureInput.value).toBe('0.7');
+    expect(maxTokensInput.value).toBe('64');
+    expect(streamInput.checked).toBe(true);
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(setItemSpy).not.toHaveBeenCalled();
+  });
+
+  it('流式轮次进行中清空草稿不中止请求、不影响在途轮与停止/发送按钮状态', async () => {
+    let controller: ReadableStreamDefaultController<Uint8Array> | null = null;
+    const stream = new ReadableStream<Uint8Array>({
+      start(c) {
+        controller = c;
+      },
+    });
+    const fetchMock = vi.fn(async () => new Response(stream, {
+      status: 200,
+      headers: { 'Content-Type': 'text/event-stream', 'X-Request-ID': 'req-busy' },
+    }));
+    vi.stubGlobal('fetch', fetchMock);
+    const { keyInput, modelSelect } = await renderPlayground();
+    const systemInput = screen.getByLabelText('系统提示词（可留空）') as HTMLTextAreaElement;
+    const streamInput = screen.getByLabelText('SSE流式', { exact: true }) as HTMLInputElement;
+    const messageInput = screen.getByLabelText('消息', { exact: true }) as HTMLTextAreaElement;
+    const clearButton = screen.getByRole('button', { name: '清空消息' }) as HTMLButtonElement;
+    const sendButton = screen.getByRole('button', { name: '发送', exact: true }) as HTMLButtonElement;
+    const stopButton = screen.getByRole('button', { name: /停止本地接收/ }) as HTMLButtonElement;
+    const clearRoundsButton = screen.getByRole('button', { name: '清空对话', exact: true }) as HTMLButtonElement;
+
+    fireEvent.change(systemInput, { target: { value: '系统保持' } });
+    fireEvent.click(streamInput);
+    fireEvent.change(messageInput, { target: { value: '在途问题' } });
+    fireEvent.click(sendButton);
+
+    await waitFor(() => {
+      const round = document.querySelector('#call-output .round');
+      expect(round?.getAttribute('data-status')).toBe('pending');
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(stopButton.disabled).toBe(false);
+    expect(sendButton.disabled).toBe(true);
+    expect(clearRoundsButton.disabled).toBe(true);
+
+    fireEvent.change(messageInput, { target: { value: '在途新草稿😀\n' } });
+    expect(messageCount()).toBe('消息字符数：7');
+    fireEvent.click(clearButton);
+
+    expect(messageInput.value).toBe('');
+    expect(messageCount()).toBe('消息字符数：0');
+    expect(document.activeElement).toBe(messageInput);
+    expect(clearButton.disabled).toBe(true);
+    expect(document.querySelectorAll('#call-output .round').length).toBe(1);
+    expect(document.querySelector('#call-output .round')?.getAttribute('data-status')).toBe('pending');
+    expect(screen.getByText('在途问题')).toBeTruthy();
+    expect(stopButton.disabled).toBe(false);
+    expect(sendButton.disabled).toBe(true);
+    expect(clearRoundsButton.disabled).toBe(true);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(keyInput.value).toBe('sk-qa-key');
+    expect(modelSelect.value).toBe('chat-a');
+    expect(systemInput.value).toBe('系统保持');
+    expect(streamInput.checked).toBe(true);
+
+    controller?.enqueue(encoder.encode(deltaFrame('答复') + usageFrame() + sseFrame('[DONE]')));
+    controller?.close();
+    await waitFor(() => {
+      expect(document.querySelector('#call-output .round')?.getAttribute('data-status')).toBe('complete');
+    });
+    expect(screen.getByText('答复')).toBeTruthy();
+    expect(messageInput.value).toBe('');
+    expect(document.querySelectorAll('#call-output .round').length).toBe(1);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(stopButton.disabled).toBe(true);
+    expect(sendButton.disabled).toBe(false);
+    expect(clearRoundsButton.disabled).toBe(false);
+  });
+});

@@ -1,0 +1,7 @@
+独立 QA 浏览器复验（平台项目浏览器工具，scope=focus，当前候选，真实 Go 服务）
+command: go run ./tests/browser -focus
+FOCUS_BASE 6f790a4ec19281ea6684947107fbbebb39f67ac9
+RESULT 1280: {"suite":"focused","file":"tests/browser/focus/playground.mjs","width":1280,"checks":100,"shots":2,"result":"passed"}
+RESULT 390: {"suite":"focused","file":"tests/browser/focus/playground.mjs","width":390,"checks":100,"shots":2,"result":"passed"}
+exit_code=0
+截图副本：qa-1280-empty-disabled.png、qa-1280-draft.png、qa-390-empty-disabled.png、qa-390-draft.png

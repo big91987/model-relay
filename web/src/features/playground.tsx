@@ -176,6 +176,7 @@ export function PlaygroundPage() {
   const [keyChoicesNonce, setKeyChoicesNonce] = useState(0);
   const busyRef = useRef(false);
   const controllerRef = useRef<AbortController | null>(null);
+  const messageRef = useRef<HTMLTextAreaElement | null>(null);
   const roundSeq = useRef(0);
 
   // The playground's primary reads are the chat catalog and the selectable keys.
@@ -621,13 +622,27 @@ export function PlaygroundPage() {
         <label htmlFor="call-message">消息</label>
         <textarea
           id="call-message"
+          ref={messageRef}
           data-sensitive="true"
           required
           aria-describedby="call-message-count"
           value={message}
           onChange={event => setMessage(event.target.value)}
         />
-        <small id="call-message-count">消息字符数：{characterCount(message)}</small>
+        <div className="call-message-meta">
+          <small id="call-message-count">消息字符数：{characterCount(message)}</small>
+          <button
+            type="button"
+            aria-controls="call-message"
+            disabled={message === ''}
+            onClick={() => {
+              setMessage('');
+              messageRef.current?.focus();
+            }}
+          >
+            清空消息
+          </button>
+        </div>
         <label htmlFor="call-temperature">温度（0–2，可留空）</label>
         <input id="call-temperature" type="text" autoComplete="off" value={temperature} onChange={event => setTemperature(event.target.value)} />
         <label htmlFor="call-max-tokens">最大输出长度（正整数，可留空）</label>
