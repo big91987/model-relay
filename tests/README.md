@@ -4,7 +4,7 @@
 
 ## 本地复现与独立复核
 
-Go 用例先用 `make dev-go-test PKG=./tests/browser RUN=TestBrowserPhasePreservesResult`。把包路径和正则换成本次目标，单次只选一个包。该命令在工作区准备嵌入的前端资源，复用已安装且依赖清单未变的环境，缺依赖或清单变化时走原构建入口。Go 缓存与临时目录在工作区，未命中通过的用例会失败。该命令仅用于定向复验，固定节点继续独立执行 `make verify-change`。
+Go 用例先用 `make dev-go-test PKG=./tests/browser RUN=TestBrowserPhasePreservesResult`。把包路径和正则换成本次目标，单次只选一个包。该命令在工作区准备嵌入的前端资源，复用已安装且依赖清单未变的环境，缺依赖或清单变化时走原构建入口。编译缓存沿用工作区的 `.cache/go-build`，临时文件在 `test-results/dev-go`。每次都执行实际测试，没有匹配通过的用例会失败。独立核实当前源码摘要用 `make dev-evidence`，直接输出同一证据工具的 JSON，避免每个角色重新编译 Go 依赖。该命令仅用于定向复验，固定节点继续独立执行 `make verify-change`。
 
 浏览器工具应使用项目入口，避免只启动浏览器而没有可运行的当前候选。安装时给 `--development-browser-command-json` 传下面的映射。`focus` 用于当前页面，`before` 对照原始版本。某宽度公共旅程失败时指定该宽度复验，工具会先构建必需的资源和程序。固定回归在单独的干净副本内仍由项目统一准备。
 

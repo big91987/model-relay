@@ -16,7 +16,7 @@ The platform's existing browser.check tool serves static roots only: use it for 
 
 ## Focused Go tests during development and independent QA
 
-Use `make dev-go-test PKG=./cmd/model-relay RUN='TestName|TestOther'` with the affected package and real test names. It prepares embedded assets, uses the workspace build cache, and fails on no passing test. Reuse that command for the baseline and candidate. Leave package-wide race, vet, and integration suites to the fixed change gate. For CLI cases share the compiled executable within a build variant where possible.
+Use `make dev-go-test PKG=./cmd/model-relay RUN='TestName|TestOther'` with the affected package and real test names. It prepares embedded assets, uses the workspace build cache, and fails on no passing test. Reuse that command for the baseline and candidate. Leave package-wide race, vet, and integration suites to the fixed change gate. For an independent source digest use `make dev-evidence`. Both entries use the same workspace compilation cache. Test results are always fresh. If a nested Git fixture or listener needs host-only permissions, identify the exact case in the fixed receipt and report the limitation. Avoid repeating permission probes. For CLI cases share the compiled executable within a build variant where possible.
 
 ## Workbench UI checks during development and independent QA
 
