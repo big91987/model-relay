@@ -14,6 +14,7 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -839,7 +840,19 @@ func selectChangeGroups(rules *changeRulesFile, files []changedFile, existingJou
 	if _, allViewports := groups["browser-console-quick"]; allViewports {
 		delete(groups, "browser-console-one-width")
 	}
-	if _, ok := groups[fullQuickGroupID]; ok {
+	if quick := groups[fullQuickGroupID]; quick != nil {
+		// Only coalesce the built-in commands. A replacement may filter tests
+		// or do more work, even if the project retains the same group IDs.
+		relay := groups[relayGroupID]
+		combine := relay != nil && relay.Uncapped && len(relay.Commands) == 1 &&
+			slices.Equal(relay.Commands[0], []string{"go", "test", "-race", "-count=1", "-v", "-timeout=0", "./internal/relay", "-parallel=4"}) &&
+			len(quick.Commands) == 1 && slices.Equal(quick.Commands[0], []string{"make", "verify-quick-gates"})
+		if combine {
+			quick.Commands = [][]string{{"make", "verify-quick-except-relay"}}
+			// An inherited GOFLAGS=-run=... must not narrow the replacement.
+			relay.Commands = [][]string{append(slices.Clone(relay.Commands[0]), "-run=.")}
+			quick.Reason += "; Relay smoke cases run in the selected go-relay package"
+		}
 		// verify-quick-gates runs the verifier package and both frontend
 		// checks, then the quick browser journey at all widths. Its Relay
 		// smoke subset does not replace the package regression. It does not
@@ -849,6 +862,9 @@ func selectChangeGroups(rules *changeRulesFile, files []changedFile, existingJou
 			"go-tests-verify", "go-relay-smoke", "node-frontend", "node-react-components", "node-lint",
 			"node-test-files-matched", "browser-console-quick", "browser-console-one-width",
 		} {
+			if combine && id == "go-relay-smoke" {
+				continue // covered by go-relay below
+			}
 			if _, selected := groups[id]; selected {
 				delete(groups, id)
 				covered = append(covered, id)

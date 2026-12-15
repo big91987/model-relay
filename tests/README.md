@@ -69,6 +69,8 @@ Change 模式先运行已选中的其他检查，再运行耗时较长的 Relay 
 
 Relay 模块组使用 `make verify-relay-module MODULE=<模块>`，在同一 Go 包里只运行对应的用例。新增模块用例沿用对应的 Test 名称前缀。没有用例执行成功时该组失败。共享的分页、查询转换和权限边界仍运行整包；当整包已选中时会覆盖模块组。
 
+如果同时改到工具链和 Relay 公共逻辑，`make verify-change` 会选中整套快测和 Relay 整包并发检查。后者已经包含 5 个冒烟用例，因此快测只跑其余检查。回执会列出 `verify-quick-except-relay` 和单独的 `go-relay`。只有全部通过才能交付。前序失败时，尚未运行的整包会标为跳过。单独跑 `make verify-quick`、仅命中快测或将整包改为按名称筛选时，仍先跑 5 个冒烟用例。
+
 组命令默认带固定预算（`budget_ms`）；`"uncapped": true`（且 `budget_ms` 为 0）表示不设固定总时长上限。`go-relay` 组为 uncapped：Relay race 全量回归按实际时长跑完，不在固定上限处切断正常运行。它只受显式取消（Ctrl-C、平台停止）约束；定位能力由两层保留证据承担——组命令带 `-v` 输出用例级进度（`=== RUN`/`--- PASS`/`--- FAIL`），超过 30 秒的组命令由选测器每 30 秒写入一条 `PROGRESS`（`elapsed_ms`/`quiet_ms`），取消或失败时可在 `verify.log` 定位到最后开始的用例并保留完整日志。go-relay 组命令显式 `-timeout=0`：Go 测试二进制默认 10 分钟包级超时（`go help testflag`）在高负载窗口会再次切断正常运行，该组去除包级超时，真实挂住时由显式取消终止。
 
 其余组保持各自固定预算，并按每组自己的预算计时：`make verify-change` 流程没有整门固定墙钟（回执 `gate_timeout_ms=0`、`GATE_START timeout_ms=0`），长 uncapped 组耗时不影响后续组执行。显式取消是 uncapped 组唯一的提前终止方式，取消时保留已完成组的回执与未完成组的部分日志。`make verify`、`make verify-quick` 与浏览器重检入口仍保留 25 分钟门级超时（2026-10-25 授权）。此语义源自 2026-12-01 两轮回执（`20261201T214243Z`、`20261201T221005Z`）：同一候选在 600s 整点 `cancelled=true` 且无断言失败，同命令常态负载下 504–521s 正常绿。

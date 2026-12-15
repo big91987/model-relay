@@ -34,6 +34,60 @@ func selectionGroupIDs(selection changeSelection) []string {
 	return ids
 }
 
+func TestChangeRelaySmokeOnce(t *testing.T) {
+	rules := loadProjectChangeRules(t)
+	quick := changedFile{Path: "Makefile", Status: "M"}
+	full := changedFile{Path: "internal/relay/server.go", Status: "M"}
+	plan := func(files ...changedFile) string {
+		t.Helper()
+		groups := selectChangeGroups(rules, files).Groups
+		var commands []string
+		for _, g := range groups {
+			for _, cmd := range g.Commands {
+				if cmd[0] == "make" {
+					m := exec.Command("make", append([]string{"-n"}, cmd[1:]...)...)
+					m.Dir = "../.."
+					out, err := m.CombinedOutput()
+					if err != nil {
+						t.Fatalf("expand %v: %v: %s", cmd, err, out)
+					}
+					commands = append(commands, string(out))
+				} else {
+					commands = append(commands, strings.Join(cmd, " "))
+				}
+			}
+		}
+		return strings.Join(commands, "\n")
+	}
+	both := plan(quick, full)
+	if strings.Count(both, "./internal/relay") != 1 || !strings.Contains(both, "-race -count=1 -v -timeout=0 ./internal/relay -parallel=4 -run=.") {
+		t.Fatalf("expected one uncapped package run, without a second smoke run: %s", both)
+	}
+	onlyQuick := plan(quick)
+	if !strings.Contains(onlyQuick, "./internal/relay -run ") {
+		t.Fatal("standalone quick check lost the smoke cases")
+	}
+	for _, line := range []string{"go vet ./...", "go test -race -count=1 ./tests/verify", "go run ./tests/browser -quick", "node --test tests/browser/"} {
+		if strings.Count(both, line) != 1 || strings.Count(onlyQuick, line) != 1 {
+			t.Errorf("expected one %q in each plan", line)
+		}
+	}
+	other := rules.Groups[fullQuickGroupID]
+	other.Commands = [][]string{{"go", "test", "./custom/check"}}
+	custom := loadProjectChangeRules(t)
+	custom.Groups[fullQuickGroupID] = other
+	selected := selectChangeGroups(custom, []changedFile{quick, full})
+	if len(selected.Groups) != 2 || !reflect.DeepEqual(selected.Groups[0].Commands, other.Commands) {
+		t.Fatal("changed custom check")
+	}
+	relay := rules.Groups[relayGroupID]
+	relay.Commands = [][]string{{"go", "test", "-run", "TestOne", "./internal/relay"}}
+	rules.Groups[relayGroupID] = relay
+	if narrowed := plan(quick, full); !strings.Contains(narrowed, "./internal/relay -run ") || !strings.Contains(narrowed, "-run TestOne") {
+		t.Fatal("filtered command cannot cover the smoke tests")
+	}
+}
+
 func TestChangeSelectionFixtures(test *testing.T) {
 	rules := loadProjectChangeRules(test)
 	for _, fixture := range []struct {
